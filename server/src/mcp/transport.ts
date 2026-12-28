@@ -23,7 +23,13 @@ import type { PendingWikiProposalsRepo } from "../storage/pending_wiki_proposals
 import type { ConflictsRepo } from "../storage/conflicts.repo.js";
 import type { WikiRepo } from "../wiki/repo.js";
 import type { ImportPipeline } from "../pipeline/import_pipeline.js";
+import type { Llm } from "../adapters/llm.js";
+import type { PublicFetch } from "../adapters/public_fetch.js";
+import type { IpGuardRepo } from "../storage/ip_guard.repo.js";
+import type { MatchesRepo } from "../storage/matches.repo.js";
 import { mountAdminRoutes } from "../admin/routes.js";
+import { mountMatchRoutes } from "../match/routes.js";
+import { clientIp } from "./client_ip.js";
 import { extractToken } from "./auth.js";
 import { CairnError } from "./errors.js";
 import { handleQueryCareer } from "../tools/query_career.js";
@@ -112,6 +118,11 @@ export interface BuildAppDeps {
 	conflicts: ConflictsRepo;
 	rateLimit: { window_ms: number; max: number };
 	corsOrigins: string[];
+	matches: MatchesRepo;
+	ipGuard: IpGuardRepo;
+	clientIpHeader?: string;
+	llm: Llm | undefined;
+	publicFetch: PublicFetch;
 }
 
 interface AuthState {
@@ -157,6 +168,15 @@ export function buildApp(depsIn: BuildAppDeps) {
 	);
 
 	app.get("/healthz", (c) => c.text("ok"));
+
+	app.use("*", async (c, next) => {
+		if (deps.ipGuard.activeBan(clientIp(c, deps.clientIpHeader))) {
+			return c.json({ error: "Your address is temporarily blocked." }, 403);
+		}
+		await next();
+	});
+
+	mountMatchRoutes(app, deps);
 
 	// Admin API routes (#7). /admin/api/whoami, /admin/api/subject/* — all gated by the
 	// admin bearer except completion endpoints (the email challenge is the credential).
@@ -220,10 +240,12 @@ export function buildApp(depsIn: BuildAppDeps) {
 			authResult instanceof CairnError ? { authenticated: false, token_id: null } : authResult;
 
 		// Rate limit unauthenticated query_career; per-token for authenticated.
-		const rateKey = auth.token_id ?? `anon:${c.req.header("x-forwarded-for") ?? "local"}`;
+		const ip = clientIp(c, deps.clientIpHeader);
+		const rateKey = auth.token_id ?? `anon:${ip}`;
 		if (isRateLimited(payload)) {
 			const check = limiter.check(rateKey);
 			if (!check.ok) {
+				if (!auth.token_id) deps.ipGuard.recordViolation(ip);
 				return c.json(
 					rpcError(payload?.id ?? null, new CairnError("rate_limited", "rate limit exceeded", {
 						retry_after_seconds: check.retry_after_seconds,
@@ -315,7 +337,7 @@ async function dispatch(deps: BuildAppDeps, payload: any, auth: AuthState): Prom
 			if (!deps.subjects.isVerified(currentSubject)) {
 				throw new CairnError("subject_unverified", "subject email not yet verified");
 			}
-			return readIdentityResource({ ...deps, subject: currentSubject });
+			return readIdentityResource({ ...deps, subject: currentSubject }, auth);
 		}
 		throw new CairnError("malformed_input", `unknown resource uri: ${uri}`);
 	}

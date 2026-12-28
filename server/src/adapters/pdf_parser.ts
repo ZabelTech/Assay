@@ -1,7 +1,16 @@
-// #7 PDF parsing abstraction. Real impl (pdfjs-dist or pdf-parse) is a follow-up; tests
-// use the mock.
+// #7 PDF parsing abstraction. Tests use the mock where the PDF itself doesn't matter.
+import { extractText, getDocumentProxy } from "unpdf";
+
 export interface PdfParser {
 	extractText(buffer: Buffer): Promise<string>;
+}
+
+export class UnpdfParser implements PdfParser {
+	async extractText(buffer: Buffer): Promise<string> {
+		const pdf = await getDocumentProxy(new Uint8Array(buffer));
+		const { text } = await extractText(pdf, { mergePages: true });
+		return text;
+	}
 }
 
 export class MockPdfParser implements PdfParser {

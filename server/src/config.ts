@@ -1,5 +1,7 @@
 // Environment config parsing with sensible defaults.
 
+import type { IpLimits } from "./storage/ip_guard.repo.js";
+
 export interface Config {
 	port: number;
 	dbPath: string;
@@ -21,6 +23,10 @@ export interface Config {
 	wikiRepoDir: string;
 	wikiSeedDir: string;
 	corpusDir: string;
+	// Header the reverse proxy sets to the real client address (Fly: `Fly-Client-IP`). Unset =
+	// use the socket address. Only name a header the proxy overwrites, or clients can forge it.
+	clientIpHeader?: string;
+	ipLimits: IpLimits;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -52,5 +58,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 		wikiRepoDir: env.WIKI_REPO_DIR ?? "/data/wiki-repo",
 		wikiSeedDir: env.WIKI_SEED_DIR ?? "/app/wiki",
 		corpusDir: env.CORPUS_DIR ?? "/data/candidate-corpus",
+		clientIpHeader: env.CLIENT_IP_HEADER || undefined,
+		ipLimits: {
+			matches_per_day: parseInt(env.IP_MATCHES_PER_DAY ?? "20", 10),
+			questions_per_day: parseInt(env.IP_QUESTIONS_PER_DAY ?? "100", 10),
+			ban_after_violations: parseInt(env.IP_BAN_AFTER_VIOLATIONS ?? "10", 10),
+			ban_hours: parseInt(env.IP_BAN_HOURS ?? "24", 10),
+		},
 	};
 }

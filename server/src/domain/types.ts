@@ -1,6 +1,9 @@
 // Domain types. Mirror the spec — see /spec/cairn-v0.md §5–§9.
 
-export type Visibility = "public" | "permissioned" | "private";
+// `confidential` is local to this server and never crosses the Cairn protocol (§9 knows the other
+// three): MCP treats it like `private`. Only the recruiter match module reads it, and only
+// `Claim.disclosure` may reach a recruiter.
+export type Visibility = "public" | "permissioned" | "confidential" | "private";
 
 export interface SelfAttestation {
 	level: "self_attested";
@@ -83,6 +86,8 @@ export interface Claim {
 	evidence?: Evidence[];
 	attestation: Attestation;
 	visibility: Visibility;
+	// Candidate-approved vague paraphrase. Required for `confidential`, meaningless otherwise.
+	disclosure?: string;
 	created_at: string;
 	updated_at: string;
 }

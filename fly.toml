@@ -1,0 +1,30 @@
+# See "Deploying to Fly.io" in README.md. App names are global: choose your own, here and in OPERATOR_URL.
+app = "assay-demo"
+primary_region = "fra"
+
+[env]
+  OPERATOR_URL = "https://assay-demo.fly.dev"
+  # Set by Fly's proxy on every request, so clients cannot forge it.
+  CLIENT_IP_HEADER = "Fly-Client-IP"
+
+[[mounts]]
+  source = "data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/healthz"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "10s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

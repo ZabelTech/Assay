@@ -22,6 +22,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/server/dist ./server/dist
 COPY schemas ./schemas
 COPY wiki ./wiki
+COPY web ./web
 VOLUME ["/data"]
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \

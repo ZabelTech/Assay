@@ -5,7 +5,9 @@ import { serve } from "@hono/node-server";
 import { LocalEvidenceStore } from "./adapters/evidence_store.js";
 import { CaptureMailer, SmtpMailer } from "./adapters/mailer.js";
 import { MockOAuthProvider } from "./adapters/oauth.js";
-import { MockPdfParser } from "./adapters/pdf_parser.js";
+import { selectLlm } from "./adapters/llm.js";
+import { UnpdfParser } from "./adapters/pdf_parser.js";
+import { createPublicFetch } from "./adapters/public_fetch.js";
 import {
 	GithubNormalizer,
 	LinkedinNormalizer,
@@ -31,6 +33,8 @@ import { ConflictsRepo } from "./storage/conflicts.repo.js";
 import { CorpusMetadataRepo } from "./storage/corpus_metadata.repo.js";
 import { openDatabase } from "./storage/db.js";
 import { HandlesRepo } from "./storage/handles.repo.js";
+import { IpGuardRepo } from "./storage/ip_guard.repo.js";
+import { MatchesRepo } from "./storage/matches.repo.js";
 import { PendingWikiProposalsRepo } from "./storage/pending_wiki_proposals.repo.js";
 import { SubjectRepo } from "./storage/subject.repo.js";
 import { TokensRepo } from "./storage/tokens.repo.js";
@@ -89,7 +93,7 @@ const wikiPageUses = new WikiPageUsesRepo(db);
 const corpusMetadata = new CorpusMetadataRepo(db);
 const corpusStore = new CorpusStore(cfg.corpusDir);
 const evidenceStore = new LocalEvidenceStore(cfg.evidenceDir);
-const pdfParser = new MockPdfParser();
+const pdfParser = new UnpdfParser();
 const structurer = selectStructurer(process.env);
 const web = new MockWebSearch();
 const verifier = selectVerifier(process.env);
@@ -119,6 +123,11 @@ const pipeline = new ImportPipeline({
 	verifier,
 });
 
+const matches = new MatchesRepo(db);
+matches.failInterrupted();
+const llm = selectLlm(process.env);
+if (!llm) console.warn("Assessments are off: set ANTHROPIC_API_KEY and LLM_MODEL to turn them on.");
+
 const app = buildApp({
 	subject: cfg.subject,
 	operatorUrl: cfg.operatorUrl,
@@ -147,6 +156,11 @@ const app = buildApp({
 	synthesizer: new StubSynthesizer(),
 	rateLimit: cfg.rateLimit,
 	corsOrigins: cfg.corsOrigins,
+	matches,
+	ipGuard: new IpGuardRepo(db, cfg.ipLimits),
+	clientIpHeader: cfg.clientIpHeader,
+	llm,
+	publicFetch: createPublicFetch(),
 });
 
 serve({ fetch: app.fetch, port: cfg.port }, (info) => {

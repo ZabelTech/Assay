@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="robots" content="noindex">
+	<title>Check the fit</title>
+	<link rel="stylesheet" href="/style.css">
+	<script src="/app.js" defer></script>
+</head>
+<body>
+	<header>
+		<a class="who" href="/"><strong id="name">Candidate profile</strong> <span id="headline"></span></a>
+	</header>
+
+	<main>
+		<section id="start">
+			<h1 id="question">How well does this candidate fit your role?</h1>
+			<p class="lead">Share the job description and get a straight answer, gaps included. You can ask follow-up questions afterwards.</p>
+			<form id="job">
+				<label for="url">Link to the job description</label>
+				<input id="url" name="url" type="url" placeholder="https://" autocomplete="off">
+				<p class="or">or</p>
+				<label id="drop" for="pdf">
+					<span id="file">Choose a PDF or drop it here</span>
+					<small>up to 5 MB</small>
+				</label>
+				<input id="pdf" name="pdf" type="file" accept="application/pdf,.pdf">
+				<button type="submit">Check the fit</button>
+				<p id="job-error" class="error" role="alert"></p>
+			</form>
+			<p class="fine">An AI model compares the job description with the candidate's profile. Your document is sent to the AI provider and stored with the result. Some evidence is confidential: it counts towards the score but is described only in general terms.</p>
+		</section>
+
+		<section id="waiting" hidden aria-live="polite">
+			<h1>Reading the job description</h1>
+			<p class="lead">Every requirement is checked on its own. This usually takes about a minute. You can bookmark this page and come back.</p>
+			<div class="progress"></div>
+		</section>
+
+		<section id="failed" hidden>
+			<h1>That did not work</h1>
+			<p class="lead" id="failure"></p>
+			<p><a href="/">Try again</a></p>
+		</section>
+
+		<article id="result" hidden>
+			<p class="job-title" id="title"></p>
+			<div class="verdict">
+				<p class="overall"><span id="overall"></span><small>out of 100</small></p>
+				<p id="summary"></p>
+			</div>
+
+			<h2>By category</h2>
+			<ul id="categories"></ul>
+
+			<h2>By requirement</h2>
+			<div id="requirements"></div>
+			<p class="fine">Required items count twice as much as optional ones. Partly met counts half. “Not shown” means the profile has no evidence for it, so it is worth asking.</p>
+
+			<h2 id="ask-title">Ask a follow-up question</h2>
+			<ol id="messages" aria-live="polite"></ol>
+			<form id="ask">
+				<label class="hidden" for="question-text">Your question</label>
+				<textarea id="question-text" rows="2" maxlength="1000" required placeholder="What would you like to know?"></textarea>
+				<button type="submit">Ask</button>
+				<p id="ask-error" class="error" role="alert"></p>
+			</form>
+			<p><a href="/">Check another job</a></p>
+		</article>
+	</main>
+</body>
+</html>

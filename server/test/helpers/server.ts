@@ -16,7 +16,9 @@ import { CaptureMailer } from "../../src/adapters/mailer.js";
 import { StubSynthesizer } from "../../src/adapters/synthesizer.js";
 import { MemoryEvidenceStore } from "../../src/adapters/evidence_store.js";
 import { MockOAuthProvider, type OAuthProvider } from "../../src/adapters/oauth.js";
+import type { Llm } from "../../src/adapters/llm.js";
 import { MockPdfParser } from "../../src/adapters/pdf_parser.js";
+import type { PublicFetch } from "../../src/adapters/public_fetch.js";
 import { MockStructurer } from "../../src/adapters/structurer.js";
 import { MockWebSearch } from "../../src/adapters/web_search.js";
 import { PassThroughVerifier, type Verifier } from "../../src/adapters/verifier.js";
@@ -37,6 +39,8 @@ import { TokensRepo } from "../../src/storage/tokens.repo.js";
 import { AuditRepo } from "../../src/storage/audit.repo.js";
 import { HandlesRepo } from "../../src/storage/handles.repo.js";
 import { SubjectRepo } from "../../src/storage/subject.repo.js";
+import { IpGuardRepo, type IpLimits } from "../../src/storage/ip_guard.repo.js";
+import { MatchesRepo } from "../../src/storage/matches.repo.js";
 import { PendingWikiProposalsRepo } from "../../src/storage/pending_wiki_proposals.repo.js";
 import { ConflictsRepo } from "../../src/storage/conflicts.repo.js";
 import { CorpusMetadataRepo } from "../../src/storage/corpus_metadata.repo.js";
@@ -64,6 +68,11 @@ export interface BuildTestServerOpts {
 	// see real wiki pages substitute `FsWikiReader.load(projectWiki)` or a
 	// stub.
 	wikiReader?: WikiReader;
+	// Recruiter match page. No LLM by default, like a server without an API key.
+	llm?: Llm;
+	publicFetch?: PublicFetch;
+	ipLimits?: Partial<IpLimits>;
+	clientIpHeader?: string;
 }
 
 export interface TestServer {
@@ -91,6 +100,8 @@ export interface TestServer {
 	pipeline: ImportPipeline;
 	evidenceStore: MemoryEvidenceStore;
 	adminToken: string;
+	ipGuard: IpGuardRepo;
+	matches: MatchesRepo;
 	issueToken(opts?: {
 		expires_at?: string;
 		audience_hint?: string;
@@ -185,6 +196,14 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 	});
 
 	const { token: adminToken } = adminTokens.issue();
+	const matches = new MatchesRepo(db);
+	const ipGuard = new IpGuardRepo(db, {
+		matches_per_day: 20,
+		questions_per_day: 100,
+		ban_after_violations: 10,
+		ban_hours: 24,
+		...opts.ipLimits,
+	});
 
 	// Seed the subject row + current_subject pointer so the dynamic-subject MCP gate works
 	// from the start. seedSubject is idempotent and does not flip verification state.
@@ -223,6 +242,15 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 		pipeline,
 		rateLimit: opts.rateLimit ?? { window_ms: 60_000, max: 60 },
 		corsOrigins: ["*"],
+		matches,
+		ipGuard,
+		clientIpHeader: opts.clientIpHeader,
+		llm: opts.llm,
+		publicFetch:
+			opts.publicFetch ??
+			(async () => {
+				throw new Error("no network in tests");
+			}),
 	});
 
 	function buildUrl(token: string | undefined, form: TokenForm, extraQuery?: Record<string, string>) {
@@ -262,6 +290,8 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 		pipeline,
 		evidenceStore,
 		adminToken,
+		ipGuard,
+		matches,
 		issueToken(o = {}) {
 			return tokens.issue({
 				expires_at: o.expires_at ?? new Date(Date.now() + 86400000).toISOString(),

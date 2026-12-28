@@ -1,4 +1,4 @@
-// §9 — the only place visibility is enforced. Private claims are NEVER returned.
+// §9 — the only place visibility is enforced. Private and confidential claims are NEVER returned.
 import type { Claim } from "./types.js";
 
 export interface AuthState {
@@ -6,15 +6,11 @@ export interface AuthState {
 }
 
 export function filterByVisibility(claims: Claim[], auth: AuthState): Claim[] {
-	return claims.filter((c) => {
-		if (c.visibility === "private") return false; // hard rule.
-		if (c.visibility === "permissioned") return auth.authenticated;
-		return true; // public
-	});
+	return claims.filter((c) => isVisible(c, auth));
 }
 
 export function isVisible(claim: Claim, auth: AuthState): boolean {
-	if (claim.visibility === "private") return false;
-	if (claim.visibility === "permissioned") return auth.authenticated;
-	return true;
+	// Allow-list: `private`, `confidential` and anything unknown stay hidden.
+	if (claim.visibility === "public") return true;
+	return claim.visibility === "permissioned" && auth.authenticated;
 }

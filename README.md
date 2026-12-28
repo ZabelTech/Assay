@@ -128,15 +128,70 @@ docker run -d --name cairn -p 3000:3000 \
 
 # Bootstrap: subject email verification, claim authoring, and token issuance
 # all live behind a CLI in v0 (the candidate admin UI is on the v0.1 roadmap).
-docker exec cairn npm run cli -- subject verify you@example.com
-docker exec cairn npm run cli -- claim add /path/to/some-claim.json
-docker exec cairn npm run cli -- token issue --days 90 \
+docker exec cairn node server/dist/cli/index.js subject verify you@example.com
+docker exec cairn node server/dist/cli/index.js claim add /path/to/some-claim.json
+docker exec cairn node server/dist/cli/index.js token issue --days 90 \
   --audience "Acme Talent" --purpose "Senior Backend Engineer role"
 ```
 
 The last command prints a tokenized URL. Share it with a recruiter; their MCP client connects to it like any other authenticated MCP endpoint. The public URL (`http://localhost:3000/mcp` with no token) serves only `public` claims.
 
 The `docker run` image will become `docker run … ghcr.io/zabeltech/assay` once the published image lands.
+
+### Recruiter page
+
+The server's front page lets anyone submit a job description, as a link or a PDF, and get an honest assessment of how well the candidate fits: a score per category and overall, a verdict for every requirement, and follow-up questions.
+
+It needs an Anthropic API key and a [model id](https://docs.claude.com/en/docs/about-claude/models/overview). Without them the page is up but assessments are off.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ANTHROPIC_API_KEY`, `LLM_MODEL` | none | Both required for assessments |
+| `LLM_EFFORT` | model default | `low` to `max`, on models that support it |
+| `CLIENT_IP_HEADER` | socket address | Header your proxy sets to the client address. Only name one the proxy overwrites. |
+| `IP_MATCHES_PER_DAY` | 20 | Job descriptions per address in 24 hours |
+| `IP_QUESTIONS_PER_DAY` | 100 | Follow-up questions per address in 24 hours |
+| `IP_BAN_AFTER_VIOLATIONS`, `IP_BAN_HOURS` | 10, 24 | Requests beyond a limit within 24 hours that lead to a ban, and its length |
+
+`cairn ban list`, `ban add <ip>` and `ban remove <ip>` manage bans by hand. The limits are per address, so also set a monthly spend limit for the API key.
+
+What the page may reveal depends on each claim's visibility:
+
+| Visibility | Counts towards the score | What the recruiter can learn |
+|---|---|---|
+| `public` | yes | everything, in detail |
+| `permissioned` | yes | a reserved paraphrase, no quotes |
+| `confidential` | yes | only the claim's `disclosure`, a vague wording the candidate approved |
+| `private` | no | nothing; it is never sent to the model |
+
+Confidential text goes only to the scoring call, which can return nothing but verdicts. The calls that write text for the recruiter never receive it. One risk remains: a made-up job description can test guesses ("has worked for client X") and read the answer from the verdict. The model is told not to confirm those, but that is an instruction, not a guarantee, so keep names that must never be confirmed out of the profile or mark them `private`. `confidential` is specific to this server: over MCP such claims behave like `private` ones.
+
+### Filling the profile
+
+In Claude Code, `/career-intake <sources>` reads your repositories, CV and LinkedIn material, then goes through every proposed entry with you, one at a time, before anything is saved. It works on a local database in `data/`, which git ignores.
+
+### Deploying to Fly.io
+
+Choose an app name and put it in `fly.toml` (`app` and `OPERATOR_URL`), then:
+
+```bash
+fly apps create <app>
+fly volumes create data --region fra --size 1
+fly secrets set SUBJECT=you@example.com ANTHROPIC_API_KEY=... LLM_MODEL=...
+fly deploy --ha=false     # one machine: SQLite lives on its volume
+fly ssh console -C "node /app/server/dist/cli/index.js subject verify you@example.com"
+```
+
+To publish or update the profile (open the page first if the machine is asleep):
+
+```bash
+DB_PATH=data/cairn.db npm run -s cli -- claim export > data/claims.json
+fly ssh sftp put data/claims.json /data/claims.json
+fly ssh console -C "node /app/server/dist/cli/index.js claim import /data/claims.json"
+fly ssh console -C "rm /data/claims.json"
+```
+
+The import adds and updates. It lists claims that exist only on the server; delete those with `claim remove <claim_id>`.
 
 ### Using your ChatGPT subscription for imports
 
@@ -154,6 +209,7 @@ Caveat: OpenAI's docs recommend API-key auth for unattended automation; ChatGPT-
 assay/
 ├── spec/              # The Cairn Protocol specification (spec/cairn-v0.md)
 ├── server/            # Reference MCP server (TypeScript, Hono, SQLite)
+├── web/               # Recruiter page (static files, served by the server)
 └── schemas/           # JSON-LD context for career data
 ```
 

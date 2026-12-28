@@ -52,6 +52,7 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
 			value: value as Claim["value"],
 			attestation: { level: "self_attested" },
 			visibility,
+			disclosure: body.disclosure as string | undefined,
 			created_at: now,
 			updated_at: now,
 		};
@@ -107,11 +108,12 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
 			...existing,
 			value: valueTouched ? (body.value as Claim["value"]) : existing.value,
 			visibility: (body.visibility as Visibility | undefined) ?? existing.visibility,
+			disclosure: (body.disclosure as string | undefined) ?? existing.disclosure,
 			updated_at: new Date().toISOString(),
 		};
 		// Re-validate the (potentially new) value against the type schema. Skip for
 		// email_attested where value didn't change.
-		if (valueTouched) {
+		if (valueTouched || updated.visibility === "confidential") {
 			try {
 				parseClaim(updated);
 			} catch (err) {

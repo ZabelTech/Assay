@@ -1,0 +1,130 @@
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { UnpdfParser } from "../../../src/adapters/pdf_parser.js";
+import { createPublicFetch, isPublicAddress } from "../../../src/adapters/public_fetch.js";
+import { htmlToText, jobTextFromPdf } from "../../../src/match/job_source.js";
+
+describe("htmlToText", () => {
+	it("prefers the embedded JobPosting over the page around it", () => {
+		const posting = {
+			"@graph": [
+				{ "@type": "Organization", name: "Board Inc" },
+				{
+					"@type": "JobPosting",
+					title: "Staff Engineer",
+					description: "&lt;p&gt;Run Kafka &amp;amp; Flink&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Remote&lt;/li&gt;&lt;/ul&gt;",
+					baseSalary: { value: { minValue: 100000 } },
+				},
+			],
+		};
+		const text = htmlToText(
+			`<div>Accept cookies</div><script type="application/ld+json">${JSON.stringify(posting)}</script>`,
+		);
+		expect(text).toBe("Staff Engineer\nRun Kafka & Flink\nRemote\n100000");
+	});
+
+	it("drops scripts and styles and decodes entities", () => {
+		expect(htmlToText("<style>p{}</style><p>C&#43;&#x2b; &amp; Go</p><script>var a='<p>';</script><p>Hamburg</p>")).toBe(
+			"C++ & Go\nHamburg",
+		);
+	});
+
+	it("stays fast on hostile markup", () => {
+		// WHY: anyone can submit a link; a slow parse blocks the only thread for every visitor.
+		const started = performance.now();
+		for (const unit of ["<script", "<script>", "<", "<a ", "&#", "\n "]) htmlToText(unit.repeat(500_000));
+		expect(performance.now() - started).toBeLessThan(5000);
+	});
+});
+
+describe("public fetch", () => {
+	const local = (address: string) => address === "127.0.0.1" || address === "::1";
+	let base: string;
+	const server = http.createServer((req, res) => {
+		if (req.url === "/to-metadata") res.writeHead(302, { location: "http://169.254.169.254/" }).end();
+		else if (req.url === "/relative") res.writeHead(301, { location: "/page" }).end();
+		else if (req.url === "/loop") res.writeHead(302, { location: "/loop" }).end();
+		else if (req.url === "/huge") res.writeHead(200).end(Buffer.alloc(6 * 1024 * 1024));
+		else if (req.url === "/page") res.writeHead(200, { "content-type": "text/html" }).end("hello");
+		else res.writeHead(404).end();
+	});
+	beforeAll(async () => {
+		await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+		base = `http://localhost:${(server.address() as AddressInfo).port}`;
+	});
+	afterAll(() => new Promise((r) => server.close(r)));
+
+	it("refuses internal targets, by address and by name", async () => {
+		const port = (server.address() as AddressInfo).port;
+		const fetchPage = createPublicFetch();
+		for (const host of ["127.0.0.1", "localhost", "[::1]", "2130706433", "169.254.169.254", "[fdaa::3]"]) {
+			await expect(fetchPage(`http://${host}:${port}/page`), host).rejects.toThrow("not public");
+		}
+		await expect(fetchPage("file:///etc/passwd")).rejects.toThrow("http(s)");
+	});
+
+	it("checks every redirect hop again", async () => {
+		await expect(createPublicFetch(local)(`${base}/to-metadata`)).rejects.toThrow("not public");
+		await expect(createPublicFetch(local)(`${base}/loop`)).rejects.toThrow("too many redirects");
+	});
+
+	it("follows normal redirects and enforces status and size", async () => {
+		const fetchPage = createPublicFetch(local);
+		expect((await fetchPage(`${base}/relative`)).body.toString()).toBe("hello");
+		await expect(fetchPage(`${base}/missing`)).rejects.toThrow("404");
+		await expect(fetchPage(`${base}/huge`)).rejects.toThrow("too large");
+	});
+
+	it("knows which addresses are public", () => {
+		for (const ip of ["8.8.8.8", "2606:4700::1111"]) expect(isPublicAddress(ip), ip).toBe(true);
+		for (const ip of [
+			"10.1.2.3",
+			"100.64.0.1",
+			"172.31.0.1",
+			"192.168.1.1",
+			"0.0.0.0",
+			"255.255.255.255",
+			"::ffff:127.0.0.1",
+			"64:ff9b::7f00:1",
+			"2002:7f00:1::",
+			"fe80::1",
+		]) {
+			expect(isPublicAddress(ip), ip).toBe(false);
+		}
+	});
+});
+
+describe("PDF", () => {
+	function pdfWith(text: string): Buffer {
+		// One Tj per line: pdf.js skips text that runs off the page.
+		const lines = (text.match(/.{1,60}/g) ?? []).map((line) => `(${line}) Tj 0 -14 Td`);
+		const stream = `BT /F1 12 Tf 40 700 Td ${lines.join(" ")} ET`;
+		const objects = [
+			"<</Type/Catalog/Pages 2 0 R>>",
+			"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+			"<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
+			`<</Length ${stream.length}>>\nstream\n${stream}\nendstream`,
+			"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+		];
+		let body = "%PDF-1.4\n";
+		const offsets = objects.map((object, i) => {
+			const at = body.length;
+			body += `${i + 1} 0 obj\n${object}\nendobj\n`;
+			return at;
+		});
+		const xref = body.length;
+		body += `xref\n0 6\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`;
+		return Buffer.from(`${body}trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`, "latin1");
+	}
+
+	it("extracts the text of a real PDF", async () => {
+		const text = "Senior Haskell engineer, remote. ".repeat(10).trim();
+		expect(await jobTextFromPdf(pdfWith(text), new UnpdfParser())).toContain("Senior Haskell engineer");
+	});
+
+	it("explains unreadable and empty PDFs", async () => {
+		await expect(jobTextFromPdf(Buffer.from("not a pdf"), new UnpdfParser())).rejects.toThrow("could not be read");
+		await expect(jobTextFromPdf(pdfWith(""), new UnpdfParser())).rejects.toThrow("scan");
+	});
+});

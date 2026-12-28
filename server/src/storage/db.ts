@@ -163,6 +163,32 @@ CREATE TABLE IF NOT EXISTS admin_audit (
 );
 
 CREATE INDEX IF NOT EXISTS idx_admin_audit_timestamp ON admin_audit (timestamp);
+
+-- Recruiter match pages: one row per submitted job description.
+CREATE TABLE IF NOT EXISTS matches (
+	match_id TEXT PRIMARY KEY,
+	created_at TEXT NOT NULL,
+	status TEXT NOT NULL CHECK (status IN ('running', 'done', 'failed')),
+	error TEXT,
+	job_text TEXT NOT NULL,
+	result_json TEXT,
+	messages_json TEXT NOT NULL DEFAULT '[]'
+);
+
+-- Per-IP usage in the last 24h. Older rows are pruned on write.
+CREATE TABLE IF NOT EXISTS ip_events (
+	ip TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_ip_events ON ip_events (ip, kind, at);
+
+CREATE TABLE IF NOT EXISTS ip_bans (
+	ip TEXT PRIMARY KEY,
+	until INTEGER NOT NULL,
+	reason TEXT NOT NULL
+);
 `;
 
 export function openDatabase(path: string): DB {

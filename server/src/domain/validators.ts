@@ -262,7 +262,7 @@ const KNOWN_TYPE_VALUE: Record<string, z.ZodTypeAny> = {
 	narrative: narrativeValueZ,
 };
 
-const visibilityZ = z.enum(["public", "permissioned", "private"]);
+const visibilityZ = z.enum(["public", "permissioned", "confidential", "private"]);
 
 const claimEnvelopeZ = z.object({
 	claim_id: z.string().min(1),
@@ -272,8 +272,12 @@ const claimEnvelopeZ = z.object({
 	evidence: z.array(evidenceZ).optional(),
 	attestation: attestationZ,
 	visibility: visibilityZ,
+	disclosure: z.string().trim().min(1).optional(),
 	created_at: isoDatetimeZ,
 	updated_at: isoDatetimeZ,
+}).refine((c) => c.visibility !== "confidential" || c.disclosure !== undefined, {
+	message: "confidential claims need a disclosure: the vague wording that may be shared instead",
+	path: ["disclosure"],
 });
 
 export function parseAttestation(input: unknown): Attestation {
