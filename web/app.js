@@ -80,11 +80,12 @@ function categoryItem(category) {
 		return item;
 	}
 	row.append(el("span", "", category.score));
-	const meter = el("meter");
-	meter.max = 100;
-	meter.value = category.score;
-	meter.setAttribute("aria-label", category.label);
-	item.append(row, meter, el("p", "note", category.note));
+	// Decorative: the score is already there as text.
+	const bar = el("div", "bar");
+	const fill = el("div");
+	fill.style.width = `${category.score}%`;
+	bar.append(fill);
+	item.append(row, bar, el("p", "note", category.note));
 	return item;
 }
 
