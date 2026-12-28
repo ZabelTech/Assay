@@ -27,6 +27,8 @@ export interface Config {
 	// use the socket address. Only name a header the proxy overwrites, or clients can forge it.
 	clientIpHeader?: string;
 	ipLimits: IpLimits;
+	// False = MCP answers token holders only. The protocol default is public.
+	mcpPublic: boolean;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -65,5 +67,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 			ban_after_violations: parseInt(env.IP_BAN_AFTER_VIOLATIONS ?? "10", 10),
 			ban_hours: parseInt(env.IP_BAN_HOURS ?? "24", 10),
 		},
+		// Anything but "true" closes it, so a typo cannot leave it open.
+		mcpPublic: (env.MCP_PUBLIC ?? "true") === "true",
 	};
 }

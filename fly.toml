@@ -6,6 +6,8 @@ primary_region = "fra"
   OPERATOR_URL = "https://assay-demo.fly.dev"
   # Set by Fly's proxy on every request, so clients cannot forge it.
   CLIENT_IP_HEADER = "Fly-Client-IP"
+  # Recruiters use the web page. MCP answers only requests that carry a token.
+  MCP_PUBLIC = "false"
 
 [[mounts]]
   source = "data"

@@ -134,7 +134,7 @@ docker exec cairn node server/dist/cli/index.js token issue --days 90 \
   --audience "Acme Talent" --purpose "Senior Backend Engineer role"
 ```
 
-The last command prints a tokenized URL. Share it with a recruiter; their MCP client connects to it like any other authenticated MCP endpoint. The public URL (`http://localhost:3000/mcp` with no token) serves only `public` claims.
+The last command prints a tokenized URL. Share it with a recruiter; their MCP client connects to it like any other authenticated MCP endpoint. The public URL (`http://localhost:3000/mcp` with no token) serves only `public` claims. Set `MCP_PUBLIC=false` to refuse requests without a valid token altogether; `fly.toml` does.
 
 The `docker run` image will become `docker run … ghcr.io/zabeltech/assay` once the published image lands.
 
@@ -164,7 +164,7 @@ What the page may reveal depends on each claim's visibility:
 | `confidential` | yes | only the claim's `disclosure`, a vague wording the candidate approved |
 | `private` | no | nothing; it is never sent to the model |
 
-Confidential text goes only to the scoring call, which can return nothing but verdicts. The calls that write text for the recruiter never receive it. One risk remains: a made-up job description can test guesses ("has worked for client X") and read the answer from the verdict. The model is told not to confirm those, but that is an instruction, not a guarantee, so keep names that must never be confirmed out of the profile or mark them `private`. `confidential` is specific to this server: over MCP such claims behave like `private` ones.
+Confidential text goes only to the scoring call, which can return nothing but verdicts. The calls that write text for the recruiter never receive it. One risk remains: a made-up job description can test guesses ("has worked for client X") and read the answer from the verdict. The model is told not to confirm those, but that is an instruction, not a guarantee, so keep names that must never be confirmed out of the profile or mark them `private`. `confidential` is specific to this server: over MCP such claims behave like `private` ones. A token gives access to the full text of `permissioned` claims, so do not hand one out if they should only be paraphrased.
 
 ### Filling the profile
 

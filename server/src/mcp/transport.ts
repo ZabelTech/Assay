@@ -121,6 +121,7 @@ export interface BuildAppDeps {
 	matches: MatchesRepo;
 	ipGuard: IpGuardRepo;
 	clientIpHeader?: string;
+	mcpPublic: boolean;
 	llm: Llm | undefined;
 	publicFetch: PublicFetch;
 }
@@ -221,6 +222,16 @@ export function buildApp(depsIn: BuildAppDeps) {
 			);
 		}
 
+		const authResult = resolveAuth(deps, extracted.token);
+		// Checked before the method is even read, so new methods are closed too. 401 per §10.4.
+		if (!deps.mcpPublic && (authResult instanceof CairnError || !authResult.authenticated)) {
+			const err =
+				authResult instanceof CairnError
+					? authResult
+					: new CairnError("token_invalid", "this server requires a token");
+			return c.json(rpcError(null, err), 401);
+		}
+
 		let payload: any;
 		try {
 			payload = JSON.parse(raw);
@@ -232,7 +243,6 @@ export function buildApp(depsIn: BuildAppDeps) {
 		// (the methods that return claim data). Discovery methods (initialize, tools/list,
 		// resources/list, server_info/schema reads) treat invalid tokens as anonymous per §10:
 		// capabilities and discovery surface MUST be identical regardless of auth state.
-		const authResult = resolveAuth(deps, extracted.token);
 		if (authResult instanceof CairnError && isAuthSensitive(payload)) {
 			return c.json(rpcError(payload.id ?? null, authResult), 200);
 		}

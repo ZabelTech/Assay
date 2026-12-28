@@ -92,7 +92,7 @@ nothing else. Ask two things:
 
 | Say to the candidate | Stored as | Meaning |
 |---|---|---|
-| Visible | `public` | The agent shares it freely with recruiters. Also readable by anyone over MCP. |
+| Visible | `public` | The agent shares it freely with recruiters. Also readable by anyone over MCP, unless the server sets `MCP_PUBLIC=false`. |
 | Permissioned | `permissioned` | The agent uses it, but only paraphrases it with reserve. |
 | Confidential | `confidential` | Counts towards the score. Recruiters only ever get a vague wording. |
 

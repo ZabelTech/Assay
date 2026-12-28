@@ -73,6 +73,7 @@ export interface BuildTestServerOpts {
 	publicFetch?: PublicFetch;
 	ipLimits?: Partial<IpLimits>;
 	clientIpHeader?: string;
+	mcpPublic?: boolean; // default true
 }
 
 export interface TestServer {
@@ -245,6 +246,7 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 		matches,
 		ipGuard,
 		clientIpHeader: opts.clientIpHeader,
+		mcpPublic: opts.mcpPublic ?? true,
 		llm: opts.llm,
 		publicFetch:
 			opts.publicFetch ??

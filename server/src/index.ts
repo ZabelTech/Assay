@@ -159,6 +159,7 @@ const app = buildApp({
 	matches,
 	ipGuard: new IpGuardRepo(db, cfg.ipLimits),
 	clientIpHeader: cfg.clientIpHeader,
+	mcpPublic: cfg.mcpPublic,
 	llm,
 	publicFetch: createPublicFetch(),
 });

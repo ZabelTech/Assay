@@ -32,4 +32,13 @@ describe("loadConfig", () => {
 		});
 		expect(cfg.corsOrigins).toEqual(["https://x.com"]);
 	});
+
+	it("keeps MCP public by default and closes it on anything but true", () => {
+		// WHY: "False" or "0" must not leave an endpoint open that the operator meant to close.
+		expect(loadConfig({}).mcpPublic).toBe(true);
+		expect(loadConfig({ MCP_PUBLIC: "true" }).mcpPublic).toBe(true);
+		for (const value of ["false", "False", "0", "off", ""]) {
+			expect(loadConfig({ MCP_PUBLIC: value }).mcpPublic, value).toBe(false);
+		}
+	});
 });
