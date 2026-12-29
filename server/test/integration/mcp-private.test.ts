@@ -58,4 +58,15 @@ describe("MCP without public access", () => {
 		expect((await server.rawFetch("/")).status).toBe(200);
 		expect((await server.rawFetch("/api/profile")).status).toBe(200);
 	});
+
+	it("gives link previews an absolute image address that works without a token", async () => {
+		// WHY: LinkedIn and others ignore relative addresses, and then show a shared link without a picture.
+		const html = await (await server.rawFetch("/")).text();
+		const image = /property="og:image" content="([^"]+)"/.exec(html)?.[1];
+		expect(image).toBe("https://test.invalid/og.png");
+		expect(html).not.toContain("{{");
+		const res = await server.rawFetch(new URL(image!).pathname);
+		expect(res.headers.get("content-type")).toBe("image/png");
+		expect(Buffer.from(await res.arrayBuffer()).subarray(1, 4).toString()).toBe("PNG");
+	});
 });

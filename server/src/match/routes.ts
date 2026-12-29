@@ -14,6 +14,7 @@ import { MatchError, type MatchResult, answerQuestion, evaluateJob } from "./eva
 import { jobTextFromPaste, jobTextFromPdf, jobTextFromUrl } from "./job_source.js";
 
 export interface MatchRouteDeps {
+	operatorUrl: string;
 	claims: ClaimsRepo;
 	matches: MatchesRepo;
 	ipGuard: IpGuardRepo;
@@ -35,12 +36,18 @@ const PAGE_FILES = [
 	["/", "index.html", "text/html; charset=utf-8"],
 	["/app.js", "app.js", "text/javascript; charset=utf-8"],
 	["/style.css", "style.css", "text/css; charset=utf-8"],
+	["/og.png", "og.png", "image/png"],
 ] as const;
 
 export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 	for (const [path, file, type] of PAGE_FILES) {
 		// Same depth from server/src/match and server/dist/match.
-		const body = readFileSync(new URL(`../../../web/${file}`, import.meta.url), "utf8");
+		const raw = readFileSync(new URL(`../../../web/${file}`, import.meta.url));
+		// Link previews need absolute addresses, and only the server knows its own.
+		const body =
+			file === "index.html"
+				? raw.toString("utf8").replaceAll("{{OPERATOR_URL}}", deps.operatorUrl.replace(/\/$/, ""))
+				: new Uint8Array(raw);
 		app.get(path, (c) =>
 			c.body(body, 200, {
 				"content-type": type,
