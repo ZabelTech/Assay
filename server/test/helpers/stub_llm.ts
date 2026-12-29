@@ -13,10 +13,14 @@ export interface StubRequirement {
 export class StubLlm implements Llm {
 	readonly prompts = { extract: [] as string[], judge: [] as string[], explain: [] as string[], chat: [] as string[] };
 	summary = "A solid fit.";
+	note = "Has done that before.";
+	betweenTheLines: (StubRequirement & { clue: string })[] = [];
+	profileReading: string[] = [];
 	answers: string[] = ["An answer."];
 	isJob = true;
+	title = "Staff Engineer";
 
-	constructor(private requirements: StubRequirement[] = []) {}
+	constructor(public requirements: StubRequirement[] = []) {}
 
 	async json(req: { system: string; user: string }): Promise<any> {
 		const seen = `${req.system}\n${req.user}`;
@@ -24,16 +28,18 @@ export class StubLlm implements Llm {
 			this.prompts.extract.push(seen);
 			return {
 				is_job_description: this.isJob,
-				title: "Staff Engineer",
+				title: this.title,
 				company: "Acme",
 				language: "English",
+				between_the_lines: this.betweenTheLines.map(({ verdict, claim_ids, ...r }) => r),
 				requirements: this.requirements.map(({ text, category, priority }) => ({ text, category, priority })),
 			};
 		}
 		if (req.system.startsWith("Judge")) {
 			this.prompts.judge.push(seen);
 			return {
-				verdicts: this.requirements.map(({ verdict, claim_ids }, i) => ({
+				profile_reading: this.profileReading,
+				verdicts: [...this.requirements, ...this.betweenTheLines].map(({ verdict, claim_ids }, i) => ({
 					requirement_id: `r${i + 1}`,
 					verdict,
 					claim_ids,
@@ -41,7 +47,7 @@ export class StubLlm implements Llm {
 			};
 		}
 		this.prompts.explain.push(seen);
-		return { summary: this.summary, category_notes: [], requirement_notes: [] };
+		return { summary: this.summary, category_notes: [], requirement_notes: [{ requirement_id: "r1", note: this.note }] };
 	}
 
 	async text(req: { system: string; messages: ChatMessage[] }): Promise<string> {

@@ -14,15 +14,19 @@ import type { TokensRepo } from "../storage/tokens.repo.js";
 import type { Mailer } from "../adapters/mailer.js";
 import type { EvidenceStore } from "../adapters/evidence_store.js";
 import type { OAuthProvider } from "../adapters/oauth.js";
+import type { Synthesizer } from "../adapters/synthesizer.js";
 import type { PendingWikiProposalsRepo } from "../storage/pending_wiki_proposals.repo.js";
 import type { ConflictsRepo } from "../storage/conflicts.repo.js";
+import type { WikiReader } from "../wiki/reader.js";
 import type { WikiRepo } from "../wiki/repo.js";
 import type { ImportPipeline } from "../pipeline/import_pipeline.js";
 import { requireAdmin } from "./auth.js";
 import { mountAdminAuditRoutes } from "./audit.js";
 import { mountAdminClaimRoutes } from "./claims.js";
+import { mountAdminCvRoutes } from "./cv.js";
 import { mountAdminEndorsementRoutes } from "./endorsement.js";
 import { mountAdminEvidenceRoutes } from "./evidence.js";
+import { mountAdminExtractRoutes } from "./extract.js";
 import { mountAdminHandleRoutes } from "./handle.js";
 import { mountAdminImportsRoutes } from "./imports.js";
 import { mountAdminSubjectRoutes } from "./subject.js";
@@ -47,6 +51,8 @@ export interface AdminRouteDeps {
 	evidenceStore: EvidenceStore;
 	pipeline: ImportPipeline;
 	oauthProviders: Map<string, OAuthProvider>;
+	synthesizer: Synthesizer;
+	wikiReader: WikiReader;
 	wikiProposals: PendingWikiProposalsRepo;
 	wikiRepo: WikiRepo;
 	conflicts: ConflictsRepo;
@@ -125,6 +131,18 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 		pipeline: deps.pipeline,
 		oauthProviders: deps.oauthProviders,
 		defaultSubject: deps.subject,
+	});
+
+	mountAdminExtractRoutes(app);
+
+	mountAdminCvRoutes(app, {
+		adminTokens: deps.adminTokens,
+		subjects: deps.subjects,
+		claims: deps.claims,
+		synthesizer: deps.synthesizer,
+		wikiReader: deps.wikiReader,
+		defaultSubject: deps.subject,
+		operatorUrl: deps.operatorUrl,
 	});
 
 	mountAdminWikiProposalsRoutes(app, {

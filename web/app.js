@@ -32,11 +32,32 @@ function showFailure(message) {
 	show("failed");
 }
 
+const publicId = () => /^#job-([0-9a-f]{32})$/.exec(location.hash)?.[1];
 const matchId = () => /^#([0-9a-f]{32})$/.exec(location.hash)?.[1];
 
+// A highscore entry: assessment, original and conversation, read-only.
+async function openPublic(id) {
+	try {
+		const match = await api(`/api/highscores/${id}`);
+		if (publicId() !== id) return;
+		showResult(match);
+		showSource(id, match.source);
+		$("ask").hidden = true;
+		$("ask-title").textContent = "Follow-up questions";
+		$("follow-up").hidden = match.messages.length === 0;
+		scrollTo(0, 0);
+	} catch (err) {
+		if (publicId() === id) showFailure(err.message);
+	}
+}
+
 async function openMatch() {
+	if (publicId()) return openPublic(publicId());
 	const id = matchId();
-	if (!id) return show("start");
+	if (!id) {
+		showHighscores();
+		return show("start");
+	}
 	show("waiting");
 	for (let misses = 0; matchId() === id; ) {
 		try {
@@ -52,14 +73,59 @@ async function openMatch() {
 	}
 }
 
+// Same limits as the tone of the assessment, see toneFor() on the server.
+const level = (score) => (score > 66 ? "high" : score >= 33 ? "mid" : "low");
+
+function showHighscores() {
+	api("/api/highscores").then((jobs) => {
+		$("no-scores").hidden = jobs.length > 0;
+		$("scores").replaceChildren(...jobs.map(scoreItem));
+	}, () => {});
+}
+
+function scoreItem({ id, title, company, score }, index) {
+	const item = el("li");
+	const job = el("div", "job");
+	const name = el("strong", "", id ? undefined : title);
+	if (id) {
+		const link = el("a", "", title);
+		link.href = `#job-${id}`;
+		name.append(link);
+	}
+	job.append(name);
+	if (company) job.append(el("span", "", company));
+	item.append(el("span", "rank", index === 0 ? "👑" : index + 1), job, el("span", `points ${level(score)}`, score));
+	return item;
+}
+
+function showSource(id, { kind, url, text }) {
+	const link = $("source-link");
+	link.hidden = kind === "text";
+	if (kind !== "text") {
+		link.href = kind === "pdf" ? `/api/highscores/${id}/pdf` : url;
+		link.textContent = kind === "pdf" ? "Open the PDF" : url;
+	}
+	$("source-text").hidden = kind !== "text";
+	$("source-text").textContent = text ?? "";
+	$("source").hidden = false;
+}
+
 function showResult({ result, messages }) {
+	$("source").hidden = true;
+	$("follow-up").hidden = false;
+	$("ask").hidden = false;
+	$("ask-title").textContent = "Got a follow-up?";
 	$("title").textContent = [result.title, result.company].filter(Boolean).join(" · ");
 	$("overall").textContent = result.overall;
+	$("overall").className = level(result.overall);
 	$("summary").textContent = result.summary;
+	const inferred = result.requirements.filter((r) => r.clue);
+	$("between").hidden = inferred.length === 0;
+	$("inferred").replaceChildren(...inferred.map(requirementItem));
 	$("categories").replaceChildren(...result.categories.map(categoryItem));
 	$("requirements").replaceChildren(
 		...result.categories.flatMap((category) => {
-			const items = result.requirements.filter((r) => r.category === category.id);
+			const items = result.requirements.filter((r) => r.category === category.id && !r.clue);
 			if (items.length === 0) return [];
 			const list = el("ul");
 			list.append(...items.map(requirementItem));
@@ -79,10 +145,10 @@ function categoryItem(category) {
 		item.append(row);
 		return item;
 	}
-	row.append(el("span", "", category.score));
+	row.append(el("span", level(category.score), category.score));
 	// Decorative: the score is already there as text.
 	const bar = el("div", "bar");
-	const fill = el("div");
+	const fill = el("div", level(category.score));
 	fill.style.width = `${category.score}%`;
 	bar.append(fill);
 	item.append(row, bar, el("p", "note", category.note));
@@ -94,8 +160,14 @@ function requirementItem(requirement) {
 	const body = el("div");
 	const text = el("p", "", requirement.text);
 	if (requirement.priority === "nice") text.append(" ", el("span", "tag", "(optional)"));
-	body.append(text, el("p", "note", requirement.note));
-	if (requirement.confidential_evidence) body.append(el("p", "tag", "Based in part on confidential evidence"));
+	body.append(text);
+	if (requirement.clue) {
+		const why = el("p", "clue");
+		why.append(el("b", "", "Why I think so: "), requirement.clue);
+		body.append(why);
+	}
+	body.append(el("p", "note", requirement.note));
+	if (requirement.confidential_evidence) body.append(el("p", "tag", "🔒 Partly confidential"));
 	item.append(el("span", `badge ${requirement.verdict}`, VERDICTS[requirement.verdict]), body);
 	return item;
 }
@@ -117,7 +189,7 @@ const pdf = $("pdf");
 const drop = $("drop");
 
 pdf.addEventListener("change", () => {
-	$("file").textContent = pdf.files[0]?.name ?? "Choose a PDF or drop it here";
+	$("file").textContent = pdf.files[0]?.name ?? "Drop your PDF here";
 });
 for (const type of ["dragenter", "dragover", "dragleave", "drop"]) {
 	drop.addEventListener(type, (event) => {
@@ -149,6 +221,7 @@ $("ask").addEventListener("submit", (event) => {
 		const asked = el("li", "user", question);
 		const pending = el("li", "assistant", "…");
 		$("messages").append(asked, pending);
+		input.value = "";
 		try {
 			const { answer } = await api(`/api/match/${matchId()}/questions`, {
 				method: "POST",
@@ -156,8 +229,9 @@ $("ask").addEventListener("submit", (event) => {
 				body: JSON.stringify({ question }),
 			});
 			pending.textContent = answer;
-			input.value = "";
 		} catch (err) {
+			// Hand the question back, unless the next one is already being typed.
+			if (!input.value) input.value = question;
 			asked.remove();
 			pending.remove();
 			throw err;
@@ -171,8 +245,7 @@ openMatch();
 api("/api/profile").then(({ name, headline, ready }) => {
 	if (name) {
 		$("name").textContent = name;
-		$("question").textContent = `How well does ${name} fit your role?`;
-		document.title = `${name}: check the fit`;
+		document.title = `${name}: send me the PDF`;
 	}
 	$("headline").textContent = headline ?? "";
 	if (!ready) $("job-error").textContent = "Assessments are not available right now.";

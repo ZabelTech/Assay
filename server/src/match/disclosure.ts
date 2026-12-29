@@ -6,8 +6,8 @@
 // confidential  full, marked        only the candidate-approved `disclosure`
 // private       never               never
 //
-// The scoring call can return nothing but verdicts and claim ids (see evaluate.ts), so confidential
-// text has no path to the page: no injected instruction can bring out what the writing model never
+// Nothing but verdicts and claim ids is used from the scoring call; its notes on what the profile
+// implies are dropped on arrival (see evaluate.ts). So confidential text has no path to the page: no injected instruction can bring out what the writing model never
 // received. What remains is guessing: a made-up job that "requires" work for a certain client could
 // have the guess confirmed by a "met". The scoring prompt tells the model to ignore confidential
 // entries for such requirements. That is an instruction, not a guarantee.

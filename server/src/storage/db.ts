@@ -175,6 +175,16 @@ CREATE TABLE IF NOT EXISTS matches (
 	messages_json TEXT NOT NULL DEFAULT '[]'
 );
 
+-- What the public highscore entry of a match shows as the original. Matches from before this existed
+-- have no row: their submitters were not told that it would be published.
+CREATE TABLE IF NOT EXISTS match_sources (
+	match_id TEXT PRIMARY KEY REFERENCES matches (match_id),
+	public_id TEXT NOT NULL UNIQUE,
+	kind TEXT NOT NULL CHECK (kind IN ('pdf', 'url', 'text')),
+	url TEXT,
+	pdf BLOB
+);
+
 -- Per-IP usage in the last 24h. Older rows are pruned on write.
 CREATE TABLE IF NOT EXISTS ip_events (
 	ip TEXT NOT NULL,

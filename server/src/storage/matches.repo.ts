@@ -12,16 +12,54 @@ export interface MatchRecord {
 	messages: ChatMessage[];
 }
 
+// What the recruiter submitted. Pasted text is the match's job_text.
+export type JobSource = { kind: "pdf"; pdf: Buffer } | { kind: "url"; url: string } | { kind: "text" };
+
+export interface PublicMatch {
+	result: MatchResult;
+	job_text: string;
+	kind: JobSource["kind"];
+	url: string | null;
+	pdf: Buffer | null;
+	messages: ChatMessage[];
+}
+
 export class MatchesRepo {
 	constructor(private db: Database) {}
 
-	// The id is the only key to a result page, so it must not be guessable.
-	create(job_text: string): string {
+	// Whoever has the id can continue the recruiter's conversation, so it must not be guessable. The
+	// highscore links to the separate public_id, which only allows reading.
+	create(job_text: string, source: JobSource): string {
 		const match_id = randomBytes(16).toString("hex");
-		this.db
-			.prepare(`INSERT INTO matches (match_id, created_at, status, job_text) VALUES (?, ?, 'running', ?)`)
-			.run(match_id, new Date().toISOString(), job_text);
+		this.db.transaction(() => {
+			this.db
+				.prepare(`INSERT INTO matches (match_id, created_at, status, job_text) VALUES (?, ?, 'running', ?)`)
+				.run(match_id, new Date().toISOString(), job_text);
+			this.db
+				.prepare(`INSERT INTO match_sources (match_id, public_id, kind, url, pdf) VALUES (?, ?, ?, ?, ?)`)
+				.run(
+					match_id,
+					randomBytes(16).toString("hex"),
+					source.kind,
+					source.kind === "url" ? source.url : null,
+					source.kind === "pdf" ? source.pdf : null,
+				);
+		})();
 		return match_id;
+	}
+
+	getPublic(public_id: string): PublicMatch | undefined {
+		const row = this.db
+			.prepare(
+				`SELECT result_json, messages_json, job_text, kind, url, pdf FROM match_sources JOIN matches USING (match_id)
+				 WHERE public_id = ? AND status = 'done'`,
+			)
+			.get(public_id) as 
+			| (Omit<PublicMatch, "result" | "messages"> & { result_json: string; messages_json: string })
+			| undefined;
+		if (!row) return undefined;
+		const { result_json, messages_json, ...rest } = row;
+		return { ...rest, result: JSON.parse(result_json), messages: JSON.parse(messages_json) };
 	}
 
 	get(match_id: string): MatchRecord | undefined {
@@ -37,6 +75,17 @@ export class MatchesRepo {
 			result: row.result_json ? JSON.parse(row.result_json) : null,
 			messages: JSON.parse(row.messages_json),
 		};
+	}
+
+	// Newest first.
+	results(): { public_id: string | null; result: MatchResult }[] {
+		const rows = this.db
+			.prepare(
+				`SELECT public_id, result_json FROM matches LEFT JOIN match_sources USING (match_id)
+				 WHERE status = 'done' ORDER BY created_at DESC, matches.rowid DESC`,
+			)
+			.all() as { public_id: string | null; result_json: string }[];
+		return rows.map((row) => ({ public_id: row.public_id, result: JSON.parse(row.result_json) }));
 	}
 
 	finish(match_id: string, result: MatchResult): void {

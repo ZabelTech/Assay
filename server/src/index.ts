@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { LocalEvidenceStore } from "./adapters/evidence_store.js";
 import { CaptureMailer, SmtpMailer } from "./adapters/mailer.js";
+import { isAdminAuthBypassed } from "./admin/auth.js";
 import { MockOAuthProvider } from "./adapters/oauth.js";
 import { selectLlm } from "./adapters/llm.js";
 import { UnpdfParser } from "./adapters/pdf_parser.js";
@@ -17,7 +18,7 @@ import {
 	UrlSnapshotNormalizer,
 } from "./adapters/source_normalizer.js";
 import { selectStructurer } from "./adapters/structurer.js";
-import { StubSynthesizer } from "./adapters/synthesizer.js";
+import { selectSynthesizer } from "./adapters/synthesizer.js";
 import { selectVerifier } from "./adapters/verifier.js";
 import { MockWebSearch } from "./adapters/web_search.js";
 import { loadConfig } from "./config.js";
@@ -95,6 +96,7 @@ const corpusStore = new CorpusStore(cfg.corpusDir);
 const evidenceStore = new LocalEvidenceStore(cfg.evidenceDir);
 const pdfParser = new UnpdfParser();
 const structurer = selectStructurer(process.env);
+const synthesizer = selectSynthesizer(process.env);
 const web = new MockWebSearch();
 const verifier = selectVerifier(process.env);
 
@@ -153,7 +155,8 @@ const app = buildApp({
 		["github", new MockOAuthProvider("github")],
 	]),
 	mailer,
-	synthesizer: new StubSynthesizer(),
+	synthesizer,
+	wikiReader,
 	rateLimit: cfg.rateLimit,
 	corsOrigins: cfg.corsOrigins,
 	matches,
@@ -163,6 +166,12 @@ const app = buildApp({
 	llm,
 	publicFetch: createPublicFetch(),
 });
+
+if (isAdminAuthBypassed()) {
+	console.warn(
+		"WARNING: DEV_BYPASS_ADMIN_AUTH is set — /admin/api/* is unauthenticated. Local development only.",
+	);
+}
 
 serve({ fetch: app.fetch, port: cfg.port }, (info) => {
 	console.log(`Cairn server listening on http://localhost:${info.port}`);

@@ -15,6 +15,8 @@ export interface JudgedRequirement {
 	text: string;
 	category: Category;
 	priority: "must" | "nice";
+	// What in the job description it was inferred from. Only set if the text does not state it.
+	clue?: string;
 	verdict: Verdict;
 	claim_ids: string[];
 }
@@ -27,5 +29,8 @@ export function scoreOf(requirements: JudgedRequirement[]): number | null {
 	const total = requirements.reduce((sum, r) => sum + WEIGHT[r.priority], 0);
 	if (total === 0) return null;
 	const earned = requirements.reduce((sum, r) => sum + WEIGHT[r.priority] * POINTS[r.verdict], 0);
-	return Math.round((earned / total) * 100);
+	const share = earned / total;
+	// S-curve: strong fits land higher and weak ones lower, while 0, 50 and 100 stay put and the
+	// order never changes.
+	return Math.round(share * share * (3 - 2 * share) * 100);
 }

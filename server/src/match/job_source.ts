@@ -1,10 +1,14 @@
-// PDF or link → plain text of the job description.
+// PDF, link or pasted text → plain text of the job description.
 import type { PdfParser } from "../adapters/pdf_parser.js";
 import type { PublicFetch } from "../adapters/public_fetch.js";
 import { MatchError } from "./evaluate.js";
 
 const MIN_CHARS = 200;
 const MAX_CHARS = 60_000;
+
+export function jobTextFromPaste(text: string): string {
+	return checked(text, "This is too short for a job description. Please paste the whole text.");
+}
 
 export async function jobTextFromPdf(pdf: Buffer, parser: PdfParser): Promise<string> {
 	let text: string;
@@ -130,7 +134,7 @@ function checked(text: string, tooShort: string): string {
 	const trimmed = text.trim();
 	if (trimmed.length < MIN_CHARS) throw new MatchError(tooShort);
 	if (trimmed.length > MAX_CHARS) {
-		throw new MatchError("This document is too long. Please upload only the job description.");
+		throw new MatchError("This text is too long. Please send only the job description.");
 	}
 	return trimmed;
 }

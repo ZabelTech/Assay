@@ -4,69 +4,136 @@
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<meta name="robots" content="noindex">
-	<title>Check the fit</title>
+	<meta name="theme-color" content="#050914">
+	<title>Send me the PDF</title>
 	<link rel="stylesheet" href="/style.css">
 	<script src="/app.js" defer></script>
 </head>
 <body>
 	<header>
-		<a class="who" href="/"><strong id="name">Candidate profile</strong> <span id="headline"></span></a>
+		<a class="brand" href="/"><strong>Assay</strong><small>career as an endpoint</small></a>
+		<p class="who"><strong id="name">Candidate profile</strong><span id="headline"></span></p>
 	</header>
 
 	<main>
 		<section id="start">
-			<h1 id="question">How well does this candidate fit your role?</h1>
-			<p class="lead">Share the job description and get a straight answer, gaps included. You can ask follow-up questions afterwards.</p>
-			<form id="job">
-				<label for="url">Link to the job description</label>
-				<input id="url" name="url" type="url" placeholder="https://" autocomplete="off">
-				<p class="or">or</p>
+			<div class="hero">
+				<div>
+					<h1>Career as an <em>endpoint.</em></h1>
+					<p class="sub">This time, you send the PDF.</p>
+					<p class="lead">Drop in your job description. My career answers.</p>
+					<p class="lead">A score. A verdict on every requirement. And the gaps, including the ones I’d rather not lead with.</p>
+				</div>
+				<svg class="flow" viewBox="0 0 400 250" aria-hidden="true">
+					<defs>
+						<linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#a06bf0"/><stop offset="1" stop-color="#4f8df5"/></linearGradient>
+						<radialGradient id="glow"><stop stop-color="#3b5bff" stop-opacity=".55"/><stop offset="1" stop-color="#3b5bff" stop-opacity="0"/></radialGradient>
+					</defs>
+					<rect x="8" y="40" width="112" height="170" rx="8" fill="#141a24" stroke="#3a4454"/>
+					<path d="M0 54h38l8 10-8 10H0z" fill="#c93c3c"/>
+					<text x="8" y="69" fill="#fff" font-size="13" font-weight="700">PDF</text>
+					<text x="22" y="100" fill="#a3adbb" font-size="12" font-weight="700">JOB</text>
+					<text x="22" y="115" fill="#a3adbb" font-size="12" font-weight="700">DESCRIPTION</text>
+					<path d="M22 132h84M22 143h84M22 154h58M22 174h84M22 185h70" stroke="#4a5566" stroke-width="3"/>
+					<path d="M126 125h36M216 125h30" stroke="#6f7cf7" stroke-width="3" stroke-dasharray="3 5"/>
+					<circle cx="189" cy="125" r="62" fill="url(#glow)"/>
+					<path d="m189 95 26 15v30l-26 15-26-15v-30z" fill="#0b1020" stroke="#0b1020" stroke-width="8" stroke-linejoin="round"/>
+					<path d="m189 98 23 13v14l-23-12-23 12v-14zM166 132l19-10-13 23-6-4zM189 125l16 22-16 9-16-9z" fill="url(#g)"/>
+					<rect x="250" y="40" width="146" height="170" rx="8" fill="#141a24" stroke="#3a4454"/>
+					<circle cx="264" cy="54" r="3.5" fill="#e5534b"/><circle cx="276" cy="54" r="3.5" fill="#ffbf5e"/><circle cx="288" cy="54" r="3.5" fill="#57b85c"/>
+					<g class="code" font-size="12" fill="#7ee08a">
+						<text x="262" y="86" fill="#a3adbb">{</text>
+						<text x="272" y="106"><tspan fill="#5cc8ff">"score"</tspan>: 0–100,</text>
+						<text x="272" y="126"><tspan fill="#5cc8ff">"gaps"</tspan>: true,</text>
+						<text x="272" y="146"><tspan fill="#5cc8ff">"spin"</tspan>: null,</text>
+						<text x="272" y="166"><tspan fill="#5cc8ff">"ask"</tspan>: "me"</text>
+						<text x="262" y="186" fill="#a3adbb">}</text>
+					</g>
+				</svg>
+			</div>
+
+			<form id="job" class="card">
+				<p class="request"><b>POST</b> /job-description</p>
 				<label id="drop" for="pdf">
-					<span id="file">Choose a PDF or drop it here</span>
-					<small>up to 5 MB</small>
+					<span id="file">Drop your PDF here</span>
+					<small>or click to choose one, up to 5 MB</small>
 				</label>
 				<input id="pdf" name="pdf" type="file" accept="application/pdf,.pdf">
-				<button type="submit">Check the fit</button>
+				<label for="text">No PDF? Paste the text.</label>
+				<textarea id="text" name="text" rows="6" placeholder="The whole job description, please."></textarea>
+				<label for="url">Only have a link? Fine, too.</label>
+				<div class="line">
+					<input id="url" name="url" type="url" placeholder="https://" autocomplete="off">
+					<button type="submit">Score my job</button>
+				</div>
 				<p id="job-error" class="error" role="alert"></p>
+				<p class="fine">Your job goes on the public highscore below, with its assessment, the PDF, link or text you send, and any follow-up questions you ask. So only send what may be public. An AI model does the reading, so the job description goes to the AI provider and is stored with the result. Some of my work is confidential. It counts towards the score, but you only get the outline.</p>
 			</form>
-			<p class="fine">An AI model compares the job description with the candidate's profile. Your document is sent to the AI provider and stored with the result. Some evidence is confidential: it counts towards the score but is described only in general terms.</p>
+
+			<section class="highscore" aria-labelledby="highscore-title">
+				<h2 id="highscore-title">Highscore</h2>
+				<p class="lead">Every job scored so far. Can yours take the crown?</p>
+				<div class="card">
+					<p class="request"><b>GET</b> /highscores</p>
+					<ol id="scores"></ol>
+					<p id="no-scores" hidden>Nobody yet. Be number one. 👑</p>
+				</div>
+			</section>
 		</section>
 
 		<section id="waiting" hidden aria-live="polite">
-			<h1>Reading the job description</h1>
-			<p class="lead">Every requirement is checked on its own. This usually takes about a minute. You can bookmark this page and come back.</p>
+			<h1>Reading your job description.</h1>
+			<p class="lead">All of it. Every requirement gets its own verdict.</p>
+			<p class="lead">Takes about a minute. Get a coffee, or bookmark this page and come back.</p>
 			<div class="progress"></div>
 		</section>
 
 		<section id="failed" hidden>
-			<h1>That did not work</h1>
+			<h1>Well, that didn’t work.</h1>
 			<p class="lead" id="failure"></p>
 			<p><a href="/">Try again</a></p>
 		</section>
 
 		<article id="result" hidden>
-			<p class="job-title" id="title"></p>
-			<div class="verdict">
+			<div class="card verdict">
+				<p class="request"><b>GET</b> /fit</p>
 				<p class="overall"><span id="overall"></span><small>out of 100</small></p>
+				<h1 id="title"></h1>
 				<p id="summary"></p>
 			</div>
 
-			<h2>By category</h2>
+			<section id="source" class="card" hidden>
+				<p class="request"><b>GET</b> /job-description</p>
+				<h2>The original</h2>
+				<a id="source-link" target="_blank" rel="noopener noreferrer nofollow"></a>
+				<p id="source-text"></p>
+			</section>
+
+			<section id="between" class="card">
+				<p class="request"><b>GET</b> /between-the-lines</p>
+				<h2>Reading between the lines</h2>
+				<p class="note">What the job needs beyond the checklist.</p>
+				<ul id="inferred"></ul>
+			</section>
+
+			<h2>The big picture</h2>
 			<ul id="categories"></ul>
 
-			<h2>By requirement</h2>
+			<h2>Requirement by requirement</h2>
 			<div id="requirements"></div>
-			<p class="fine">Required items count twice as much as optional ones. Partly met counts half. “Not shown” means the profile has no evidence for it, so it is worth asking.</p>
+			<p class="fine">What’s written and what’s between the lines both count. Must-haves count twice. Partly met counts half. Then the score is stretched a little: strong fits land higher, weak ones lower. “Not shown” means my profile doesn’t say. So ask.</p>
 
-			<h2 id="ask-title">Ask a follow-up question</h2>
+			<section id="follow-up">
+			<h2 id="ask-title">Got a follow-up?</h2>
 			<ol id="messages" aria-live="polite"></ol>
 			<form id="ask">
 				<label class="hidden" for="question-text">Your question</label>
-				<textarea id="question-text" rows="2" maxlength="1000" required placeholder="What would you like to know?"></textarea>
+				<textarea id="question-text" rows="2" maxlength="1000" required placeholder="Go on, ask the awkward one."></textarea>
 				<button type="submit">Ask</button>
 				<p id="ask-error" class="error" role="alert"></p>
 			</form>
-			<p><a href="/">Check another job</a></p>
+			</section>
+			<a class="button" href="/">Score another job</a>
 		</article>
 	</main>
 </body>

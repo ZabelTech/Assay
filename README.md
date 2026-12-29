@@ -140,7 +140,7 @@ The `docker run` image will become `docker run … ghcr.io/zabeltech/assay` once
 
 ### Recruiter page
 
-The server's front page lets anyone submit a job description, as a link or a PDF, and get an honest assessment of how well the candidate fits: a score per category and overall, a verdict for every requirement, and follow-up questions.
+The server's front page lets anyone submit a job description, as a PDF, pasted text or a link, and get an honest assessment of how well the candidate fits: a score per category and overall, a verdict for every requirement, and follow-up questions. Above 66 points the assessment pitches the candidate, from 33 to 66 it stays neutral, and below that it says plainly that the job is no match. A pitch also weaves in at least two of the candidate's personal achievements: public `narrative` claims with the scope `personal achievement`. Every assessment, whatever the score, mentions at least two public `narrative` claims with the scope `fun fact`, if there are that many. Answers to follow-up questions keep the same tone. The assessment first reads between the lines: it infers what the employer needs beyond the stated requirements and says what each point rests on. Then it scores the profile against both, what is written and what it inferred. The profile is read the same way: what the claims imply counts towards the verdicts, but these notes are not stored or shown. A public highscore on the same page ranks all assessed jobs. Each entry opens the assessment, the original PDF, link or text, and the follow-up questions, all read-only.
 
 It needs an Anthropic API key and a [model id](https://docs.claude.com/en/docs/about-claude/models/overview). Without them the page is up but assessments are off.
 
@@ -164,7 +164,7 @@ What the page may reveal depends on each claim's visibility:
 | `confidential` | yes | only the claim's `disclosure`, a vague wording the candidate approved |
 | `private` | no | nothing; it is never sent to the model |
 
-Confidential text goes only to the scoring call, which can return nothing but verdicts. The calls that write text for the recruiter never receive it. One risk remains: a made-up job description can test guesses ("has worked for client X") and read the answer from the verdict. The model is told not to confirm those, but that is an instruction, not a guarantee, so keep names that must never be confirmed out of the profile or mark them `private`. `confidential` is specific to this server: over MCP such claims behave like `private` ones. A token gives access to the full text of `permissioned` claims, so do not hand one out if they should only be paraphrased.
+Confidential text goes only to the scoring call. Only its verdicts are used; its notes on the profile are dropped. The calls that write text for the recruiter never receive it. One risk remains: a made-up job description can test guesses ("has worked for client X") and read the answer from the verdict. The model is told not to confirm those, but that is an instruction, not a guarantee, so keep names that must never be confirmed out of the profile or mark them `private`. `confidential` is specific to this server: over MCP such claims behave like `private` ones. A token gives access to the full text of `permissioned` claims, so do not hand one out if they should only be paraphrased.
 
 ### Filling the profile
 

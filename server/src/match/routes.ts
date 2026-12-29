@@ -9,9 +9,9 @@ import { filterByVisibility } from "../domain/visibility.js";
 import { clientIp } from "../mcp/client_ip.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
 import type { IpGuardRepo, LimitedAction } from "../storage/ip_guard.repo.js";
-import type { MatchesRepo } from "../storage/matches.repo.js";
-import { MatchError, answerQuestion, evaluateJob } from "./evaluate.js";
-import { jobTextFromPdf, jobTextFromUrl } from "./job_source.js";
+import type { JobSource, MatchesRepo } from "../storage/matches.repo.js";
+import { MatchError, type MatchResult, answerQuestion, evaluateJob } from "./evaluate.js";
+import { jobTextFromPaste, jobTextFromPdf, jobTextFromUrl } from "./job_source.js";
 
 export interface MatchRouteDeps {
 	claims: ClaimsRepo;
@@ -60,6 +60,32 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 		return c.json({ name, headline, ready: deps.llm !== undefined });
 	});
 
+	app.get("/api/highscores", (c) => c.json(highscores(deps.matches.results())));
+
+	// Open to everyone, so read-only: the id that continues the conversation stays out.
+	app.get("/api/highscores/:id", (c) => {
+		const match = deps.matches.getPublic(c.req.param("id"));
+		if (!match) return c.json({ error: "This assessment does not exist." }, 404);
+		const { kind, url, job_text, messages } = match;
+		return c.json({
+			result: publicResult(match.result),
+			messages,
+			source: { kind, url, text: kind === "text" ? job_text : null },
+		});
+	});
+
+	app.get("/api/highscores/:id/pdf", (c) => {
+		const pdf = deps.matches.getPublic(c.req.param("id"))?.pdf;
+		if (!pdf) return c.json({ error: "This file does not exist." }, 404);
+		// A stranger's file on our origin: the fixed type and nosniff keep it from running as a page.
+		return c.body(new Uint8Array(pdf), 200, {
+			"content-type": "application/pdf",
+			"content-disposition": 'inline; filename="job-description.pdf"',
+			"x-content-type-options": "nosniff",
+			"x-robots-tag": "noindex",
+		});
+	});
+
 	app.post(
 		"/api/match",
 		bodyLimit({
@@ -75,20 +101,28 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 
 			const form = await c.req.parseBody().catch(() => ({}) as Record<string, string | File>);
 			let jobText: string;
+			let source: JobSource;
 			try {
 				if (form.pdf instanceof File && form.pdf.size > 0) {
-					jobText = await jobTextFromPdf(Buffer.from(await form.pdf.arrayBuffer()), deps.pdfParser);
+					const pdf = Buffer.from(await form.pdf.arrayBuffer());
+					// The parser takes over the buffer it is given, so keep a copy.
+					source = { kind: "pdf", pdf: Buffer.from(pdf) };
+					jobText = await jobTextFromPdf(pdf, deps.pdfParser);
+				} else if (typeof form.text === "string" && form.text.trim()) {
+					source = { kind: "text" };
+					jobText = jobTextFromPaste(form.text);
 				} else if (typeof form.url === "string" && URL.canParse(form.url.trim())) {
-					jobText = await jobTextFromUrl(form.url.trim(), deps.publicFetch, deps.pdfParser);
+					source = { kind: "url", url: form.url.trim() };
+					jobText = await jobTextFromUrl(source.url, deps.publicFetch, deps.pdfParser);
 				} else {
-					return c.json({ error: "Please enter a full link or choose a PDF." }, 400);
+					return c.json({ error: "Please choose a PDF, paste the text or enter a full link." }, 400);
 				}
 			} catch (err) {
 				if (err instanceof MatchError) return c.json({ error: err.message }, 422);
 				throw err;
 			}
 
-			const id = deps.matches.create(jobText);
+			const id = deps.matches.create(jobText, source);
 			// Takes longer than a proxy keeps an idle request open, so the page polls for the result.
 			void evaluateJob(llm, deps.claims.list(), jobText)
 				.then((result) => deps.matches.finish(id, result))
@@ -130,6 +164,18 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 			return c.json({ error: publicMessage(err) }, 502);
 		}
 	});
+}
+
+// Public, so never the id that continues a recruiter's conversation. `id` is null for older jobs.
+// A job that was submitted repeatedly counts once, with its newest score.
+function highscores(newestFirst: ReturnType<MatchesRepo["results"]>) {
+	const jobs = new Map<string, { id: string | null; title: string; company: string | null; score: number }>();
+	for (const { public_id, result } of newestFirst) {
+		const { title, company, overall } = result;
+		const key = JSON.stringify([title, company]).toLowerCase();
+		if (!jobs.has(key)) jobs.set(key, { id: public_id, title, company, score: overall });
+	}
+	return [...jobs.values()].sort((a, b) => b.score - a.score);
 }
 
 // Claim ids stay on the server: they would show which verdicts rest on the same hidden entry.

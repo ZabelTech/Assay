@@ -5,8 +5,21 @@ import type { Context, MiddlewareHandler } from "hono";
 import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import { CairnError } from "../mcp/errors.js";
 
+// Local-dev escape hatch: when DEV_BYPASS_ADMIN_AUTH is truthy, the middleware
+// admits every request without checking the bearer. Intended for running the
+// web frontend at /app on a developer's machine; index.ts logs a loud warning
+// at startup so this can't silently end up in a deployed config.
+export function isAdminAuthBypassed(env: NodeJS.ProcessEnv = process.env): boolean {
+	const v = env.DEV_BYPASS_ADMIN_AUTH;
+	return v === "1" || v === "true";
+}
+
 export function requireAdmin(adminTokens: AdminTokensRepo): MiddlewareHandler {
 	return async (c, next) => {
+		if (isAdminAuthBypassed()) {
+			await next();
+			return;
+		}
 		const header = c.req.header("authorization") ?? "";
 		const match = /^Bearer\s+(.+)$/i.exec(header);
 		if (!match) return unauthorized(c, "missing admin bearer");

@@ -77,6 +77,7 @@ export interface BuildTestServerOpts {
 }
 
 export interface TestServer {
+	db: ReturnType<typeof openDatabase>;
 	subject: string;
 	operatorUrl: string;
 	mailer: CaptureMailer;
@@ -238,6 +239,7 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 		oauthProviders,
 		pdfParser,
 		wikiProposals,
+		wikiReader,
 		wikiRepo,
 		conflicts: conflictsRepo,
 		pipeline,
@@ -268,6 +270,7 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 	}
 
 	return {
+		db,
 		subject,
 		operatorUrl,
 		mailer,

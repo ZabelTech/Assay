@@ -21,6 +21,7 @@ import type { Mailer } from "../adapters/mailer.js";
 import type { Synthesizer } from "../adapters/synthesizer.js";
 import type { PendingWikiProposalsRepo } from "../storage/pending_wiki_proposals.repo.js";
 import type { ConflictsRepo } from "../storage/conflicts.repo.js";
+import type { WikiReader } from "../wiki/reader.js";
 import type { WikiRepo } from "../wiki/repo.js";
 import type { ImportPipeline } from "../pipeline/import_pipeline.js";
 import type { Llm } from "../adapters/llm.js";
@@ -114,6 +115,7 @@ export interface BuildAppDeps {
 	pdfParser: PdfParser;
 	pipeline: ImportPipeline;
 	wikiProposals: PendingWikiProposalsRepo;
+	wikiReader: WikiReader;
 	wikiRepo: WikiRepo;
 	conflicts: ConflictsRepo;
 	rateLimit: { window_ms: number; max: number };
@@ -199,6 +201,8 @@ export function buildApp(depsIn: BuildAppDeps) {
 		evidenceStore: deps.evidenceStore,
 		pipeline: deps.pipeline,
 		oauthProviders: deps.oauthProviders,
+		synthesizer: deps.synthesizer,
+		wikiReader: deps.wikiReader,
 		wikiProposals: deps.wikiProposals,
 		wikiRepo: deps.wikiRepo,
 		conflicts: deps.conflicts,
