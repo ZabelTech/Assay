@@ -1,0 +1,156 @@
+You are auditing a GitHub user's public activity to produce a CV-style report.
+Target user: ZabelTech
+
+## Goal
+Produce an evidence-based, academic-citation-style report that an experienced
+reader could use to recommend (or not recommend) this person for a senior
+engineering role. Every substantive claim must be backed by a fetched URL and
+cited inline using numbered footnotes [n]. A reader who follows the links must
+be able to verify each claim within 30 seconds.
+
+## Data-gathering protocol (DO NOT skip steps)
+
+Run these via `gh api` / `gh search`. Parallelise independent calls.
+
+1. **Profile.** `gh api users/<<USERNAME>>` — extract: name, joined date, public
+   repo count, followers, hireable flag, blog/site, bio.
+
+2. **All repos with metadata.**
+   `gh api users/<<USERNAME>>/repos --paginate` — capture name, language, size,
+   stars, forks, created_at, pushed_at, archived, fork (bool), description,
+   topics. Tabulate.
+
+3. **Split originals vs. forks.** Forks are reading-list signal, not
+   contribution. Treat them separately.
+
+4. **For every ORIGINAL repo:**
+   - Languages breakdown: `gh api repos/<<USERNAME>>/<repo>/languages`
+   - README (raw) if present
+   - File tree at root (`/contents`) — note package files (Cargo.toml, *.cabal,
+     package.json, dune-project, etc.) and read them for build metadata
+   - **ALL PRs, every state**: `gh api --paginate
+     "repos/<<USERNAME>>/<repo>/pulls?state=all&per_page=100"` — capture
+     number, state, merged_at, created_at, title
+   - **ALL issues, every state**: `gh api --paginate
+     "repos/<<USERNAME>>/<repo>/issues?state=all&per_page=100"` — filter out
+     PRs (they appear here too); capture number, state, comment count, title
+   - For each PR also fetch detail: `gh api repos/.../pulls/N` — capture
+     additions, deletions, commits, changed_files, body. This is required to
+     spot mega-PRs and rejected-then-recut work.
+   - Read full BODIES of: every open issue (the roadmap), every closed issue
+     with >=2 comments (substantive discussion), and the top ~10 largest PRs
+     (the actual scope of work).
+   - Read issue COMMENT threads for the discussion-heavy issues:
+     `gh api repos/.../issues/N/comments`
+
+5. **External contributions across all of GitHub.**
+   - `gh search prs --author=<<USERNAME>> --limit=200 --json
+     repository,title,state,number,url,createdAt`
+   - `gh search issues --author=<<USERNAME>> --limit=200 --json
+     repository,title,state,number,url,createdAt`
+   - Group by repo. Anything outside <<USERNAME>>'s own namespace is external.
+   - **For every external PR, RE-FETCH detail**:
+     `gh api repos/<owner>/<repo>/pulls/<n>` — the search API's "state" field
+     does not distinguish merged vs. closed-without-merge. Use the `merged`
+     boolean from the detail endpoint. **This is the single most important
+     verification step.** Mis-attributing "closed" as "merged" is the most
+     common failure mode of this report.
+   - Capture additions/deletions/changed_files and the PR body for substance.
+
+6. **Org memberships / business entities.** For any organisation appearing in
+   the user's PR authorship (other than personal namespace), check
+   `gh api orgs/<org>` — note creation date, members, billing email, and
+   whether it appears to be the user's own company (solo membership, recent
+   creation date, location/name clues).
+
+7. **Public events for activity intensity** (optional but useful):
+   `gh api users/<<USERNAME>>/events/public --paginate` — count by repo and
+   event type, identify activity bursts.
+
+## Synthesis rules
+
+- **Citation discipline.** Every factual sentence about the user's work must
+  end with a [n] reference. Tables get a `Ref` column. No citation = the claim
+  doesn't go in the report.
+
+- **Verify before claiming "merged".** Use the PR detail endpoint's `merged`
+  boolean, not the search result's state. A closed-not-merged PR is still
+  worth mentioning as engagement, but must be labelled accurately.
+
+- **Categorise external PRs by substance, not just count.** A +132 LOC merged
+  compiler patch is not equivalent to a typo fix. Note size in the table.
+
+- **Read READMEs and issue bodies, don't just count.** The substantive claims
+  about architecture, ops setup, AI usage, security posture, test discipline
+  come from reading PR bodies and READMEs. Issue bodies often double as
+  product specs and reveal design thinking.
+
+- **Surface failed attempts.** Closed-unmerged PRs in the user's own repos
+  often reveal AI-agent-generated mega-PRs that were rejected and re-cut.
+  Note this pattern when it appears; it's diagnostic of workflow.
+
+- **Note AI-agent involvement honestly.** Look for: commits or PRs by users
+  like `claude[bot]` / `cursoragent` / branch names like `claude/issue-*` /
+  PR bodies citing "Generated with Claude Code" / Codex CLI / Cursor
+  background agents. Frame this as "AI-native workflow" rather than
+  pretending it isn't there.
+
+- **Time-decay older work.** Activity from >3 years ago is real but doesn't
+  prove current expertise. Mark stale signals explicitly.
+
+- **Star counts and follower counts** are the user's public traction —
+  always report them, even when low, in the caveats section.
+
+## Report structure (in this order)
+
+1. **One-line identity header.** Name, joined date, repo count, hireable
+   flag, personal site. Each fact cited.
+
+2. **Flagship projects.** Up to two original repos by activity volume + scope.
+   For each: stack, architecture (from README), notable features (from PRs/
+   issues), ops/deployment setup, velocity stats. Cite the README, the
+   relevant PRs, the top issues.
+
+3. **External / upstream contributions table.** Columns: Repo | PR# | Year |
+   Status (merged / closed / open) | Substance (one line, mention size for
+   non-trivial PRs) | Ref. Sort by substance descending — merged-substantive
+   first, then merged-trivial, then closed, then open.
+
+4. **External issues / discussion participation.** One paragraph listing the
+   non-trivial issues the user has filed in third-party repos. Cite each.
+
+5. **Other original work.** Smaller original repos, one row each:
+   Repo | Language | What it demonstrates | Ref.
+
+6. **Business / org affiliations.** Any company entity, when founded, what
+   it appears to do, sources.
+
+7. **CV-ready bullets.** 8–12 bullets, every clause cited. Each bullet
+   should be defensible against an interviewer who follows the links.
+
+8. **Honest caveats.** A short list. Cover at minimum:
+   - Whether external PRs are mostly substantive or mostly small/unmerged
+   - Whether recent work is heavily AI-agent-assisted (with evidence)
+   - Failed-first-attempt patterns if present
+   - Star / follower counts
+   - Stale-but-counted older activity
+
+9. **References.** Numbered list at the bottom, IEEE-style. Format:
+   `[n] <human-readable description>. <URL>`
+   Number references in citation order. Every URL must have been fetched
+   during data gathering — no guessed links.
+
+## Tone
+
+- Direct, factual, no marketing language.
+- Treat the reader as a hiring manager who will spot puffery.
+- Where the user has no public evidence of a claimed capability, say so
+  rather than inferring. Absence of evidence is part of the picture.
+- Do not invent project names, dates, or PR numbers. If a field is empty
+  in the API response, leave it empty in the report.
+
+## Final check before delivering
+- Re-grep the report for every "[n]" — confirm each maps to a reference.
+- Re-grep the references for every URL — confirm each was actually fetched.
+- Spot-check: pick three "merged" claims and confirm `merged_at` is non-null
+  in the API response.
