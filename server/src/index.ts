@@ -79,5 +79,5 @@ if (isAdminAuthBypassed()) {
 }
 
 serve({ fetch: app.fetch, port: cfg.port }, (info) => {
-	console.log(`Cairn server listening on http://localhost:${info.port}`);
+	process.stdout.write(`Cairn server listening on http://localhost:${info.port}\n`);
 });

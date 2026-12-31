@@ -24,7 +24,7 @@ export interface CliIO {
 
 const defaultIO: CliIO = {
 	stdout(line) {
-		console.log(line);
+		process.stdout.write(`${line}\n`);
 	},
 	stderr(line) {
 		console.error(line);
