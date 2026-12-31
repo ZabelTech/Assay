@@ -1,5 +1,6 @@
 // Claims storage. Enforces the §12 64KB per-claim soft cap at insert.
 import type { Database } from "better-sqlite3";
+import { CairnError } from "../domain/errors.js";
 import type { Claim } from "../domain/types.js";
 
 const MAX_CLAIM_BYTES = 64 * 1024;
@@ -10,7 +11,8 @@ export class ClaimsRepo {
 	insert(claim: Claim): void {
 		const body = JSON.stringify(claim);
 		if (body.length > MAX_CLAIM_BYTES) {
-			throw new Error(
+			throw new CairnError(
+				"malformed_input",
 				`claim ${claim.claim_id} exceeds size limit (${body.length} > ${MAX_CLAIM_BYTES})`,
 			);
 		}
@@ -116,8 +118,12 @@ export class ClaimsRepo {
 			clauses.push(`visibility IN (${placeholders})`);
 			params.push(...opts.visibility);
 		}
+		// The number goes into the SQL text, so only a positive whole number may pass.
+		if (opts.limit !== undefined && !(Number.isSafeInteger(opts.limit) && opts.limit > 0)) {
+			throw new CairnError("malformed_input", "limit must be a positive whole number");
+		}
 		const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
-		const limitClause = opts.limit ? `LIMIT ${Number(opts.limit)}` : "";
+		const limitClause = opts.limit === undefined ? "" : `LIMIT ${opts.limit}`;
 		const rows = this.db
 			.prepare(`SELECT body FROM claims ${where} ORDER BY created_at, claim_id ${limitClause}`)
 			.all(...params) as { body: string }[];
@@ -132,6 +138,6 @@ export function encodeCursor(claim: Claim): string {
 export function decodeCursor(cursor: string): { created_at: string; claim_id: string } {
 	const decoded = Buffer.from(cursor, "base64url").toString("utf8");
 	const idx = decoded.indexOf("|");
-	if (idx === -1) throw new Error("invalid cursor");
+	if (idx === -1) throw new CairnError("malformed_input", "invalid cursor");
 	return { created_at: decoded.slice(0, idx), claim_id: decoded.slice(idx + 1) };
 }

@@ -1,6 +1,6 @@
-import { type AuthState, filterByVisibility } from "../domain/visibility.js";
 // §10.2.1 — identity resource.
-import { CairnError } from "../mcp/errors.js";
+import { CairnError } from "../domain/errors.js";
+import { type AuthState, filterByVisibility } from "../domain/visibility.js";
 import type { McpRouteDeps } from "../mcp/transport.js";
 
 export function readIdentityResource(deps: McpRouteDeps, auth: AuthState) {

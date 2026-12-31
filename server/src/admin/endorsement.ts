@@ -3,14 +3,15 @@
 //
 // Solicitation requires completed subject verification (-32011 otherwise). Completion is
 // unauthenticated — the emailed challenge token is the credential.
-import type { Context, Hono } from "hono";
+import type { Hono } from "hono";
 import type { Mailer } from "../adapters/mailer.js";
-import { CairnError } from "../mcp/errors.js";
+import { CairnError } from "../domain/errors.js";
 import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
 import { handleEndorsementComplete, handleEndorsementStart } from "../verification/endorser.js";
 import { requireAdmin } from "./auth.js";
+import { readJsonObject } from "./body.js";
 
 export interface AdminEndorsementDeps {
 	adminTokens: AdminTokensRepo;
@@ -24,30 +25,26 @@ export interface AdminEndorsementDeps {
 export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDeps): void {
 	const admin = requireAdmin(deps.adminTokens);
 
-	const requireVerifiedSubject = (c: Context): Response | undefined => {
+	const requireVerifiedSubject = (): void => {
 		const current = deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
 		if (!deps.subjects.isVerified(current)) {
-			const err = new CairnError(
+			throw new CairnError(
 				"precondition_failed_verification",
 				"subject verification required before solicitation",
 			);
-			return c.json({ error: err.toRpcError() }, 412);
 		}
-		return undefined;
 	};
 
 	app.post("/admin/api/endorsement/solicit", admin, async (c) => {
-		const gate = requireVerifiedSubject(c);
-		if (gate) return gate;
-		const body = (await c.req.json().catch(() => ({}))) as {
+		requireVerifiedSubject();
+		const body = (await readJsonObject(c)) as {
 			endorser_email?: string;
 			endorser_name?: string;
 			value?: unknown;
 		};
 		const result = await handleEndorsementStart({ ...deps, subject: deps.defaultSubject }, body);
 		if (!result.ok) {
-			const err = new CairnError("malformed_input", "endorser_email and value required");
-			return c.json({ error: err.toRpcError() }, 400);
+			throw new CairnError("malformed_input", "endorser_email and value required");
 		}
 		return c.json(result, 202);
 	});
@@ -69,15 +66,13 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
 		const id = c.req.param("solicitation_id");
 		const sol = deps.subjects.findEndorsementSolicitation(id);
 		if (!sol) {
-			const err = new CairnError("claim_not_found", "solicitation not found");
-			return c.json({ error: err.toRpcError() }, 404);
+			throw new CairnError("claim_not_found", "solicitation not found");
 		}
 		if (sol.state === "completed") {
-			const err = new CairnError(
+			throw new CairnError(
 				"malformed_input",
 				"cannot re-solicit a completed endorsement; delete the claim and solicit anew",
 			);
-			return c.json({ error: err.toRpcError() }, 400);
 		}
 		const currentSubject = deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
 		const link = `${deps.operatorUrl}/admin/api/endorsement/complete?challenge=${sol.challenge}`;

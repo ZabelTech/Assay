@@ -4,11 +4,13 @@ import type { Database } from "better-sqlite3";
 // claims, remove pending endorsement solicitations).
 import type { Hono } from "hono";
 import type { Mailer } from "../adapters/mailer.js";
+import { CairnError } from "../domain/errors.js";
 import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
 import { handleSubjectVerifyComplete, handleSubjectVerifyStart } from "../verification/subject.js";
 import { requireAdmin } from "./auth.js";
+import { readJsonObject } from "./body.js";
 
 export interface AdminSubjectDeps {
 	db: Database;
@@ -96,13 +98,14 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
 	};
 
 	app.post("/admin/api/subject/verify/start", admin, async (c) => {
-		const body = (await c.req.json().catch(() => ({}))) as {
+		const body = (await readJsonObject(c)) as {
 			email?: string;
 			method?: "click_through_link" | "code_return";
 		};
 		const email = body.email ?? deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
 		const method = body.method ?? "click_through_link";
 		const result = await handleSubjectVerifyStart(deps, { email, method });
+		if (!result.ok) throw new CairnError("malformed_input", "email and a known method required");
 		pendingByCurrent.set(currentKey(), { email, method });
 		return c.json(result, 202);
 	});
@@ -110,16 +113,16 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
 	app.post("/admin/api/subject/verify/resend", admin, async (c) => {
 		const pending = pendingByCurrent.get(currentKey());
 		if (!pending) {
-			return c.json({ error: "no pending verification" }, 400);
+			throw new CairnError("malformed_input", "no pending verification");
 		}
 		const result = await handleSubjectVerifyStart(deps, pending);
 		return c.json(result, 202);
 	});
 
 	app.post("/admin/api/subject/change-email", admin, async (c) => {
-		const body = (await c.req.json().catch(() => ({}))) as { new_email?: string };
+		const body = (await readJsonObject(c)) as { new_email?: string };
 		if (!body.new_email || typeof body.new_email !== "string") {
-			return c.json({ error: "new_email required" }, 400);
+			throw new CairnError("malformed_input", "new_email required");
 		}
 		// Triggers a fresh challenge against the new address. Per #7 the change takes effect
 		// only on successful verification — completion handler detects the email-mismatch and
@@ -138,7 +141,7 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
 		return c.json({ ok }, ok ? 200 : 400);
 	});
 	app.post("/admin/api/subject/verify/complete", async (c) => {
-		const body = (await c.req.json().catch(() => ({}))) as { email?: string; code?: string };
+		const body = (await readJsonObject(c)) as { email?: string; code?: string };
 		const ok = completeAndMaybeCascade(body);
 		return c.json({ ok }, ok ? 200 : 400);
 	});
