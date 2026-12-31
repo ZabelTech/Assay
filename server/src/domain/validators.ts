@@ -1,13 +1,21 @@
 // Zod schemas mirroring the spec. Validation failures become -32008 malformed_input upstream.
 // Spec sections cited per schema.
 import { z } from "zod";
+import { parseEmail } from "./address.js";
 import type { Attestation, Career, Claim, Evidence } from "./types.js";
 
-// §4 — subject identifier MUST be an email.
-const emailZ = z
-	.string()
-	.min(3)
-	.refine((v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), { message: "must be an email address" });
+// §4 — subject identifier MUST be an email. Validates only: a stored subject keeps its spelling.
+const emailZ = z.string().refine(
+	(v) => {
+		try {
+			parseEmail(v);
+			return true;
+		} catch {
+			return false;
+		}
+	},
+	{ message: "must be an email address" },
+);
 
 // §5 — Cairn v0 context MUST be present.
 const CAIRN_V0_CONTEXT = "https://cairn.dev/schemas/v0";
