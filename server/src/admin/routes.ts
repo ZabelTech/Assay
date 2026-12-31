@@ -10,8 +10,6 @@ import type { ClaimsRepo } from "../storage/claims.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
 import type { TokensRepo } from "../storage/tokens.repo.js";
 import type { Mailer } from "../adapters/mailer.js";
-import type { PendingWikiProposalsRepo } from "../storage/pending_wiki_proposals.repo.js";
-import type { WikiRepo } from "../wiki/repo.js";
 import { requireAdmin } from "./auth.js";
 import { mountAdminAuditRoutes } from "./audit.js";
 import { mountAdminClaimRoutes } from "./claims.js";
@@ -19,7 +17,6 @@ import { mountAdminCvRoutes } from "./cv.js";
 import { mountAdminEndorsementRoutes } from "./endorsement.js";
 import { mountAdminSubjectRoutes } from "./subject.js";
 import { mountAdminTokenRoutes } from "./tokens.js";
-import { mountAdminWikiProposalsRoutes } from "./wiki_proposals.js";
 
 export interface AdminRouteDeps {
 	subject: string;
@@ -32,8 +29,6 @@ export interface AdminRouteDeps {
 	tokens: TokensRepo;
 	audit: AuditRepo;
 	mailer: Mailer;
-	wikiProposals: PendingWikiProposalsRepo;
-	wikiRepo: WikiRepo;
 }
 
 export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
@@ -89,11 +84,4 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 	});
 
 	mountAdminCvRoutes(app, { adminTokens: deps.adminTokens, claims: deps.claims });
-
-	mountAdminWikiProposalsRoutes(app, {
-		adminTokens: deps.adminTokens,
-		adminAudit: deps.adminAudit,
-		proposals: deps.wikiProposals,
-		wikiRepo: deps.wikiRepo,
-	});
 }
