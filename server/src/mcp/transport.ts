@@ -14,9 +14,6 @@ import type { TokensRepo } from "../storage/tokens.repo.js";
 import type { PdfParser } from "../adapters/pdf_parser.js";
 import type { Mailer } from "../adapters/mailer.js";
 import type { Synthesizer } from "../adapters/synthesizer.js";
-import type { PendingWikiProposalsRepo } from "../storage/pending_wiki_proposals.repo.js";
-import type { WikiReader } from "../wiki/reader.js";
-import type { WikiRepo } from "../wiki/repo.js";
 import type { Llm } from "../adapters/llm.js";
 import type { PublicFetch } from "../adapters/public_fetch.js";
 import type { IpGuardRepo } from "../storage/ip_guard.repo.js";
@@ -101,9 +98,6 @@ export interface BuildAppDeps {
 	mailer: Mailer;
 	synthesizer: Synthesizer;
 	pdfParser: PdfParser;
-	wikiProposals: PendingWikiProposalsRepo;
-	wikiReader: WikiReader;
-	wikiRepo: WikiRepo;
 	rateLimit: { window_ms: number; max: number };
 	corsOrigins: string[];
 	matches: MatchesRepo;
@@ -181,8 +175,6 @@ export function buildApp(depsIn: BuildAppDeps) {
 		tokens: deps.tokens,
 		audit: deps.audit,
 		mailer: deps.mailer,
-		wikiProposals: deps.wikiProposals,
-		wikiRepo: deps.wikiRepo,
 	});
 
 	// MCP transport: POST to /mcp, /mcp?t=, or /mcp/t/<token>

@@ -1,6 +1,4 @@
 // Entrypoint: load config, wire dependencies, start Hono on @hono/node-server.
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { CaptureMailer, SmtpMailer } from "./adapters/mailer.js";
 import { isAdminAuthBypassed } from "./admin/auth.js";
@@ -17,11 +15,8 @@ import { ClaimsRepo } from "./storage/claims.repo.js";
 import { openDatabase } from "./storage/db.js";
 import { IpGuardRepo } from "./storage/ip_guard.repo.js";
 import { MatchesRepo } from "./storage/matches.repo.js";
-import { PendingWikiProposalsRepo } from "./storage/pending_wiki_proposals.repo.js";
 import { SubjectRepo } from "./storage/subject.repo.js";
 import { TokensRepo } from "./storage/tokens.repo.js";
-import { EmptyWikiReader, FsWikiReader, type WikiReader } from "./wiki/reader.js";
-import { WikiRepo } from "./wiki/repo.js";
 
 const cfg = loadConfig();
 
@@ -44,30 +39,7 @@ const mailer =
 			})
 		: new CaptureMailer();
 
-// Resolve the bundled wiki linter CLI path. In the Dockerfile prod layout the
-// CLI sits at server/dist/wiki/page_lint_cli.js next to this entrypoint. The
-// pre-commit hook script invokes `node <path> <repoDir>`.
-const HERE = dirname(fileURLToPath(import.meta.url));
-const linterCliJs = resolve(HERE, "wiki/page_lint_cli.js");
-const wikiRepo = new WikiRepo({
-	repoDir: cfg.wikiRepoDir,
-	seedDir: cfg.wikiSeedDir,
-	linterCommand: `node ${linterCliJs}`,
-	authorEmail: cfg.subject,
-});
-await wikiRepo.initIfMissing();
-
-// #15 / #16 wiki reader — loads pages from the local wiki repo (seeded from
-// the bundled wiki/ on first boot via WikiRepo.initIfMissing).
-let wikiReader: WikiReader;
-try {
-	wikiReader = await FsWikiReader.load(cfg.wikiRepoDir);
-} catch {
-	wikiReader = new EmptyWikiReader();
-}
-
 const claims = new ClaimsRepo(db);
-const wikiProposals = new PendingWikiProposalsRepo(db);
 const pdfParser = new UnpdfParser();
 const synthesizer = new StubSynthesizer();
 
@@ -87,12 +59,9 @@ const app = buildApp({
 	subjects: new SubjectRepo(db),
 	adminTokens: new AdminTokensRepo(db),
 	adminAudit: new AdminAuditRepo(db),
-	wikiProposals,
-	wikiRepo,
 	pdfParser,
 	mailer,
 	synthesizer,
-	wikiReader,
 	rateLimit: cfg.rateLimit,
 	corsOrigins: cfg.corsOrigins,
 	matches,

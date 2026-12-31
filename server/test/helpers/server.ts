@@ -3,12 +3,6 @@
 // that takes JSON-RPC requests and runs them through the same Hono pipeline real
 // clients hit.
 
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-
-const HERE = dirname(fileURLToPath(import.meta.url));
 import type { Claim } from "../../src/domain/types.js";
 import type { CapturedEmail } from "../../src/adapters/mailer.js";
 import { buildApp } from "../../src/mcp/transport.js";
@@ -26,9 +20,6 @@ import { AuditRepo } from "../../src/storage/audit.repo.js";
 import { SubjectRepo } from "../../src/storage/subject.repo.js";
 import { IpGuardRepo, type IpLimits } from "../../src/storage/ip_guard.repo.js";
 import { MatchesRepo } from "../../src/storage/matches.repo.js";
-import { PendingWikiProposalsRepo } from "../../src/storage/pending_wiki_proposals.repo.js";
-import { EmptyWikiReader, type WikiReader } from "../../src/wiki/reader.js";
-import { WikiRepo } from "../../src/wiki/repo.js";
 
 export type TokenForm = "header" | "query" | "path";
 
@@ -39,10 +30,6 @@ export interface BuildTestServerOpts {
 	operatorUrl?: string;
 	operatorType?: "hosted" | "self_hosted" | "experimental";
 	rateLimit?: { window_ms: number; max: number };
-	// Defaults to EmptyWikiReader. PR C tests that need the structurer to
-	// see real wiki pages substitute `FsWikiReader.load(projectWiki)` or a
-	// stub.
-	wikiReader?: WikiReader;
 	// Recruiter match page. No LLM by default, like a server without an API key.
 	llm?: Llm;
 	publicFetch?: PublicFetch;
@@ -64,9 +51,6 @@ export interface TestServer {
 	adminTokens: AdminTokensRepo;
 	adminAudit: AdminAuditRepo;
 	pdfParser: MockPdfParser;
-	wikiProposals: PendingWikiProposalsRepo;
-	wikiRepo: WikiRepo;
-	wikiRepoDir: string;
 	adminToken: string;
 	ipGuard: IpGuardRepo;
 	matches: MatchesRepo;
@@ -105,25 +89,6 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 	const pdfParser = new MockPdfParser();
 	const mailer = new CaptureMailer();
 	const synthesizer = new StubSynthesizer();
-	const wikiProposals = new PendingWikiProposalsRepo(db);
-	const wikiReader = opts.wikiReader ?? new EmptyWikiReader();
-	// Each test gets an isolated tmpdir for the wiki repo. Cleanup happens in
-	// close(). Tests that actually exercise promote() must call
-	// `await ts.wikiRepo.initIfMissing()` first; the constructor is cheap so
-	// tests that don't touch wiki proposals pay nothing.
-	const wikiRepoDir = mkdtempSync(join(tmpdir(), "assay-wiki-repo-"));
-	// Absolute paths — the pre-commit hook runs from the wiki repo's cwd, not
-	// project root, so relative resolution won't find tsx or the CLI source.
-	const projectRoot = resolve(HERE, "..", "..", "..");
-	const tsxBin = resolve(projectRoot, "node_modules", ".bin", "tsx");
-	const linterCliPath = resolve(projectRoot, "server", "src", "wiki", "page_lint_cli.ts");
-	const wikiRepo = new WikiRepo({
-		repoDir: wikiRepoDir,
-		seedDir: resolve(projectRoot, "wiki"),
-		// In tests we invoke the linter via tsx against the TS source so we don't
-		// need a build step. Production passes `node <dist-cli>` here.
-		linterCommand: `${tsxBin} ${linterCliPath}`,
-	});
 
 	const { token: adminToken } = adminTokens.issue();
 	const matches = new MatchesRepo(db);
@@ -161,9 +126,6 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 		mailer,
 		synthesizer,
 		pdfParser,
-		wikiProposals,
-		wikiReader,
-		wikiRepo,
 		rateLimit: opts.rateLimit ?? { window_ms: 60_000, max: 60 },
 		corsOrigins: ["*"],
 		matches,
@@ -203,9 +165,6 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 		adminTokens,
 		adminAudit,
 		pdfParser,
-		wikiProposals,
-		wikiRepo,
-		wikiRepoDir,
 		adminToken,
 		ipGuard,
 		matches,
@@ -269,7 +228,6 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 		},
 		close() {
 			db.close();
-			rmSync(wikiRepoDir, { recursive: true, force: true });
 		},
 	};
 }
