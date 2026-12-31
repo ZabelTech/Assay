@@ -28,6 +28,17 @@ export class SubjectRepo {
 		return row?.email ?? null;
 	}
 
+	// Who the subject is now. The SUBJECT setting only names the subject of a new database.
+	currentSubject(): string {
+		const email = this.getCurrentSubject();
+		if (email === null) {
+			throw new Error(
+				"no subject is set: set SUBJECT, or run `cairn admin bootstrap --subject <email>`",
+			);
+		}
+		return email;
+	}
+
 	setCurrentSubject(email: string): void {
 		// #7 change-email: atomic pointer update. The caller is responsible for the rest of
 		// the cascade (claim rewrites, email_attested removal, pending solicitation removal).

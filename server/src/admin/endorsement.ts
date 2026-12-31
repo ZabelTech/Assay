@@ -19,14 +19,13 @@ export interface AdminEndorsementDeps {
 	claims: ClaimsRepo;
 	mailer: Mailer;
 	operatorUrl: string;
-	defaultSubject: string;
 }
 
 export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDeps): void {
 	const admin = requireAdmin(deps.adminTokens);
 
 	const requireVerifiedSubject = (): void => {
-		const current = deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
+		const current = deps.subjects.currentSubject();
 		if (!deps.subjects.isVerified(current)) {
 			throw new CairnError(
 				"precondition_failed_verification",
@@ -42,7 +41,7 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
 			endorser_name?: string;
 			value?: unknown;
 		};
-		const result = await handleEndorsementStart({ ...deps, subject: deps.defaultSubject }, body);
+		const result = await handleEndorsementStart(deps, body);
 		if (!result.ok) {
 			throw new CairnError("malformed_input", "endorser_email and value required");
 		}
@@ -74,7 +73,7 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
 				"cannot re-solicit a completed endorsement; delete the claim and solicit anew",
 			);
 		}
-		const currentSubject = deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
+		const currentSubject = deps.subjects.currentSubject();
 		const link = `${deps.operatorUrl}/admin/api/endorsement/complete?challenge=${sol.challenge}`;
 		await deps.mailer.send({
 			to: sol.endorser_email,
@@ -89,10 +88,7 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
 	app.get("/admin/api/endorsement/complete", (c) => {
 		const challenge = c.req.query("challenge");
 		const discloseLocal = c.req.query("disclose_local") === "1";
-		const ok = handleEndorsementComplete(
-			{ ...deps, subject: deps.defaultSubject },
-			{ challenge, discloseLocal },
-		);
+		const ok = handleEndorsementComplete(deps, { challenge, discloseLocal });
 		return c.json({ ok }, ok ? 200 : 400);
 	});
 }

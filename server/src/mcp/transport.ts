@@ -86,7 +86,6 @@ const RESOURCES = [
 
 // What the MCP routes read. The app's deps object carries more.
 export interface McpRouteDeps {
-	subject: string;
 	operatorUrl: string;
 	operatorType: "hosted" | "self_hosted" | "experimental";
 	claims: ClaimsRepo;
@@ -253,7 +252,7 @@ async function dispatch(
 	}
 	// Built per request: the subject may have changed since the process started.
 	const ctx: ToolContext = {
-		subject: deps.subjects.getCurrentSubject() ?? deps.subject,
+		subject: deps.subjects.currentSubject(),
 		operatorUrl: deps.operatorUrl,
 		claims: deps.claims,
 		audit: deps.audit,

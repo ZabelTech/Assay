@@ -15,7 +15,6 @@ export interface AdminTokenDeps {
 	adminAudit: AdminAuditRepo;
 	subjects: SubjectRepo;
 	tokens: TokensRepo;
-	defaultSubject: string;
 }
 
 const NINETY_DAYS_MS = 90 * 86400_000;
@@ -28,7 +27,7 @@ export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
 	const admin = requireAdmin(deps.adminTokens);
 
 	const requireVerifiedSubject = (): void => {
-		const current = deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
+		const current = deps.subjects.currentSubject();
 		if (!deps.subjects.isVerified(current)) {
 			throw new CairnError(
 				"precondition_failed_verification",

@@ -20,13 +20,10 @@ export interface AdminClaimDeps {
 	subjects: SubjectRepo;
 	adminTokens: AdminTokensRepo;
 	adminAudit: AdminAuditRepo;
-	defaultSubject: string;
 }
 
 export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
 	const admin = requireAdmin(deps.adminTokens);
-
-	const currentSubject = (): string => deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
 
 	app.post("/admin/api/claims", admin, async (c) => {
 		const body = await readJsonObject(c);
@@ -51,7 +48,7 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
 		const now = new Date().toISOString();
 		const claim: Claim = {
 			claim_id: `clm_${randomBytes(8).toString("hex")}`,
-			subject: currentSubject(),
+			subject: deps.subjects.currentSubject(),
 			type,
 			value: value as Claim["value"],
 			attestation: { level: "self_attested" },

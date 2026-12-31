@@ -11,7 +11,6 @@ interface EndorserDeps {
 	claims: ClaimsRepo;
 	mailer: Mailer;
 	operatorUrl: string;
-	subject: string;
 }
 
 export async function handleEndorsementStart(
@@ -28,7 +27,7 @@ export async function handleEndorsementStart(
 	});
 	const valueAny = body.value as Record<string, unknown>;
 	const summary = typeof valueAny.summary === "string" ? valueAny.summary : "";
-	const currentSubject = deps.subjects.getCurrentSubject() ?? deps.subject;
+	const currentSubject = deps.subjects.currentSubject();
 	const link = `${deps.operatorUrl}/admin/api/endorsement/complete?challenge=${challenge}`;
 	await deps.mailer.send({
 		to: body.endorser_email,
@@ -53,7 +52,7 @@ export function handleEndorsementComplete(
 	const payload_hash = `sha256:${canonicalizeForHash(value)}`;
 	const now = new Date().toISOString();
 	// #7 dynamic subject: endorsements attach to the current subject email at completion time.
-	const currentSubject = deps.subjects.getCurrentSubject() ?? deps.subject;
+	const currentSubject = deps.subjects.currentSubject();
 
 	const attestation: EmailAttestation = {
 		level: "email_attested",

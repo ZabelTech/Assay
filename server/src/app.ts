@@ -28,7 +28,6 @@ import type { TokensRepo } from "./storage/tokens.repo.js";
 export type LogLine = { event: string } & Record<string, unknown>;
 
 export interface BuildAppDeps {
-	subject: string;
 	operatorUrl: string;
 	operatorType: "hosted" | "self_hosted" | "experimental";
 	db: Database;

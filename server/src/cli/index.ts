@@ -101,10 +101,12 @@ visibility: public | permissioned | confidential (needs a disclosure) | private
 		io.stdout(`revoked ${rest[0]}`);
 	} else if (verb === "claim" && noun === "add") {
 		if (!rest[0]) usage();
+		// The only command that takes the subject from the setting. One that only reads creates none.
+		if (config.subject) subjects.seedSubject(config.subject);
 		const now = new Date().toISOString();
 		const parsed = parseOwnClaim({
 			claim_id: `clm_${randomBytes(8).toString("hex")}`,
-			subject: subjects.getCurrentSubject() ?? config.subject,
+			subject: subjects.currentSubject(),
 			attestation: { level: "self_attested" },
 			created_at: now,
 			updated_at: now,

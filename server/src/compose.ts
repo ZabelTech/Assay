@@ -46,6 +46,8 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 	const tokens = new TokensRepo(db);
 	const audit = new AuditRepo(db);
 	const subjects = new SubjectRepo(db);
+	// The setting names the subject of a new database. After that the stored one counts.
+	if (config.subject) subjects.seedSubject(config.subject);
 	const adminTokens = new AdminTokensRepo(db);
 	const adminAudit = new AdminAuditRepo(db);
 	const ipGuard = new IpGuardRepo(db, config.ipLimits);
@@ -54,7 +56,6 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 	matches.failInterrupted();
 
 	const app = buildApp({
-		subject: config.subject,
 		operatorUrl: config.operatorUrl,
 		operatorType: config.operatorType,
 		db,
