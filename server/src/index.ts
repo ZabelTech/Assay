@@ -1,22 +1,22 @@
-// Entrypoint: load the configuration, compose the app, serve.
+// Entrypoint: load the configuration, compose the app, say what is off, serve.
 import { serve } from "@hono/node-server";
-import { selectLlm } from "./adapters/llm.js";
 import { composeApp } from "./compose.js";
-import { loadConfig } from "./config.js";
+import { ConfigError, loadConfig } from "./config.js";
 
-const cfg = loadConfig();
+try {
+	const config = loadConfig();
+	// Not a rule of the setting itself: the command line works without it.
+	if (!config.subject) {
+		throw new ConfigError(["SUBJECT is required: set it to the candidate's mail address"]);
+	}
+	const { app, startReport } = composeApp(config);
+	for (const line of startReport) process.stdout.write(`${line}\n`);
 
-if (!cfg.subject) {
-	console.error("SUBJECT env var is required. Set it to the candidate's email address.");
+	serve({ fetch: app.fetch, port: config.port }, (info) => {
+		process.stdout.write(`Cairn server listening on http://localhost:${info.port}\n`);
+	});
+} catch (err) {
+	if (!(err instanceof ConfigError)) throw err;
+	for (const problem of err.problems) console.error(`Configuration error: ${problem}`);
 	process.exit(1);
 }
-
-// The model settings are not part of Config, so the entry point passes the adapter in.
-const llm = selectLlm(process.env);
-if (!llm) console.warn("Assessments are off: set ANTHROPIC_API_KEY and LLM_MODEL to turn them on.");
-
-const { app } = composeApp(cfg, { llm });
-
-serve({ fetch: app.fetch, port: cfg.port }, (info) => {
-	process.stdout.write(`Cairn server listening on http://localhost:${info.port}\n`);
-});

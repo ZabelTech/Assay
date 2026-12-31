@@ -3,6 +3,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type { z } from "zod";
+import type { Config } from "../config.js";
 
 export interface ChatMessage {
 	role: "user" | "assistant";
@@ -87,11 +88,6 @@ function cached(text: string): Anthropic.TextBlockParam[] {
 	return [{ type: "text", text, cache_control: { type: "ephemeral" } }];
 }
 
-export function selectLlm(env: NodeJS.ProcessEnv = process.env): Llm | undefined {
-	if (!env.ANTHROPIC_API_KEY || !env.LLM_MODEL) return undefined;
-	return new AnthropicLlm(
-		env.ANTHROPIC_API_KEY,
-		env.LLM_MODEL,
-		(env.LLM_EFFORT || undefined) as Effort,
-	);
+export function selectLlm({ apiKey, model, effort }: Config["llm"]): Llm | undefined {
+	return apiKey && model ? new AnthropicLlm(apiKey, model, effort) : undefined;
 }

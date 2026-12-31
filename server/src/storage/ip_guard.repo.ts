@@ -5,11 +5,13 @@ import type { Database } from "better-sqlite3";
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 
+// Requests beyond a daily limit within 24 hours that lead to a ban, and its length.
+export const BAN_AFTER_VIOLATIONS = 10;
+export const BAN_HOURS = 24;
+
 export interface IpLimits {
 	matches_per_day: number;
 	questions_per_day: number;
-	ban_after_violations: number;
-	ban_hours: number;
 }
 
 export type LimitedAction = "match" | "question";
@@ -46,8 +48,8 @@ export class IpGuardRepo {
 	recordViolation(ip: string, now = Date.now()): void {
 		this.record(ip, "violation", now);
 		const violations = this.count(ip, "violation", now);
-		if (violations >= this.limits.ban_after_violations) {
-			this.ban(ip, this.limits.ban_hours, `${violations} limit violations in 24h`, now);
+		if (violations >= BAN_AFTER_VIOLATIONS) {
+			this.ban(ip, BAN_HOURS, `${violations} limit violations in 24h`, now);
 		}
 	}
 

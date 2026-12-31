@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { isIP, isIPv6 } from "node:net";
 import type { Database } from "better-sqlite3";
-import { type Config, loadConfig } from "../config.js";
+import { type Config, ConfigError, databaseError, loadConfig } from "../config.js";
 import type { Claim } from "../domain/types.js";
 import { parseClaim } from "../domain/validators.js";
 import { wordRuns } from "../match/disclosure.js";
@@ -40,10 +40,29 @@ export interface CliDeps {
 	io: CliIO;
 }
 
+// How long `ban add` bans when --hours is left out.
+const MANUAL_BAN_HOURS = 24;
+
+function openConfigured(path: string): Database {
+	try {
+		return openDatabase(path);
+	} catch (err) {
+		throw databaseError(path, err);
+	}
+}
+
 export function runCli(argv: string[], depsIn?: Partial<CliDeps>): void {
-	const config = depsIn?.config ?? loadConfig();
-	const db = depsIn?.db ?? openDatabase(config.dbPath);
-	const io = depsIn?.io ?? defaultIO;
+	const io: CliIO = depsIn?.io ?? defaultIO;
+	let config: Config;
+	let db: Database;
+	try {
+		config = depsIn?.config ?? loadConfig();
+		db = depsIn?.db ?? openConfigured(config.dbPath);
+	} catch (err) {
+		if (!(err instanceof ConfigError)) throw err;
+		for (const problem of err.problems) io.stderr(`Configuration error: ${problem}`);
+		io.exit(1);
+	}
 
 	const claims = new ClaimsRepo(db);
 	const tokens = new TokensRepo(db);
@@ -162,7 +181,7 @@ visibility: public | permissioned | confidential (needs a disclosure) | private
 			io.stdout(`${b.ip}\tuntil ${new Date(b.until).toISOString()}\t${b.reason}`);
 	} else if (verb === "ban" && noun === "add") {
 		if (!rest[0]) usage();
-		const hours = Number(parseArgs(rest.slice(1)).hours ?? config.ipLimits.ban_hours);
+		const hours = Number(parseArgs(rest.slice(1)).hours ?? MANUAL_BAN_HOURS);
 		if (!(hours > 0)) usage();
 		const ip = banKey(rest[0]);
 		bans.ban(ip, hours, "manual");
