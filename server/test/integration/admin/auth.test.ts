@@ -70,7 +70,7 @@ describe("#7 admin auth (whoami)", () => {
 			process.env.DEV_BYPASS_ADMIN_AUTH = "1";
 		});
 		afterEach(() => {
-			if (ORIGINAL === undefined) delete process.env.DEV_BYPASS_ADMIN_AUTH;
+			if (ORIGINAL === undefined) Reflect.deleteProperty(process.env, "DEV_BYPASS_ADMIN_AUTH");
 			else process.env.DEV_BYPASS_ADMIN_AUTH = ORIGINAL;
 		});
 
