@@ -18,7 +18,7 @@ import {
 	UrlSnapshotNormalizer,
 } from "./adapters/source_normalizer.js";
 import { selectStructurer } from "./adapters/structurer.js";
-import { selectSynthesizer } from "./adapters/synthesizer.js";
+import { StubSynthesizer } from "./adapters/synthesizer.js";
 import { selectVerifier } from "./adapters/verifier.js";
 import { MockWebSearch } from "./adapters/web_search.js";
 import { loadConfig } from "./config.js";
@@ -33,7 +33,6 @@ import { ClaimsRepo } from "./storage/claims.repo.js";
 import { ConflictsRepo } from "./storage/conflicts.repo.js";
 import { CorpusMetadataRepo } from "./storage/corpus_metadata.repo.js";
 import { openDatabase } from "./storage/db.js";
-import { HandlesRepo } from "./storage/handles.repo.js";
 import { IpGuardRepo } from "./storage/ip_guard.repo.js";
 import { MatchesRepo } from "./storage/matches.repo.js";
 import { PendingWikiProposalsRepo } from "./storage/pending_wiki_proposals.repo.js";
@@ -96,7 +95,7 @@ const corpusStore = new CorpusStore(cfg.corpusDir);
 const evidenceStore = new LocalEvidenceStore(cfg.evidenceDir);
 const pdfParser = new UnpdfParser();
 const structurer = selectStructurer(process.env);
-const synthesizer = selectSynthesizer(process.env);
+const synthesizer = new StubSynthesizer();
 const web = new MockWebSearch();
 const verifier = selectVerifier(process.env);
 
@@ -141,7 +140,6 @@ const app = buildApp({
 	subjects: new SubjectRepo(db),
 	adminTokens: new AdminTokensRepo(db),
 	adminAudit: new AdminAuditRepo(db),
-	handles: new HandlesRepo(db),
 	drafts,
 	evidenceStore,
 	wikiProposals,

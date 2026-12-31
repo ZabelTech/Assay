@@ -8,7 +8,6 @@ import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { AuditRepo } from "../storage/audit.repo.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
 import type { ClaimDraftsRepo } from "../storage/claim_drafts.repo.js";
-import type { HandlesRepo } from "../storage/handles.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
 import type { TokensRepo } from "../storage/tokens.repo.js";
 import type { Mailer } from "../adapters/mailer.js";
@@ -27,7 +26,6 @@ import { mountAdminCvRoutes } from "./cv.js";
 import { mountAdminEndorsementRoutes } from "./endorsement.js";
 import { mountAdminEvidenceRoutes } from "./evidence.js";
 import { mountAdminExtractRoutes } from "./extract.js";
-import { mountAdminHandleRoutes } from "./handle.js";
 import { mountAdminImportsRoutes } from "./imports.js";
 import { mountAdminSubjectRoutes } from "./subject.js";
 import { mountAdminTokenRoutes } from "./tokens.js";
@@ -37,7 +35,6 @@ import { mountAdminConflictsRoutes } from "./conflicts.js";
 export interface AdminRouteDeps {
 	subject: string;
 	operatorUrl: string;
-	operatorType: "hosted" | "self_hosted" | "experimental";
 	db: Database;
 	adminTokens: AdminTokensRepo;
 	adminAudit: AdminAuditRepo;
@@ -45,7 +42,6 @@ export interface AdminRouteDeps {
 	claims: ClaimsRepo;
 	tokens: TokensRepo;
 	audit: AuditRepo;
-	handles: HandlesRepo;
 	drafts: ClaimDraftsRepo;
 	mailer: Mailer;
 	evidenceStore: EvidenceStore;
@@ -114,14 +110,6 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 		adminTokens: deps.adminTokens,
 		audit: deps.audit,
 		adminAudit: deps.adminAudit,
-	});
-
-	mountAdminHandleRoutes(app, {
-		adminTokens: deps.adminTokens,
-		adminAudit: deps.adminAudit,
-		handles: deps.handles,
-		tokens: deps.tokens,
-		operatorType: deps.operatorType,
 	});
 
 	mountAdminImportsRoutes(app, {

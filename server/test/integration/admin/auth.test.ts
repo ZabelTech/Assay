@@ -63,4 +63,21 @@ describe("#7 admin auth (whoami)", () => {
 		// The admin token isn't a valid MCP token, so the MCP auth path treats it as invalid.
 		expect(res.body.error?.code).toBe(-32001);
 	});
+
+	describe("DEV_BYPASS_ADMIN_AUTH", () => {
+		const ORIGINAL = process.env.DEV_BYPASS_ADMIN_AUTH;
+		beforeEach(() => {
+			process.env.DEV_BYPASS_ADMIN_AUTH = "1";
+		});
+		afterEach(() => {
+			if (ORIGINAL === undefined) delete process.env.DEV_BYPASS_ADMIN_AUTH;
+			else process.env.DEV_BYPASS_ADMIN_AUTH = ORIGINAL;
+		});
+
+		it("admits /admin/api/* requests without an Authorization header", async () => {
+			// WHY: the bypass is the one way past the admin gate, so what it opens has to be pinned.
+			const res = await server.rawFetch("/admin/api/whoami", { method: "GET" });
+			expect(res.status).toBe(200);
+		});
+	});
 });
