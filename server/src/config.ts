@@ -62,12 +62,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 		corpusDir: env.CORPUS_DIR ?? "/data/candidate-corpus",
 		clientIpHeader: env.CLIENT_IP_HEADER || undefined,
 		ipLimits: {
-			matches_per_day: parseInt(env.IP_MATCHES_PER_DAY ?? "20", 10),
-			questions_per_day: parseInt(env.IP_QUESTIONS_PER_DAY ?? "100", 10),
-			ban_after_violations: parseInt(env.IP_BAN_AFTER_VIOLATIONS ?? "10", 10),
-			ban_hours: parseInt(env.IP_BAN_HOURS ?? "24", 10),
+			matches_per_day: limit(env, "IP_MATCHES_PER_DAY", 20),
+			questions_per_day: limit(env, "IP_QUESTIONS_PER_DAY", 100),
+			ban_after_violations: limit(env, "IP_BAN_AFTER_VIOLATIONS", 10),
+			ban_hours: limit(env, "IP_BAN_HOURS", 24),
 		},
 		// Anything but "true" closes it, so a typo cannot leave it open.
 		mcpPublic: (env.MCP_PUBLIC ?? "true") === "true",
 	};
+}
+
+// Throws on anything but a whole number: NaN compares false with every count, which would silently
+// switch the limit off.
+function limit(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+	const raw = env[name];
+	if (raw === undefined) return fallback;
+	if (!/^\d+$/.test(raw.trim())) throw new Error(`${name} must be a whole number, got "${raw}"`);
+	return Number(raw);
 }

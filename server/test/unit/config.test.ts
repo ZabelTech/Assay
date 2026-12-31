@@ -33,6 +33,17 @@ describe("loadConfig", () => {
 		expect(cfg.corsOrigins).toEqual(["https://x.com"]);
 	});
 
+	it("refuses IP limits that are not whole numbers", () => {
+		// WHY: NaN never compares as reached, so a typo would leave paid assessments unlimited.
+		for (const name of ["IP_MATCHES_PER_DAY", "IP_QUESTIONS_PER_DAY", "IP_BAN_AFTER_VIOLATIONS", "IP_BAN_HOURS"]) {
+			for (const value of ["ten", "", "20/day", "-1"]) {
+				expect(() => loadConfig({ [name]: value }), `${name}=${value}`).toThrow(name);
+			}
+		}
+		expect(loadConfig({ IP_MATCHES_PER_DAY: "5" }).ipLimits.matches_per_day).toBe(5);
+		expect(loadConfig({}).ipLimits.matches_per_day).toBe(20);
+	});
+
 	it("keeps MCP public by default and closes it on anything but true", () => {
 		// WHY: "False" or "0" must not leave an endpoint open that the operator meant to close.
 		expect(loadConfig({}).mcpPublic).toBe(true);
