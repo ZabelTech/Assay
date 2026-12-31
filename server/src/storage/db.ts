@@ -1,140 +1,23 @@
-// SQLite initializer + migration. Single embedded SQL string; idempotent.
+// Opens the SQLite database and brings its schema up to date.
+// The schema lives in ./migrations: a change to a table is a new step there, never an edit here.
 import Database from "better-sqlite3";
 import type { Database as DB } from "better-sqlite3";
+import { STEPS, migrate } from "./migrations/index.js";
 
-const SCHEMA = `
-CREATE TABLE IF NOT EXISTS claims (
-	claim_id TEXT PRIMARY KEY,
-	subject TEXT NOT NULL,
-	type TEXT NOT NULL,
-	visibility TEXT NOT NULL,
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL,
-	body TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_claims_created ON claims (created_at, claim_id);
-CREATE INDEX IF NOT EXISTS idx_claims_type ON claims (type);
-CREATE INDEX IF NOT EXISTS idx_claims_visibility ON claims (visibility);
-
-CREATE TABLE IF NOT EXISTS tokens (
-	token_id TEXT PRIMARY KEY,
-	token_hash TEXT NOT NULL UNIQUE,
-	expires_at TEXT NOT NULL,
-	audience_hint TEXT,
-	purpose TEXT,
-	revoked INTEGER NOT NULL DEFAULT 0,
-	created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS audit_log (
-	rowid INTEGER PRIMARY KEY AUTOINCREMENT,
-	request_id TEXT NOT NULL,
-	token_id TEXT,
-	audience_hint TEXT,
-	purpose TEXT,
-	timestamp TEXT NOT NULL,
-	tool TEXT NOT NULL,
-	claim_ids_returned TEXT NOT NULL,
-	claim_ids_consulted TEXT
-);
-
-CREATE TABLE IF NOT EXISTS subjects (
-	email TEXT PRIMARY KEY,
-	verified INTEGER NOT NULL DEFAULT 0,
-	verified_at TEXT,
-	challenge_method TEXT
-);
-
-CREATE TABLE IF NOT EXISTS subject_challenges (
-	challenge TEXT PRIMARY KEY,
-	email TEXT NOT NULL,
-	method TEXT NOT NULL,
-	code TEXT,
-	created_at TEXT NOT NULL,
-	consumed INTEGER NOT NULL DEFAULT 0
-);
-
-CREATE TABLE IF NOT EXISTS endorsement_challenges (
-	challenge TEXT PRIMARY KEY,
-	endorser_email TEXT NOT NULL,
-	endorser_name TEXT,
-	value_json TEXT NOT NULL,
-	created_at TEXT NOT NULL,
-	consumed INTEGER NOT NULL DEFAULT 0,
-	solicitation_id TEXT,
-	solicited_at TEXT
-);
-
-CREATE INDEX IF NOT EXISTS idx_endorsement_solicitation ON endorsement_challenges (solicitation_id);
-
-CREATE TABLE IF NOT EXISTS admin_tokens (
-	token_hash TEXT PRIMARY KEY,
-	created_at TEXT NOT NULL,
-	revoked INTEGER NOT NULL DEFAULT 0
-);
-
-CREATE TABLE IF NOT EXISTS current_subject (
-	id INTEGER PRIMARY KEY CHECK (id = 1),
-	email TEXT NOT NULL
-);
-
--- Admin-mutation audit log. Distinct from audit_log (which is per-§9.4 the
--- MCP-request log: tool, claim_ids_returned, etc.). admin_audit records the
--- candidate's own control-plane actions — token issuance, claim CRUD — so a
--- compromised admin token can't operate silently.
--- Read surface: GET /admin/api/admin_audit.
-CREATE TABLE IF NOT EXISTS admin_audit (
-	rowid INTEGER PRIMARY KEY AUTOINCREMENT,
-	timestamp TEXT NOT NULL,
-	action TEXT NOT NULL,
-	target TEXT,
-	details TEXT
-);
-
-CREATE INDEX IF NOT EXISTS idx_admin_audit_timestamp ON admin_audit (timestamp);
-
--- Recruiter match pages: one row per submitted job description.
-CREATE TABLE IF NOT EXISTS matches (
-	match_id TEXT PRIMARY KEY,
-	created_at TEXT NOT NULL,
-	status TEXT NOT NULL CHECK (status IN ('running', 'done', 'failed')),
-	error TEXT,
-	job_text TEXT NOT NULL,
-	result_json TEXT,
-	messages_json TEXT NOT NULL DEFAULT '[]'
-);
-
--- What the public highscore entry of a match shows as the original. Matches from before this existed
--- have no row: their submitters were not told that it would be published.
-CREATE TABLE IF NOT EXISTS match_sources (
-	match_id TEXT PRIMARY KEY REFERENCES matches (match_id),
-	public_id TEXT NOT NULL UNIQUE,
-	kind TEXT NOT NULL CHECK (kind IN ('pdf', 'url', 'text')),
-	url TEXT,
-	pdf BLOB
-);
-
--- Per-IP usage in the last 24h. Older rows are pruned on write.
-CREATE TABLE IF NOT EXISTS ip_events (
-	ip TEXT NOT NULL,
-	kind TEXT NOT NULL,
-	at INTEGER NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_ip_events ON ip_events (ip, kind, at);
-
-CREATE TABLE IF NOT EXISTS ip_bans (
-	ip TEXT PRIMARY KEY,
-	until INTEGER NOT NULL,
-	reason TEXT NOT NULL
-);
-`;
-
-export function openDatabase(path: string): DB {
+// `log` gets one line for the backup and one for each step applied to a database that already
+// existed. The default is standard error, so that a CLI command that prints JSON stays parseable.
+export function openDatabase(path: string, log: (line: string) => void = console.error): DB {
 	const db = new Database(path);
 	db.pragma("journal_mode = WAL");
 	db.pragma("foreign_keys = ON");
-	db.exec(SCHEMA);
+	// Overwrites the bytes of a deleted row. Off by default and a setting of each connection; set
+	// before the steps, because a step may delete personal data.
+	db.pragma("secure_delete = ON");
+	try {
+		migrate(db, STEPS, log);
+	} catch (err) {
+		db.close();
+		throw err;
+	}
 	return db;
 }
