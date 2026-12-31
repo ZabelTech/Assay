@@ -10,7 +10,6 @@ import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { AuditRepo } from "../storage/audit.repo.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
 import type { ClaimDraftsRepo } from "../storage/claim_drafts.repo.js";
-import type { HandlesRepo } from "../storage/handles.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
 import type { TokensRepo } from "../storage/tokens.repo.js";
 import type { OAuthProvider } from "../adapters/oauth.js";
@@ -105,7 +104,6 @@ export interface BuildAppDeps {
 	subjects: SubjectRepo;
 	adminTokens: AdminTokensRepo;
 	adminAudit: AdminAuditRepo;
-	handles: HandlesRepo;
 	drafts: ClaimDraftsRepo;
 	evidenceStore: EvidenceStore;
 	mailer: Mailer;
@@ -187,7 +185,6 @@ export function buildApp(depsIn: BuildAppDeps) {
 	mountAdminRoutes(app, {
 		subject: deps.subject,
 		operatorUrl: deps.operatorUrl,
-		operatorType: deps.operatorType ?? "self_hosted",
 		db: deps.db,
 		adminTokens: deps.adminTokens,
 		adminAudit: deps.adminAudit,
@@ -195,7 +192,6 @@ export function buildApp(depsIn: BuildAppDeps) {
 		claims: deps.claims,
 		tokens: deps.tokens,
 		audit: deps.audit,
-		handles: deps.handles,
 		drafts: deps.drafts,
 		mailer: deps.mailer,
 		evidenceStore: deps.evidenceStore,

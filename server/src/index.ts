@@ -33,7 +33,6 @@ import { ClaimsRepo } from "./storage/claims.repo.js";
 import { ConflictsRepo } from "./storage/conflicts.repo.js";
 import { CorpusMetadataRepo } from "./storage/corpus_metadata.repo.js";
 import { openDatabase } from "./storage/db.js";
-import { HandlesRepo } from "./storage/handles.repo.js";
 import { IpGuardRepo } from "./storage/ip_guard.repo.js";
 import { MatchesRepo } from "./storage/matches.repo.js";
 import { PendingWikiProposalsRepo } from "./storage/pending_wiki_proposals.repo.js";
@@ -141,7 +140,6 @@ const app = buildApp({
 	subjects: new SubjectRepo(db),
 	adminTokens: new AdminTokensRepo(db),
 	adminAudit: new AdminAuditRepo(db),
-	handles: new HandlesRepo(db),
 	drafts,
 	evidenceStore,
 	wikiProposals,

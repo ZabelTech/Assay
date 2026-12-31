@@ -37,7 +37,6 @@ import { AdminTokensRepo } from "../../src/storage/admin_tokens.repo.js";
 import { ClaimsRepo } from "../../src/storage/claims.repo.js";
 import { TokensRepo } from "../../src/storage/tokens.repo.js";
 import { AuditRepo } from "../../src/storage/audit.repo.js";
-import { HandlesRepo } from "../../src/storage/handles.repo.js";
 import { SubjectRepo } from "../../src/storage/subject.repo.js";
 import { IpGuardRepo, type IpLimits } from "../../src/storage/ip_guard.repo.js";
 import { MatchesRepo } from "../../src/storage/matches.repo.js";
@@ -137,7 +136,6 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 	const subjects = new SubjectRepo(db);
 	const adminTokens = new AdminTokensRepo(db);
 	const adminAudit = new AdminAuditRepo(db);
-	const handles = new HandlesRepo(db);
 	const drafts = new ClaimDraftsRepo(db);
 	const evidenceStore = new MemoryEvidenceStore();
 	const structurer = new MockStructurer();
@@ -231,7 +229,6 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 		subjects,
 		adminTokens,
 		adminAudit,
-		handles,
 		drafts,
 		evidenceStore,
 		mailer,
