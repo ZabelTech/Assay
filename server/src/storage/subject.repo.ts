@@ -39,13 +39,6 @@ export class SubjectRepo {
 			.run(email);
 	}
 
-	countPendingEndorsementChallenges(): number {
-		const row = this.db
-			.prepare(`SELECT COUNT(*) AS n FROM endorsement_challenges WHERE consumed = 0`)
-			.get() as { n: number };
-		return row.n;
-	}
-
 	deleteAllPendingEndorsementChallenges(): void {
 		// #7 change-email cascade: pending solicitations were initiated under the old subject
 		// context and are no longer meaningful.

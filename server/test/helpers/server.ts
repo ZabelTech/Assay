@@ -49,7 +49,6 @@ export interface TestServer extends Omit<Composed, "mailer"> {
 		expires_at?: string;
 		audience_hint?: string;
 		purpose?: string;
-		revoked?: boolean;
 	}): {
 		token: string;
 		token_id: string;
@@ -145,7 +144,6 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 				expires_at: o.expires_at ?? new Date(Date.now() + 86400000).toISOString(),
 				audience_hint: o.audience_hint,
 				purpose: o.purpose,
-				revoked: o.revoked ?? false,
 			});
 		},
 		async request(req) {

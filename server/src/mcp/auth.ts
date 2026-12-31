@@ -36,9 +36,3 @@ function readPathToken(req: Request): string | undefined {
 	const match = /\/t\/([^/?]+)/.exec(url.pathname);
 	return match ? match[1] : undefined;
 }
-
-// §9.5 — tokens in Referer MUST NOT be honored. This helper exists to make the policy explicit;
-// extractToken already never reads Referer, but call sites that read other headers should not look there either.
-export function refererTokenIsIgnored(_req: Request): true {
-	return true;
-}
