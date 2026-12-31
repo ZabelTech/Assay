@@ -3,13 +3,13 @@
 //
 // Solicitation requires completed subject verification (-32011 otherwise). Completion is
 // unauthenticated — the emailed challenge token is the credential.
-import type { Hono, Context } from "hono";
+import type { Context, Hono } from "hono";
+import type { Mailer } from "../adapters/mailer.js";
+import { CairnError } from "../mcp/errors.js";
 import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
-import type { Mailer } from "../adapters/mailer.js";
-import { handleEndorsementStart, handleEndorsementComplete } from "../verification/endorser.js";
-import { CairnError } from "../mcp/errors.js";
+import { handleEndorsementComplete, handleEndorsementStart } from "../verification/endorser.js";
 import { requireAdmin } from "./auth.js";
 
 export interface AdminEndorsementDeps {
@@ -44,10 +44,7 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
 			endorser_name?: string;
 			value?: unknown;
 		};
-		const result = await handleEndorsementStart(
-			{ ...deps, subject: deps.defaultSubject },
-			body,
-		);
+		const result = await handleEndorsementStart({ ...deps, subject: deps.defaultSubject }, body);
 		if (!result.ok) {
 			const err = new CairnError("malformed_input", "endorser_email and value required");
 			return c.json({ error: err.toRpcError() }, 400);

@@ -1,8 +1,8 @@
 // §10.1.2 — list_claims. Type filter, since, limit, cursor. Derived claims absent.
 import { z } from "zod";
+import { filterByVisibility } from "../domain/visibility.js";
 import { CairnError } from "../mcp/errors.js";
 import type { ToolContext } from "../mcp/transport.js";
-import { filterByVisibility } from "../domain/visibility.js";
 import { encodeCursor } from "../storage/claims.repo.js";
 
 const ArgsZ = z
@@ -39,7 +39,8 @@ export async function handleListClaims(ctx: ToolContext, args: unknown) {
 	const filtered = filterByVisibility(fetched, { authenticated: ctx.auth.authenticated });
 	const window = filtered.slice(0, limit);
 	const hasMore = filtered.length > limit;
-	const next_cursor = hasMore && window.length > 0 ? encodeCursor(window[window.length - 1]!) : undefined;
+	const next_cursor =
+		hasMore && window.length > 0 ? encodeCursor(window[window.length - 1]!) : undefined;
 
 	ctx.deps.audit.record({
 		request_id: ctx.requestId,

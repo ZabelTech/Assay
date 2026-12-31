@@ -1,14 +1,14 @@
+import type { Database } from "better-sqlite3";
 // #7 admin subject lifecycle: start / resend / complete verification, GET current subject,
 // and change-email with the §4 cascade (rewrite self_attested subjects, remove email_attested
 // claims, remove pending endorsement solicitations).
 import type { Hono } from "hono";
-import type { Database } from "better-sqlite3";
+import type { Mailer } from "../adapters/mailer.js";
+import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
-import type { Mailer } from "../adapters/mailer.js";
-import { handleSubjectVerifyStart, handleSubjectVerifyComplete } from "../verification/subject.js";
+import { handleSubjectVerifyComplete, handleSubjectVerifyStart } from "../verification/subject.js";
 import { requireAdmin } from "./auth.js";
-import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 
 export interface AdminSubjectDeps {
 	db: Database;
@@ -46,7 +46,9 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
 
 	const currentKey = (): string => deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
 
-	const peekChallengeEmail = (body: { challenge?: string; email?: string; code?: string }): string | undefined => {
+	const peekChallengeEmail = (body: { challenge?: string; email?: string; code?: string }):
+		| string
+		| undefined => {
 		if (body.challenge) {
 			const row = deps.db
 				.prepare(`SELECT email FROM subject_challenges WHERE challenge = ? AND consumed = 0`)
@@ -65,7 +67,11 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
 		return undefined;
 	};
 
-	const completeAndMaybeCascade = (body: { challenge?: string; email?: string; code?: string }): boolean => {
+	const completeAndMaybeCascade = (body: {
+		challenge?: string;
+		email?: string;
+		code?: string;
+	}): boolean => {
 		const verifyingEmail = peekChallengeEmail(body);
 		if (!verifyingEmail) return false;
 		const ok = handleSubjectVerifyComplete(deps, body);

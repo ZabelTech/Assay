@@ -34,7 +34,14 @@ describe("§7.2 email_attested", () => {
 		// WHY: §7.2 — local part is OPTIONAL, disclosed only with endorser opt-in.
 		expect(() => parseAttestation({ ...ok, endorser_email_local: undefined })).not.toThrow();
 	});
-	for (const f of ["verification_id", "verified_at", "verifier_url", "verifier_is_subject_host", "challenge_method", "payload_hash"]) {
+	for (const f of [
+		"verification_id",
+		"verified_at",
+		"verifier_url",
+		"verifier_is_subject_host",
+		"challenge_method",
+		"payload_hash",
+	]) {
 		it(`requires verification.${f}`, () => {
 			const { [f]: _, ...verification } = ok.verification as Record<string, unknown>;
 			expect(() => parseAttestation({ ...ok, verification })).toThrow();
@@ -44,12 +51,18 @@ describe("§7.2 email_attested", () => {
 		// WHY: §7.2.1 — known methods are click_through_link, code_return; signed_reply is v0.1 RFC.
 		// Unknown methods MAY be supported via x: namespace; bare unknown values are malformed.
 		expect(() =>
-			parseAttestation({ ...ok, verification: { ...ok.verification, challenge_method: "signed_reply" } }),
+			parseAttestation({
+				...ok,
+				verification: { ...ok.verification, challenge_method: "signed_reply" },
+			}),
 		).toThrow();
 	});
 	it("accepts x:-namespaced challenge_method", () => {
 		expect(() =>
-			parseAttestation({ ...ok, verification: { ...ok.verification, challenge_method: "x:custom_proof" } }),
+			parseAttestation({
+				...ok,
+				verification: { ...ok.verification, challenge_method: "x:custom_proof" },
+			}),
 		).not.toThrow();
 	});
 	it("rejects a malformed payload_hash", () => {

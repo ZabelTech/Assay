@@ -1,6 +1,6 @@
 // §12 — soft size defaults: claims ≤64KB JSON, evidence ≤25MB, career ≤5MB. Fail loud, not truncate.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../helpers/server.js";
+import { type TestServer, buildTestServer } from "../helpers/server.js";
 
 describe("§12 size limits", () => {
 	let server: TestServer;

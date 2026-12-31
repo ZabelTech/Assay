@@ -1,12 +1,12 @@
 // #7 admin token API — issue / list / revoke. Issuance gated on subject verification.
 // List returns both active and revoked tokens (audit context). Default expiry 90 days,
 // caller-overridable up to MAX_EXPIRY_MS in the future.
-import type { Hono, Context } from "hono";
+import type { Context, Hono } from "hono";
+import { CairnError } from "../mcp/errors.js";
 import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
 import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
 import type { TokensRepo } from "../storage/tokens.repo.js";
-import { CairnError } from "../mcp/errors.js";
 import { requireAdmin } from "./auth.js";
 
 export interface AdminTokenDeps {

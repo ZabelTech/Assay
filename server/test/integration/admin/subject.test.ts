@@ -8,8 +8,8 @@
 //    removed and must be re-solicited"
 // - "Resend and change-email controls are exercised by the test"
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../../helpers/server.js";
 import type { Claim } from "../../../src/domain/types.js";
+import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 function extractChallenge(body: string): string | undefined {
 	return body.match(/challenge=([a-z0-9_-]+)/i)?.[1];
@@ -110,7 +110,9 @@ describe("#7 admin subject lifecycle", () => {
 				body: JSON.stringify({ email: server.subject, method: "click_through_link" }),
 			});
 			const challenge = extractChallenge(server.outbox()[0]!.body)!;
-			const complete = await server.rawFetch(`/admin/api/subject/verify/complete?challenge=${challenge}`);
+			const complete = await server.rawFetch(
+				`/admin/api/subject/verify/complete?challenge=${challenge}`,
+			);
 			expect(complete.status).toBe(200);
 
 			const after = await server.adminFetch("/admin/api/subject");
@@ -184,7 +186,9 @@ describe("#7 admin subject lifecycle", () => {
 
 			// Complete the challenge for the new email.
 			const challenge = extractChallenge(server.outbox().at(-1)!.body)!;
-			const complete = await server.rawFetch(`/admin/api/subject/verify/complete?challenge=${challenge}`);
+			const complete = await server.rawFetch(
+				`/admin/api/subject/verify/complete?challenge=${challenge}`,
+			);
 			expect(complete.status).toBe(200);
 
 			const after = await server.adminFetch("/admin/api/subject");
@@ -230,9 +234,9 @@ describe("#7 admin subject lifecycle", () => {
 			await server.rawFetch(`/admin/api/subject/verify/complete?challenge=${challenge}`);
 
 			// The pending endorsement challenge seeded in beforeEach should be gone.
-			const pendingRows = server.subjects[
-				"db" as keyof typeof server.subjects
-			] as unknown as { prepare: (sql: string) => { all: () => unknown[] } };
+			const pendingRows = server.subjects["db" as keyof typeof server.subjects] as unknown as {
+				prepare: (sql: string) => { all: () => unknown[] };
+			};
 			const rows = pendingRows
 				.prepare(`SELECT challenge FROM endorsement_challenges WHERE consumed = 0`)
 				.all();

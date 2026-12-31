@@ -64,7 +64,9 @@ export class IpGuardRepo {
 	}
 
 	listBans(now = Date.now()): IpBan[] {
-		return this.db.prepare(`SELECT * FROM ip_bans WHERE until > ? ORDER BY until`).all(now) as IpBan[];
+		return this.db
+			.prepare(`SELECT * FROM ip_bans WHERE until > ? ORDER BY until`)
+			.all(now) as IpBan[];
 	}
 
 	private record(ip: string, kind: string, now: number): void {

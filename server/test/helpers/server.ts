@@ -3,23 +3,23 @@
 // that takes JSON-RPC requests and runs them through the same Hono pipeline real
 // clients hit.
 
-import type { Claim } from "../../src/domain/types.js";
-import type { CapturedEmail } from "../../src/adapters/mailer.js";
-import { buildApp } from "../../src/mcp/transport.js";
-import { CaptureMailer } from "../../src/adapters/mailer.js";
-import { StubSynthesizer } from "../../src/adapters/synthesizer.js";
 import type { Llm } from "../../src/adapters/llm.js";
+import type { CapturedEmail } from "../../src/adapters/mailer.js";
+import { CaptureMailer } from "../../src/adapters/mailer.js";
 import { MockPdfParser } from "../../src/adapters/pdf_parser.js";
 import type { PublicFetch } from "../../src/adapters/public_fetch.js";
-import { openDatabase } from "../../src/storage/db.js";
+import { StubSynthesizer } from "../../src/adapters/synthesizer.js";
+import type { Claim } from "../../src/domain/types.js";
+import { buildApp } from "../../src/mcp/transport.js";
 import { AdminAuditRepo } from "../../src/storage/admin_audit.repo.js";
 import { AdminTokensRepo } from "../../src/storage/admin_tokens.repo.js";
-import { ClaimsRepo } from "../../src/storage/claims.repo.js";
-import { TokensRepo } from "../../src/storage/tokens.repo.js";
 import { AuditRepo } from "../../src/storage/audit.repo.js";
-import { SubjectRepo } from "../../src/storage/subject.repo.js";
+import { ClaimsRepo } from "../../src/storage/claims.repo.js";
+import { openDatabase } from "../../src/storage/db.js";
 import { IpGuardRepo, type IpLimits } from "../../src/storage/ip_guard.repo.js";
 import { MatchesRepo } from "../../src/storage/matches.repo.js";
+import { SubjectRepo } from "../../src/storage/subject.repo.js";
+import { TokensRepo } from "../../src/storage/tokens.repo.js";
 
 export type TokenForm = "header" | "query" | "path";
 
@@ -140,7 +140,11 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 			}),
 	});
 
-	function buildUrl(token: string | undefined, form: TokenForm, extraQuery?: Record<string, string>) {
+	function buildUrl(
+		token: string | undefined,
+		form: TokenForm,
+		extraQuery?: Record<string, string>,
+	) {
 		const url = new URL("http://localhost/mcp");
 		if (token && form === "query") url.searchParams.set("t", token);
 		if (extraQuery) {

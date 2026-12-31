@@ -51,10 +51,14 @@ async function parseInWorker(pdf: Buffer, { timeoutMs, memoryMb }: PdfLimits): P
 			worker.on("message", resolve);
 			worker.on("error", reject);
 			worker.on("exit", () => reject(new Error("PDF worker stopped without a result")));
-			timer = setTimeout(() => reject(new Error(`PDF took longer than ${timeoutMs} ms`)), timeoutMs);
+			timer = setTimeout(
+				() => reject(new Error(`PDF took longer than ${timeoutMs} ms`)),
+				timeoutMs,
+			);
 			// resourceLimits would not help: inflated streams live outside the JS heap.
 			memoryCheck = setInterval(() => {
-				if (process.memoryUsage.rss() > maxRss) reject(new Error(`PDF needed more than ${memoryMb} MB`));
+				if (process.memoryUsage.rss() > maxRss)
+					reject(new Error(`PDF needed more than ${memoryMb} MB`));
 			}, 20);
 		});
 	} finally {

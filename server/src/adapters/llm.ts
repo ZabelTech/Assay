@@ -33,7 +33,9 @@ export class AnthropicLlm implements Llm {
 		this.client = new Anthropic({ apiKey, timeout: TIMEOUT_MS });
 	}
 
-	async json<T extends z.ZodType>(req: { system: string; user: string; schema: T }): Promise<z.infer<T>> {
+	async json<T extends z.ZodType>(req: { system: string; user: string; schema: T }): Promise<
+		z.infer<T>
+	> {
 		const attempt = async (): Promise<z.infer<T> | undefined> => {
 			try {
 				const res = await this.client.messages.parse({
@@ -87,5 +89,9 @@ function cached(text: string): Anthropic.TextBlockParam[] {
 
 export function selectLlm(env: NodeJS.ProcessEnv = process.env): Llm | undefined {
 	if (!env.ANTHROPIC_API_KEY || !env.LLM_MODEL) return undefined;
-	return new AnthropicLlm(env.ANTHROPIC_API_KEY, env.LLM_MODEL, (env.LLM_EFFORT || undefined) as Effort);
+	return new AnthropicLlm(
+		env.ANTHROPIC_API_KEY,
+		env.LLM_MODEL,
+		(env.LLM_EFFORT || undefined) as Effort,
+	);
 }

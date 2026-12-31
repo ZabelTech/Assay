@@ -10,14 +10,24 @@ export class ClaimsRepo {
 	insert(claim: Claim): void {
 		const body = JSON.stringify(claim);
 		if (body.length > MAX_CLAIM_BYTES) {
-			throw new Error(`claim ${claim.claim_id} exceeds size limit (${body.length} > ${MAX_CLAIM_BYTES})`);
+			throw new Error(
+				`claim ${claim.claim_id} exceeds size limit (${body.length} > ${MAX_CLAIM_BYTES})`,
+			);
 		}
 		this.db
 			.prepare(
 				`INSERT OR REPLACE INTO claims (claim_id, subject, type, visibility, created_at, updated_at, body)
 				 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 			)
-			.run(claim.claim_id, claim.subject, claim.type, claim.visibility, claim.created_at, claim.updated_at, body);
+			.run(
+				claim.claim_id,
+				claim.subject,
+				claim.type,
+				claim.visibility,
+				claim.created_at,
+				claim.updated_at,
+				body,
+			);
 	}
 
 	get(claim_id: string): Claim | undefined {
@@ -77,7 +87,15 @@ export class ClaimsRepo {
 		return toDelete.length;
 	}
 
-	list(opts: { type?: string; since?: string; limit?: number; cursor?: string; visibility?: string[] } = {}): Claim[] {
+	list(
+		opts: {
+			type?: string;
+			since?: string;
+			limit?: number;
+			cursor?: string;
+			visibility?: string[];
+		} = {},
+	): Claim[] {
 		const clauses: string[] = [];
 		const params: unknown[] = [];
 		if (opts.type) {

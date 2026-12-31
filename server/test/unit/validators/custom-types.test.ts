@@ -38,6 +38,8 @@ describe("§6.3 custom claim types", () => {
 describe("§8.1 custom evidence types", () => {
 	it("accepts an x:-namespaced evidence type with arbitrary shape", () => {
 		// WHY: §8.1 — clients MUST NOT reject custom evidence; SHOULD surface in raw form.
-		expect(() => parseEvidence({ type: "x:dns_proof", record: "TXT", domain: "alice.dev" })).not.toThrow();
+		expect(() =>
+			parseEvidence({ type: "x:dns_proof", record: "TXT", domain: "alice.dev" }),
+		).not.toThrow();
 	});
 });

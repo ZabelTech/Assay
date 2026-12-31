@@ -65,7 +65,9 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 		deps.ipGuard.take(clientIp(c, deps.clientIpHeader), action);
 
 	app.get("/api/profile", (c) => {
-		const identity = filterByVisibility(deps.claims.list({ type: "identity" }), { authenticated: false })[0];
+		const identity = filterByVisibility(deps.claims.list({ type: "identity" }), {
+			authenticated: false,
+		})[0];
 		const { name, headline } = (identity?.value ?? {}) as { name?: string; headline?: string };
 		return c.json({ name, headline, ready: deps.llm !== undefined });
 	});
@@ -125,7 +127,10 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 					source = { kind: "url", url: form.url.trim() };
 					jobText = await jobTextFromUrl(source.url, deps.publicFetch, deps.pdfParser);
 				} else {
-					return c.json({ error: "Please choose a PDF, paste the text or enter a full link." }, 400);
+					return c.json(
+						{ error: "Please choose a PDF, paste the text or enter a full link." },
+						400,
+					);
 				}
 			} catch (err) {
 				if (err instanceof MatchError) return c.json({ error: err.message }, 422);
@@ -155,10 +160,16 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 		const body = (await c.req.json().catch(() => null)) as { question?: unknown } | null;
 		const question = typeof body?.question === "string" ? body.question.trim() : "";
 		if (!question || question.length > MAX_QUESTION_CHARS) {
-			return c.json({ error: `Please ask a question of up to ${MAX_QUESTION_CHARS} characters.` }, 400);
+			return c.json(
+				{ error: `Please ask a question of up to ${MAX_QUESTION_CHARS} characters.` },
+				400,
+			);
 		}
 		if (match.messages.length >= MAX_QUESTIONS_PER_MATCH * 2) {
-			return c.json({ error: "This conversation has reached its limit. Please contact the candidate." }, 429);
+			return c.json(
+				{ error: "This conversation has reached its limit. Please contact the candidate." },
+				429,
+			);
 		}
 		if (!withinLimit(c, "question")) return limitReached(c);
 		try {
@@ -179,7 +190,10 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 // Public, so never the id that continues a recruiter's conversation. `id` is null for older jobs.
 // A job that was submitted repeatedly counts once, with its newest score.
 function highscores(newestFirst: ReturnType<MatchesRepo["results"]>) {
-	const jobs = new Map<string, { id: string | null; title: string; company: string | null; score: number }>();
+	const jobs = new Map<
+		string,
+		{ id: string | null; title: string; company: string | null; score: number }
+	>();
 	for (const { public_id, result } of newestFirst) {
 		const { title, company, overall } = result;
 		const key = JSON.stringify([title, company]).toLowerCase();

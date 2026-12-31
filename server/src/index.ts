@@ -1,11 +1,11 @@
 // Entrypoint: load config, wire dependencies, start Hono on @hono/node-server.
 import { serve } from "@hono/node-server";
-import { CaptureMailer, SmtpMailer } from "./adapters/mailer.js";
-import { isAdminAuthBypassed } from "./admin/auth.js";
 import { selectLlm } from "./adapters/llm.js";
+import { CaptureMailer, SmtpMailer } from "./adapters/mailer.js";
 import { UnpdfParser } from "./adapters/pdf_parser.js";
 import { createPublicFetch } from "./adapters/public_fetch.js";
 import { StubSynthesizer } from "./adapters/synthesizer.js";
+import { isAdminAuthBypassed } from "./admin/auth.js";
 import { loadConfig } from "./config.js";
 import { buildApp } from "./mcp/transport.js";
 import { AdminAuditRepo } from "./storage/admin_audit.repo.js";

@@ -1,7 +1,7 @@
+import { type AuthState, filterByVisibility } from "../domain/visibility.js";
 // §10.2.1 — identity resource.
 import { CairnError } from "../mcp/errors.js";
 import type { BuildAppDeps } from "../mcp/transport.js";
-import { type AuthState, filterByVisibility } from "../domain/visibility.js";
 
 export function readIdentityResource(deps: BuildAppDeps, auth: AuthState) {
 	const claim = filterByVisibility(deps.claims.list({ type: "identity" }), auth)[0];

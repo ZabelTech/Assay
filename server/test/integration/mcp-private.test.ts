@@ -67,6 +67,10 @@ describe("MCP without public access", () => {
 		expect(html).not.toContain("{{");
 		const res = await server.rawFetch(new URL(image!).pathname);
 		expect(res.headers.get("content-type")).toBe("image/png");
-		expect(Buffer.from(await res.arrayBuffer()).subarray(1, 4).toString()).toBe("PNG");
+		expect(
+			Buffer.from(await res.arrayBuffer())
+				.subarray(1, 4)
+				.toString(),
+		).toBe("PNG");
 	});
 });

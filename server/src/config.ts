@@ -33,15 +33,15 @@ export interface Config {
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 	return {
-		port: parseInt(env.PORT ?? "3000", 10),
+		port: Number.parseInt(env.PORT ?? "3000", 10),
 		dbPath: env.DB_PATH ?? "/data/cairn.db",
 		subject: env.SUBJECT ?? "",
 		operatorUrl: env.OPERATOR_URL ?? "http://localhost:3000",
-		operatorType: ((env.OPERATOR_TYPE ?? "self_hosted") as Config["operatorType"]),
-		mailer: ((env.MAILER ?? "capture") as Config["mailer"]),
+		operatorType: (env.OPERATOR_TYPE ?? "self_hosted") as Config["operatorType"],
+		mailer: (env.MAILER ?? "capture") as Config["mailer"],
 		smtp: {
 			host: env.SMTP_HOST,
-			port: env.SMTP_PORT ? parseInt(env.SMTP_PORT, 10) : undefined,
+			port: env.SMTP_PORT ? Number.parseInt(env.SMTP_PORT, 10) : undefined,
 			secure: env.SMTP_SECURE === "true",
 			user: env.SMTP_USER,
 			pass: env.SMTP_PASS,
@@ -51,10 +51,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 		// agents in a browser, hosted UI on a different host) MUST set CORS_ORIGINS
 		// explicitly — defaulting to "*" would silently broaden the trust surface beyond
 		// what most self-hosters want.
-		corsOrigins: (env.CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter((s) => s.length > 0),
+		corsOrigins: (env.CORS_ORIGINS ?? "")
+			.split(",")
+			.map((s) => s.trim())
+			.filter((s) => s.length > 0),
 		rateLimit: {
-			window_ms: parseInt(env.RATE_LIMIT_WINDOW_MS ?? "60000", 10),
-			max: parseInt(env.RATE_LIMIT_MAX ?? "60", 10),
+			window_ms: Number.parseInt(env.RATE_LIMIT_WINDOW_MS ?? "60000", 10),
+			max: Number.parseInt(env.RATE_LIMIT_MAX ?? "60", 10),
 		},
 		evidenceDir: env.EVIDENCE_DIR ?? "/data/evidence",
 		wikiRepoDir: env.WIKI_REPO_DIR ?? "/data/wiki-repo",

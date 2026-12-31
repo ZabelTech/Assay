@@ -83,8 +83,8 @@ describe("AnthropicLlm", () => {
 		];
 		await expect(llm().json(ask)).rejects.toThrow("no usable JSON");
 		replies = [{ text: "half an ans", stop_reason: "max_tokens" }];
-		await expect(llm().text({ system: "s", messages: [{ role: "user", content: "q" }] })).rejects.toThrow(
-			"no complete answer",
-		);
+		await expect(
+			llm().text({ system: "s", messages: [{ role: "user", content: "q" }] }),
+		).rejects.toThrow("no complete answer");
 	});
 });

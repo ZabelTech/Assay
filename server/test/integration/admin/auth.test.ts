@@ -2,7 +2,7 @@
 //
 // Acceptance bullet pinned: "Admin API authentication is separate from MCP token authentication".
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../../helpers/server.js";
+import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 describe("#7 admin auth (whoami)", () => {
 	let server: TestServer;

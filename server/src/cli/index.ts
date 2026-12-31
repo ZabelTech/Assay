@@ -4,17 +4,17 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { isIP, isIPv6 } from "node:net";
 import type { Database } from "better-sqlite3";
-import { loadConfig, type Config } from "../config.js";
-import { openDatabase } from "../storage/db.js";
-import { ClaimsRepo } from "../storage/claims.repo.js";
-import { TokensRepo } from "../storage/tokens.repo.js";
-import { SubjectRepo } from "../storage/subject.repo.js";
-import { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
-import { normalizeIp } from "../mcp/client_ip.js";
-import { IpGuardRepo } from "../storage/ip_guard.repo.js";
+import { type Config, loadConfig } from "../config.js";
 import type { Claim } from "../domain/types.js";
 import { parseClaim } from "../domain/validators.js";
 import { wordRuns } from "../match/disclosure.js";
+import { normalizeIp } from "../mcp/client_ip.js";
+import { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
+import { ClaimsRepo } from "../storage/claims.repo.js";
+import { openDatabase } from "../storage/db.js";
+import { IpGuardRepo } from "../storage/ip_guard.repo.js";
+import { SubjectRepo } from "../storage/subject.repo.js";
+import { TokensRepo } from "../storage/tokens.repo.js";
 
 export interface CliIO {
 	stdout(line: string): void;
@@ -118,12 +118,20 @@ visibility: public | permissioned | confidential (needs a disclosure) | private
 		const existing = claims.get(id) ?? fail(`claim ${id} not found`);
 		const { value, visibility, evidence, disclosure } = readJson(file);
 		if (value && existing.attestation.level === "email_attested") {
-			fail("the value of an email_attested claim is what the endorser confirmed; it cannot be edited");
+			fail(
+				"the value of an email_attested claim is what the endorser confirmed; it cannot be edited",
+			);
 		}
-		const patch = Object.entries({ value, visibility, evidence, disclosure }).filter(([, v]) => v !== undefined);
+		const patch = Object.entries({ value, visibility, evidence, disclosure }).filter(
+			([, v]) => v !== undefined,
+		);
 		if (patch.length === 0) fail("nothing to update");
 		claims.insert(
-			parseOwnClaim({ ...existing, ...Object.fromEntries(patch), updated_at: new Date().toISOString() }),
+			parseOwnClaim({
+				...existing,
+				...Object.fromEntries(patch),
+				updated_at: new Date().toISOString(),
+			}),
 		);
 		io.stdout(`updated ${id}`);
 	} else if (verb === "claim" && noun === "remove") {
@@ -144,10 +152,12 @@ visibility: public | permissioned | confidential (needs a disclosure) | private
 		io.stdout(`imported ${incoming.length} claims`);
 		const ids = new Set(incoming.map((c) => c.claim_id));
 		for (const c of claims.list()) {
-			if (!ids.has(c.claim_id)) io.stdout(`not in this file, still here: ${c.claim_id} (${c.type}, ${c.visibility})`);
+			if (!ids.has(c.claim_id))
+				io.stdout(`not in this file, still here: ${c.claim_id} (${c.type}, ${c.visibility})`);
 		}
 	} else if (verb === "ban" && noun === "list") {
-		for (const b of bans.listBans()) io.stdout(`${b.ip}\tuntil ${new Date(b.until).toISOString()}\t${b.reason}`);
+		for (const b of bans.listBans())
+			io.stdout(`${b.ip}\tuntil ${new Date(b.until).toISOString()}\t${b.reason}`);
 	} else if (verb === "ban" && noun === "add") {
 		if (!rest[0]) usage();
 		const hours = Number(parseArgs(rest.slice(1)).hours ?? config.ipLimits.ban_hours);
@@ -193,7 +203,9 @@ function parseOwnClaim(input: unknown): Claim {
 	const claim = parseClaim(input);
 	if (claim.visibility === "confidential") {
 		const secret = wordRuns(claim.value, DISCLOSURE_QUOTE_WORDS);
-		const quoted = [...wordRuns(claim.disclosure, DISCLOSURE_QUOTE_WORDS)].find((run) => secret.has(run));
+		const quoted = [...wordRuns(claim.disclosure, DISCLOSURE_QUOTE_WORDS)].find((run) =>
+			secret.has(run),
+		);
 		if (quoted) throw new Error(`disclosure repeats the confidential text: "${quoted}"`);
 	}
 	return claim;

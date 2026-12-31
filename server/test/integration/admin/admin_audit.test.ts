@@ -2,7 +2,7 @@
 // log records the candidate's own control-plane actions so a compromised admin
 // token cannot operate silently.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../../helpers/server.js";
+import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 describe("admin-mutation audit log", () => {
 	let server: TestServer;

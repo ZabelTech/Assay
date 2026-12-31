@@ -1,34 +1,34 @@
 // MCP transport: Hono routes for /mcp with three token forms; JSON-RPC dispatch;
 // CORS, rate-limit, size-limit middleware.
 
-import { Hono } from "hono";
-import { cors } from "hono/cors";
 import { randomBytes } from "node:crypto";
 import type { Database } from "better-sqlite3";
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import type { Llm } from "../adapters/llm.js";
+import type { Mailer } from "../adapters/mailer.js";
+import type { PdfParser } from "../adapters/pdf_parser.js";
+import type { PublicFetch } from "../adapters/public_fetch.js";
+import type { Synthesizer } from "../adapters/synthesizer.js";
+import { mountAdminRoutes } from "../admin/routes.js";
+import { mountMatchRoutes } from "../match/routes.js";
+import { readIdentityResource } from "../resources/identity.js";
+import { readSchemaResource } from "../resources/schema.js";
+import { readServerInfoResource } from "../resources/server_info.js";
 import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
 import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { AuditRepo } from "../storage/audit.repo.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
-import type { SubjectRepo } from "../storage/subject.repo.js";
-import type { TokensRepo } from "../storage/tokens.repo.js";
-import type { PdfParser } from "../adapters/pdf_parser.js";
-import type { Mailer } from "../adapters/mailer.js";
-import type { Synthesizer } from "../adapters/synthesizer.js";
-import type { Llm } from "../adapters/llm.js";
-import type { PublicFetch } from "../adapters/public_fetch.js";
 import type { IpGuardRepo } from "../storage/ip_guard.repo.js";
 import type { MatchesRepo } from "../storage/matches.repo.js";
-import { mountAdminRoutes } from "../admin/routes.js";
-import { mountMatchRoutes } from "../match/routes.js";
-import { clientIp } from "./client_ip.js";
-import { extractToken } from "./auth.js";
-import { CairnError } from "./errors.js";
-import { handleQueryCareer } from "../tools/query_career.js";
-import { handleListClaims } from "../tools/list_claims.js";
+import type { SubjectRepo } from "../storage/subject.repo.js";
+import type { TokensRepo } from "../storage/tokens.repo.js";
 import { handleGetClaim } from "../tools/get_claim.js";
-import { readIdentityResource } from "../resources/identity.js";
-import { readSchemaResource } from "../resources/schema.js";
-import { readServerInfoResource } from "../resources/server_info.js";
+import { handleListClaims } from "../tools/list_claims.js";
+import { handleQueryCareer } from "../tools/query_career.js";
+import { extractToken } from "./auth.js";
+import { clientIp } from "./client_ip.js";
+import { CairnError } from "./errors.js";
 
 const MAX_REQUEST_BYTES = 5 * 1024 * 1024; // §12 — career objects under 5MB.
 const PROTOCOL_VERSION = "2025-06-18";
@@ -81,7 +81,11 @@ const TOOLS = [
 const RESOURCES = [
 	{ uri: "cairn://identity", name: "identity", description: "The subject's identity claim." },
 	{ uri: "cairn://schema", name: "schema", description: "Schema version and JSON-LD context." },
-	{ uri: "cairn://server_info", name: "server_info", description: "Server metadata, per spec §10.3." },
+	{
+		uri: "cairn://server_info",
+		name: "server_info",
+		description: "Server metadata, per spec §10.3.",
+	},
 ];
 
 export interface BuildAppDeps {
@@ -118,7 +122,10 @@ interface AuthState {
 // Simple in-memory token bucket per source (IP for unauth; token_id for auth).
 class RateLimiter {
 	private buckets = new Map<string, { count: number; reset_at: number }>();
-	constructor(private window_ms: number, private max: number) {}
+	constructor(
+		private window_ms: number,
+		private max: number,
+	) {}
 
 	check(key: string): { ok: boolean; retry_after_seconds: number } {
 		const now = Date.now();
@@ -230,9 +237,12 @@ export function buildApp(depsIn: BuildAppDeps) {
 			if (!check.ok) {
 				if (!auth.token_id) deps.ipGuard.recordViolation(ip);
 				return c.json(
-					rpcError(payload?.id ?? null, new CairnError("rate_limited", "rate limit exceeded", {
-						retry_after_seconds: check.retry_after_seconds,
-					})),
+					rpcError(
+						payload?.id ?? null,
+						new CairnError("rate_limited", "rate limit exceeded", {
+							retry_after_seconds: check.retry_after_seconds,
+						}),
+					),
 					200,
 				);
 			}
@@ -246,7 +256,10 @@ export function buildApp(depsIn: BuildAppDeps) {
 				return c.json(rpcError(payload.id ?? null, err), 200);
 			}
 			// Fall back to malformed_input for unknown errors; better than leaking internals.
-			const wrapped = new CairnError("malformed_input", err instanceof Error ? err.message : String(err));
+			const wrapped = new CairnError(
+				"malformed_input",
+				err instanceof Error ? err.message : String(err),
+			);
 			return c.json(rpcError(payload.id ?? null, wrapped), 200);
 		}
 	};
@@ -311,7 +324,10 @@ async function dispatch(deps: BuildAppDeps, payload: any, auth: AuthState): Prom
 		// (these are bootstrap metadata), but identity DOES.
 		const uri = payload.params?.uri as string | undefined;
 		if (uri === "cairn://server_info") {
-			return readServerInfoResource({ operatorUrl: deps.operatorUrl, operatorType: deps.operatorType! });
+			return readServerInfoResource({
+				operatorUrl: deps.operatorUrl,
+				operatorType: deps.operatorType!,
+			});
 		}
 		if (uri === "cairn://schema") {
 			return readSchemaResource();
@@ -334,7 +350,11 @@ async function callTool(
 	auth: AuthState,
 	requestId: string | number,
 ): Promise<{ content: any[]; structuredContent: unknown; isError?: boolean }> {
-	const ctx = { deps, auth, requestId: typeof requestId === "string" ? requestId : String(requestId) };
+	const ctx = {
+		deps,
+		auth,
+		requestId: typeof requestId === "string" ? requestId : String(requestId),
+	};
 	switch (name) {
 		case "query_career": {
 			const out = await handleQueryCareer(ctx, args);
@@ -361,10 +381,7 @@ function wrapResult(out: unknown) {
 }
 
 function isRateLimited(payload: any): boolean {
-	return (
-		payload?.method === "tools/call" &&
-		payload?.params?.name === "query_career"
-	);
+	return payload?.method === "tools/call" && payload?.params?.name === "query_career";
 }
 
 function isAuthSensitive(payload: any): boolean {
