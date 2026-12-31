@@ -2,8 +2,8 @@
 // Strictly separate from MCP token auth: admin tokens MUST NOT authenticate /mcp requests, and
 // MCP tokens (`?t=`, `/t/`, or `Authorization: Bearer` for an MCP token) MUST NOT authenticate here.
 import type { Context, MiddlewareHandler } from "hono";
-import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import { CairnError } from "../mcp/errors.js";
+import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 
 // Local-dev escape hatch: when DEV_BYPASS_ADMIN_AUTH is truthy, the middleware
 // admits every request without checking the bearer. Intended for running the
@@ -23,7 +23,7 @@ export function requireAdmin(adminTokens: AdminTokensRepo): MiddlewareHandler {
 		const header = c.req.header("authorization") ?? "";
 		const match = /^Bearer\s+(.+)$/i.exec(header);
 		if (!match) return unauthorized(c, "missing admin bearer");
-		const token = match[1]!.trim();
+		const token = (match[1] ?? "").trim();
 		const status = adminTokens.check(token);
 		if (status !== "valid") return unauthorized(c, "admin token not accepted");
 		await next();

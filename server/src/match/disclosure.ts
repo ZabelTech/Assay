@@ -63,5 +63,7 @@ export function quotesPermissioned(text: string, claims: Claim[]): boolean {
 		claims.filter((c) => c.visibility === visibility).map((c) => c.value);
 	const open = wordRuns(of("public"), QUOTE_WORDS);
 	const said = wordRuns(text, QUOTE_WORDS);
-	return [...wordRuns(of("permissioned"), QUOTE_WORDS)].some((run) => said.has(run) && !open.has(run));
+	return [...wordRuns(of("permissioned"), QUOTE_WORDS)].some(
+		(run) => said.has(run) && !open.has(run),
+	);
 }

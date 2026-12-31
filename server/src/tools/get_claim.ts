@@ -1,8 +1,8 @@
 // §10.1.3 — get_claim. Distinct error codes for not_found vs not_visible.
 import { z } from "zod";
+import { isVisible } from "../domain/visibility.js";
 import { CairnError } from "../mcp/errors.js";
 import type { ToolContext } from "../mcp/transport.js";
-import { isVisible } from "../domain/visibility.js";
 
 const ArgsZ = z.object({ claim_id: z.string().min(1) });
 

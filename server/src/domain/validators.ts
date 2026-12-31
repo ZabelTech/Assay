@@ -38,9 +38,7 @@ const documentEvidenceZ = z.object({
 	media_type: z.string().min(1),
 	label: z.string().optional(),
 	uploaded_at: isoDatetimeZ,
-	extracted: z
-		.object({ method: z.string(), fields: z.record(z.string(), z.unknown()) })
-		.optional(),
+	extracted: z.object({ method: z.string(), fields: z.record(z.string(), z.unknown()) }).optional(),
 	redactions: z.array(z.string()).optional(),
 });
 
@@ -77,9 +75,7 @@ const screenshotEvidenceZ = z.object({
 });
 
 // §8.1 — custom evidence via x: namespace.
-const customEvidenceZ = z
-	.object({ type: z.string().startsWith("x:") })
-	.passthrough();
+const customEvidenceZ = z.object({ type: z.string().startsWith("x:") }).passthrough();
 
 const evidenceZ: z.ZodType<Evidence> = z.union([
 	urlEvidenceZ,
@@ -264,21 +260,23 @@ const KNOWN_TYPE_VALUE: Record<string, z.ZodTypeAny> = {
 
 const visibilityZ = z.enum(["public", "permissioned", "confidential", "private"]);
 
-const claimEnvelopeZ = z.object({
-	claim_id: z.string().min(1),
-	subject: emailZ,
-	type: z.string().min(1),
-	value: z.record(z.string(), z.unknown()),
-	evidence: z.array(evidenceZ).optional(),
-	attestation: attestationZ,
-	visibility: visibilityZ,
-	disclosure: z.string().trim().min(1).optional(),
-	created_at: isoDatetimeZ,
-	updated_at: isoDatetimeZ,
-}).refine((c) => c.visibility !== "confidential" || c.disclosure !== undefined, {
-	message: "confidential claims need a disclosure: the vague wording that may be shared instead",
-	path: ["disclosure"],
-});
+const claimEnvelopeZ = z
+	.object({
+		claim_id: z.string().min(1),
+		subject: emailZ,
+		type: z.string().min(1),
+		value: z.record(z.string(), z.unknown()),
+		evidence: z.array(evidenceZ).optional(),
+		attestation: attestationZ,
+		visibility: visibilityZ,
+		disclosure: z.string().trim().min(1).optional(),
+		created_at: isoDatetimeZ,
+		updated_at: isoDatetimeZ,
+	})
+	.refine((c) => c.visibility !== "confidential" || c.disclosure !== undefined, {
+		message: "confidential claims need a disclosure: the vague wording that may be shared instead",
+		path: ["disclosure"],
+	});
 
 export function parseAttestation(input: unknown): Attestation {
 	return attestationZ.parse(input);
@@ -292,7 +290,7 @@ export function parseClaim(input: unknown): Claim {
 	const envelope = claimEnvelopeZ.parse(input);
 	// Per-type value validation. Unknown types must be x:-namespaced (§6.3).
 	if (envelope.type in KNOWN_TYPE_VALUE) {
-		KNOWN_TYPE_VALUE[envelope.type]!.parse(envelope.value);
+		(KNOWN_TYPE_VALUE[envelope.type] as z.ZodTypeAny).parse(envelope.value);
 	} else if (!envelope.type.startsWith("x:")) {
 		throw new z.ZodError([
 			{
@@ -307,9 +305,9 @@ export function parseClaim(input: unknown): Claim {
 
 const careerZ = z
 	.object({
-		"@context": z
-			.array(z.string())
-			.refine((ctx) => ctx.includes(CAIRN_V0_CONTEXT), { message: "@context must include Cairn v0" }),
+		"@context": z.array(z.string()).refine((ctx) => ctx.includes(CAIRN_V0_CONTEXT), {
+			message: "@context must include Cairn v0",
+		}),
 		schema_version: z.literal("cairn/0.1"),
 		subject: emailZ,
 		updated_at: z.string().min(1),
@@ -335,7 +333,9 @@ export function parseDnsLabel(input: unknown): string {
 	if (typeof input !== "string") throw new Error("handle must be a string");
 	const lower = input.toLowerCase();
 	if (!DNS_LABEL.test(lower)) {
-		throw new Error("handle must match RFC 1035 DNS label rules (a-z, 0-9, -; 1..63 chars; no leading/trailing hyphen)");
+		throw new Error(
+			"handle must match RFC 1035 DNS label rules (a-z, 0-9, -; 1..63 chars; no leading/trailing hyphen)",
+		);
 	}
 	return lower;
 }

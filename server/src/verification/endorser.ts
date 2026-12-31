@@ -1,9 +1,9 @@
 // §7.2 — Endorser email verification. Yields an email_attested endorsement claim with payload_hash.
 import { createHash, randomBytes } from "node:crypto";
+import type { Mailer } from "../adapters/mailer.js";
 import type { Claim, EmailAttestation } from "../domain/types.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
-import type { Mailer } from "../adapters/mailer.js";
 
 // Structural deps so both BuildAppDeps and admin-layer deps can call in.
 interface EndorserDeps {

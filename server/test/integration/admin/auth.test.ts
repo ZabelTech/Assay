@@ -2,7 +2,7 @@
 //
 // Acceptance bullet pinned: "Admin API authentication is separate from MCP token authentication".
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../../helpers/server.js";
+import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 describe("#7 admin auth (whoami)", () => {
 	let server: TestServer;
@@ -70,7 +70,7 @@ describe("#7 admin auth (whoami)", () => {
 			process.env.DEV_BYPASS_ADMIN_AUTH = "1";
 		});
 		afterEach(() => {
-			if (ORIGINAL === undefined) delete process.env.DEV_BYPASS_ADMIN_AUTH;
+			if (ORIGINAL === undefined) Reflect.deleteProperty(process.env, "DEV_BYPASS_ADMIN_AUTH");
 			else process.env.DEV_BYPASS_ADMIN_AUTH = ORIGINAL;
 		});
 

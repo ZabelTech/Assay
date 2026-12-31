@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // #7 admin claim CRUD with email_attested.value immutability.
 //
 // Direct create is rejected for `email_attested` (creation is solicit-flow-only, §7.2).
@@ -5,14 +6,13 @@
 // payload_hash integrity contract; visibility and other non-value fields stay mutable.
 import type { Hono } from "hono";
 import type { Context } from "hono";
-import { randomBytes } from "node:crypto";
-import type { ClaimsRepo } from "../storage/claims.repo.js";
-import type { SubjectRepo } from "../storage/subject.repo.js";
-import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
-import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { Claim, Visibility } from "../domain/types.js";
 import { parseClaim } from "../domain/validators.js";
 import { CairnError } from "../mcp/errors.js";
+import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
+import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
+import type { ClaimsRepo } from "../storage/claims.repo.js";
+import type { SubjectRepo } from "../storage/subject.repo.js";
 import { requireAdmin } from "./auth.js";
 
 export interface AdminClaimDeps {
@@ -41,7 +41,10 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
 		}
 		if (body.attestation && (body.attestation as { level?: string }).level === "email_attested") {
 			// #7: direct creation of email_attested is forbidden; use the solicit flow.
-			return malformed(c, "email_attested claims are created via the endorsement solicitation flow only");
+			return malformed(
+				c,
+				"email_attested claims are created via the endorsement solicitation flow only",
+			);
 		}
 		const visibility = (body.visibility as Visibility | undefined) ?? defaultVisibility(type);
 		const now = new Date().toISOString();

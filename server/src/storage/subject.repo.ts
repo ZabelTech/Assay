@@ -69,9 +69,13 @@ export class SubjectRepo {
 			.run(email, new Date().toISOString(), opts.challenge_method);
 	}
 
-	createChallenge(email: string, method: "click_through_link" | "code_return"): { challenge: string; code?: string } {
+	createChallenge(
+		email: string,
+		method: "click_through_link" | "code_return",
+	): { challenge: string; code?: string } {
 		const challenge = randomBytes(16).toString("base64url");
-		const code = method === "code_return" ? randomBytes(4).toString("hex").toUpperCase() : undefined;
+		const code =
+			method === "code_return" ? randomBytes(4).toString("hex").toUpperCase() : undefined;
 		this.db
 			.prepare(
 				`INSERT INTO subject_challenges (challenge, email, method, code, created_at, consumed)
@@ -214,9 +218,9 @@ export class SubjectRepo {
 		};
 	}
 
-	consumeEndorsementChallenge(challenge: string):
-		| { endorser_email: string; endorser_name: string | null; value: unknown }
-		| undefined {
+	consumeEndorsementChallenge(
+		challenge: string,
+	): { endorser_email: string; endorser_name: string | null; value: unknown } | undefined {
 		// Atomic compare-and-swap. See consumeChallenge above for the rationale.
 		const row = this.db
 			.prepare(

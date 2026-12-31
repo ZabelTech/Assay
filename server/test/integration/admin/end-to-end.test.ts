@@ -6,7 +6,7 @@
 // -> solicits an endorsement -> issues a token -> reads the claim over MCP with it ->
 // lists tokens -> revokes the token -> reads the audit log.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../../helpers/server.js";
+import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 function extractChallenge(body: string): string {
 	const m = body.match(/challenge=([a-z0-9_-]+)/i);
@@ -46,14 +46,19 @@ describe("#7 end-to-end acceptance", () => {
 			body: JSON.stringify({ email: server.subject, method: "click_through_link" }),
 		});
 		const challenge = extractChallenge(server.outbox()[0]!.body);
-		const verifyRes = await server.rawFetch(`/admin/api/subject/verify/complete?challenge=${challenge}`);
+		const verifyRes = await server.rawFetch(
+			`/admin/api/subject/verify/complete?challenge=${challenge}`,
+		);
 		expect(verifyRes.status).toBe(200);
 
 		// 3. Direct authoring.
 		const directRes = await server.adminFetch("/admin/api/claims", {
 			method: "POST",
 			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ type: "identity", value: { name: "Alice", headline: "Senior engineer" } }),
+			body: JSON.stringify({
+				type: "identity",
+				value: { name: "Alice", headline: "Senior engineer" },
+			}),
 		});
 		expect(directRes.status).toBe(201);
 		const { claim: authored } = (await directRes.json()) as { claim: { claim_id: string } };
@@ -87,7 +92,9 @@ describe("#7 end-to-end acceptance", () => {
 		const { token, token_id } = (await issued.json()) as { token: string; token_id: string };
 
 		const listBefore = await server.adminFetch("/admin/api/tokens");
-		const listBeforeBody = (await listBefore.json()) as { tokens: { token_id: string; revoked: boolean }[] };
+		const listBeforeBody = (await listBefore.json()) as {
+			tokens: { token_id: string; revoked: boolean }[];
+		};
 		const before = listBeforeBody.tokens.find((t) => t.token_id === token_id)!;
 		expect(before.revoked).toBe(false);
 
@@ -103,7 +110,9 @@ describe("#7 end-to-end acceptance", () => {
 
 		await server.adminFetch(`/admin/api/tokens/${token_id}`, { method: "DELETE" });
 		const listAfter = await server.adminFetch("/admin/api/tokens");
-		const listAfterBody = (await listAfter.json()) as { tokens: { token_id: string; revoked: boolean }[] };
+		const listAfterBody = (await listAfter.json()) as {
+			tokens: { token_id: string; revoked: boolean }[];
+		};
 		const after = listAfterBody.tokens.find((t) => t.token_id === token_id)!;
 		expect(after.revoked).toBe(true);
 
@@ -112,6 +121,8 @@ describe("#7 end-to-end acceptance", () => {
 		const auditBody = (await audit.json()) as {
 			entries: { token_id: string | null; tool: string }[];
 		};
-		expect(auditBody.entries.some((e) => e.token_id === token_id && e.tool === "list_claims")).toBe(true);
+		expect(auditBody.entries.some((e) => e.token_id === token_id && e.tool === "list_claims")).toBe(
+			true,
+		);
 	});
 });

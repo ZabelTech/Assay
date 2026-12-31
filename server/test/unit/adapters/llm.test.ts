@@ -38,7 +38,7 @@ beforeAll(async () => {
 	process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
 });
 afterAll(async () => {
-	if (previous === undefined) delete process.env.ANTHROPIC_BASE_URL;
+	if (previous === undefined) Reflect.deleteProperty(process.env, "ANTHROPIC_BASE_URL");
 	else process.env.ANTHROPIC_BASE_URL = previous;
 	await new Promise((r) => api.close(r));
 });
@@ -83,8 +83,8 @@ describe("AnthropicLlm", () => {
 		];
 		await expect(llm().json(ask)).rejects.toThrow("no usable JSON");
 		replies = [{ text: "half an ans", stop_reason: "max_tokens" }];
-		await expect(llm().text({ system: "s", messages: [{ role: "user", content: "q" }] })).rejects.toThrow(
-			"no complete answer",
-		);
+		await expect(
+			llm().text({ system: "s", messages: [{ role: "user", content: "q" }] }),
+		).rejects.toThrow("no complete answer");
 	});
 });

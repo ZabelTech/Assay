@@ -1,17 +1,17 @@
+import type { Database } from "better-sqlite3";
 // #7 admin routes — mounted at /admin/api/*, gated by the admin bearer middleware where
 // appropriate. Completion endpoints (verify/complete, endorsement/complete) stay
 // unauthenticated because the email-delivered challenge is the credential.
 import type { Hono } from "hono";
-import type { Database } from "better-sqlite3";
+import type { Mailer } from "../adapters/mailer.js";
 import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
 import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { AuditRepo } from "../storage/audit.repo.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
 import type { TokensRepo } from "../storage/tokens.repo.js";
-import type { Mailer } from "../adapters/mailer.js";
-import { requireAdmin } from "./auth.js";
 import { mountAdminAuditRoutes } from "./audit.js";
+import { requireAdmin } from "./auth.js";
 import { mountAdminClaimRoutes } from "./claims.js";
 import { mountAdminCvRoutes } from "./cv.js";
 import { mountAdminEndorsementRoutes } from "./endorsement.js";

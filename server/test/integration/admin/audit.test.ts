@@ -1,7 +1,7 @@
 // #7 admin audit-log read (§9.4). Drive a few MCP requests to populate audit, then assert
 // the admin endpoint surfaces them with optional filters.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../../helpers/server.js";
+import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 interface AuditResponse {
 	entries: Array<{

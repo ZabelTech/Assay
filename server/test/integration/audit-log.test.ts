@@ -1,7 +1,11 @@
 // §9.4 — Audit log is candidate-private; query_career also records sources consulted, not just returned.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../helpers/server.js";
-import { defaultClaims, permissionedEmploymentClaim, privateCompensationClaim } from "../fixtures/claims.js";
+import {
+	defaultClaims,
+	permissionedEmploymentClaim,
+	privateCompensationClaim,
+} from "../fixtures/claims.js";
+import { type TestServer, buildTestServer } from "../helpers/server.js";
 
 describe("§9.4 audit logging", () => {
 	let server: TestServer;
