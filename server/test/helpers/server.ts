@@ -5,8 +5,6 @@
 
 import type { Llm } from "../../src/adapters/llm.js";
 import type { CapturedEmail } from "../../src/adapters/mailer.js";
-import { CaptureMailer } from "../../src/adapters/mailer.js";
-import { MockPdfParser } from "../../src/adapters/pdf_parser.js";
 import type { PublicFetch } from "../../src/adapters/public_fetch.js";
 import { StubSynthesizer } from "../../src/adapters/synthesizer.js";
 import { buildApp } from "../../src/app.js";
@@ -20,6 +18,8 @@ import { IpGuardRepo, type IpLimits } from "../../src/storage/ip_guard.repo.js";
 import { MatchesRepo } from "../../src/storage/matches.repo.js";
 import { SubjectRepo } from "../../src/storage/subject.repo.js";
 import { TokensRepo } from "../../src/storage/tokens.repo.js";
+import { CaptureMailer } from "../doubles/mailer.js";
+import { MockPdfParser } from "../doubles/pdf_parser.js";
 
 export type TokenForm = "header" | "query" | "path";
 
