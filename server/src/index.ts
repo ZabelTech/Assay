@@ -18,7 +18,7 @@ import {
 	UrlSnapshotNormalizer,
 } from "./adapters/source_normalizer.js";
 import { selectStructurer } from "./adapters/structurer.js";
-import { selectSynthesizer } from "./adapters/synthesizer.js";
+import { StubSynthesizer } from "./adapters/synthesizer.js";
 import { selectVerifier } from "./adapters/verifier.js";
 import { MockWebSearch } from "./adapters/web_search.js";
 import { loadConfig } from "./config.js";
@@ -95,7 +95,7 @@ const corpusStore = new CorpusStore(cfg.corpusDir);
 const evidenceStore = new LocalEvidenceStore(cfg.evidenceDir);
 const pdfParser = new UnpdfParser();
 const structurer = selectStructurer(process.env);
-const synthesizer = selectSynthesizer(process.env);
+const synthesizer = new StubSynthesizer();
 const web = new MockWebSearch();
 const verifier = selectVerifier(process.env);
 
