@@ -141,6 +141,12 @@ export class ConfigError extends Error {
 	}
 }
 
+// The path is no secret, and without it a mistyped folder is hard to see.
+export function databaseError(path: string, err: unknown): ConfigError {
+	const reason = err instanceof Error ? err.message : String(err);
+	return new ConfigError([`DB_PATH ${path} cannot be opened: ${reason}`]);
+}
+
 export function parseSettings(env: Env): z.output<typeof SETTINGS> {
 	const result = SETTINGS.safeParse(env);
 	const problems = (result.error?.issues ?? []).map((i) => `${String(i.path[0])} ${i.message}`);
