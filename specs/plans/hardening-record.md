@@ -168,3 +168,103 @@ To address issues that do not require attention, run:
 To address all issues (including breaking changes), run:
   npm audit fix --force
 ```
+
+## X0: the ground, frozen
+
+Measured on 31 December 2026.
+
+### Candidate
+
+| What | Value |
+| --- | --- |
+| Candidate | `e99fd8e2673d639e2e2cf296a8a710c1cb90d57d` |
+| What it is | The board's merge of CONFIG (`d224a2b28539d49e07ae235e314c2b06677d1ec7`) and MIG (`2dc07118f2f414ff745deadc1c2f9d0a74da522b`), with all work of M0 before them |
+| Frozen commit | The commit that adds this section. It differs from the candidate in this file only |
+
+The five plan files have the hashes that BASE recorded.
+
+### Fresh clone
+
+A new clone of the candidate on Node 22.21.1 with npm 10.9.4.
+
+| What | BASE | After CUT, from its summary | Candidate |
+| --- | --- | --- | --- |
+| `npm ci` | passes | passes | exit 0 |
+| `npm run verify` | did not exist | did not exist | exit 0 |
+| Lint | 452 errors, 6 warnings | 237 errors, 2 warnings | 0 errors, 0 warnings, 144 files |
+| Type errors, tests included | not measured | 0 | 0 |
+| Tests | 513 in 71 files | 350 in 50 files | 640 in 68 files, all pass |
+| Skipped tests | 0 | 0 | 0 |
+| Files and lines in `server/src` | 76 and 10,166 | 47 and 4,793 | 57 and 5,395 |
+| Runtime dependencies | 9 | 8 | 7 |
+| Advisories in runtime dependencies | 3 | not measured | 0 |
+| Advisories in all dependencies | 9 | not measured | 1, low: esbuild, a development dependency (GHSA-g7r4-m6w7-qqqr) |
+
+### Coverage
+
+Every floor in `server/vitest.config.ts` holds. The whole tree has 94.94% statements, 89.38% branches, 96.22% functions and 96.2% lines.
+
+The floors in force are not the ones that GATES set. DEPS measured them again in `4dec495`, because the new test runner counts differently, which rule 14 of the plan allows. Nobody changed them after that. Against the numbers of GATES, which come from the old counter and do not compare directly, five values would be too low:
+
+| Where | Candidate | Floor of GATES | Floor in force |
+| --- | --- | --- | --- |
+| `src/adapters`, branches | 82.47 | 85 | 80 |
+| `src/match`, branches | 88.75 | 89 | 87 |
+| `src/match`, functions | 92.4 | 95 | 91 |
+| `src/mcp`, lines | 94.57 | 95 | 93 |
+| `src/tools`, branches | 80.76 | 81 | 79 |
+
+### What CUT removed
+
+Counted again, and equal to its summary:
+
+- 62 tracked files: 31 under `server/src`, 26 under `server/test`, 5 under `wiki`. None of them is back in the candidate.
+- 39 routes at run time, 22 of them under `/admin/api/`, as after CUT. CUT counted 61 and 43 before; those two numbers were not measured again.
+- No test file was deleted after CUT.
+- A new database has 14 tables: the 13 of CUT and `schema_migrations`.
+
+### Container
+
+| What | Result |
+| --- | --- |
+| `docker build` | passes, image `sha256:be29b5084eeabfcadd3ff872204cb8e7fb7ca83243eeff2e665787cc156332a7` |
+| Start with an empty volume, `SUBJECT` as the only setting | runs |
+| `GET /healthz` | 200, `ok 0.0.0` |
+| `server/test/smoke.mjs --url` against the container | exit 0 |
+| `docker stop` | the server does not react to the stop signal and is killed after 10 seconds, exit code 137. Not part of this check; a clean stop is the work of SHUTDOWN |
+
+A first build failed before it began, because Docker on this machine cannot read below `/tmp`. The same commit was built from a clone in another folder.
+
+### CI
+
+| What | Value |
+| --- | --- |
+| Run | <https://github.com/ZabelTech/Assay/actions/runs/53037833449> |
+| Commit | `4eeff656868371c5567983c42ed81ae5ca167963`, a save of the board on top of the candidate with the same tree |
+| Result | success; `test`, `audit` and `docker` are green |
+
+### Query of SC46, checks (1) to (5)
+
+From `b68ef20490e951804724bdff8b6fca61b83386b2` to the candidate: 101 commits without merges. 21 are saves of the board and 5 change only `specs/plans/`. The other 75 were checked.
+
+**To correct in the final history:**
+
+| Commit | Fault | Correction |
+| --- | --- | --- |
+| `2b46431` | Its body says that only the import lines change, but it holds only the rename and does not compile alone. ERRORS reported it; no check of the query finds it | Put `f1cefbc` into it and keep the subject and body of `2b46431` |
+
+**Results by check:**
+
+- (1) No hit. Every subject has an allowed type and every commit has a body. Four commits have more than 400 changed lines and say why: `eca48dd`, `7b217ec`, `e504873`, `b6e3a0c`.
+- (2) Four commits change a guard file and have none of the four words in the subject. I read the changes and found no changed guard, so I count none as a fault:
+  - `7b217ec` is the formatting commit.
+  - `f1cefbc` changes one import line in each of two guard files.
+  - `9136d4c` changes which mailer is wired, in `routes.ts`, `app.ts` and `compose.ts`.
+  - `ce17fa4` adds the start report and the message for a database that cannot be opened, in `compose.ts` and `config.ts`.
+- (3) No hit. Seven commits remove or rename tests and change a guard file: `eca48dd`, `51f0e8a`, `88dbb8c`, `0860ce4`, `af32a47`, `b499824`, `b6e3a0c`. Their bodies name the tests or their files and the reason. `b6e3a0c` also renames one case in `llm.test.ts` without naming it; the case is still there.
+- (4) No hit. `b499824` removes `DEV_BYPASS_ADMIN_AUTH` and does nothing else.
+- (5) No hit in messages or tracked files. `CV`, `MCP`, `CLI`, `SUBJECT`, `README` and `QUERY` are also task ids, but stand there as ordinary words, setting names or SQL. The tag name `full-scope-2026-12` looks like the id of a finding and is none. Nothing under `specs/reviews/` is tracked.
+
+**Control:** the query flags `ca57840` for check (2). In a throw-away clone it flags a change to the admin gate under `chore: tidy`, a body that names a finding, and a subject without a type.
+
+**For PIN, not a hit:** the fixture `server/test/fixtures/schemas/517a0fd.sql` is named after a save of the board. That commit will not be in the final history.
