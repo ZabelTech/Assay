@@ -12,7 +12,7 @@
 		"test": "vitest run --root server",
 		"test:watch": "vitest --root server",
 		"build": "tsc -p server/tsconfig.json",
-		"lint": "biome check .",
+		"lint": "biome ci --error-on-warnings .",
 		"lint:fix": "biome check --write .",
 		"dev": "tsx watch server/src/index.ts",
 		"start": "node server/dist/index.js",
