@@ -263,7 +263,7 @@ From `b68ef20490e951804724bdff8b6fca61b83386b2` to the candidate: 101 commits wi
   - `ce17fa4` adds the start report and the message for a database that cannot be opened, in `compose.ts` and `config.ts`.
 - (3) No hit. Seven commits remove or rename tests and change a guard file: `eca48dd`, `51f0e8a`, `88dbb8c`, `0860ce4`, `af32a47`, `b499824`, `b6e3a0c`. Their bodies name the tests or their files and the reason. `b6e3a0c` also renames one case in `llm.test.ts` without naming it; the case is still there.
 - (4) No hit. `b499824` removes `DEV_BYPASS_ADMIN_AUTH` and does nothing else.
-- (5) No hit in messages or tracked files. `CV`, `MCP`, `CLI`, `SUBJECT` and `README` are also task ids, but stand there as ordinary words. The tag name `full-scope-2026-12` looks like the id of a finding and is none. Nothing under `specs/reviews/` is tracked.
+- (5) No hit in messages or tracked files. `CV`, `MCP`, `CLI`, `SUBJECT`, `README` and `QUERY` are also task ids, but stand there as ordinary words, setting names or SQL. The tag name `full-scope-2026-12` looks like the id of a finding and is none. Nothing under `specs/reviews/` is tracked.
 
 **Control:** the query flags `ca57840` for check (2). In a throw-away clone it flags a change to the admin gate under `chore: tidy`, a body that names a finding, and a subject without a type.
 
