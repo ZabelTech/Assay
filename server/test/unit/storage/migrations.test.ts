@@ -178,6 +178,26 @@ describe("a database that is opened a second time", () => {
 	});
 });
 
+describe("a deleted row", () => {
+	it("leaves no text in the database file", () => {
+		// WHY: a stranger who asks for deletion must not stay readable in the file or in a copy of
+		// it. By default SQLite only marks the space as free.
+		const path = tempDb();
+		const marker = "marker-text-of-a-deleted-row";
+		let db = openDatabase(path, quiet);
+		db.prepare(
+			"INSERT INTO matches (match_id, created_at, status, job_text) VALUES ('m1', '2026-05-12T10:00:00.000Z', 'done', ?)",
+		).run(marker);
+		db.close();
+		expect(readFileSync(path).includes(marker), "the row was in the file").toBe(true);
+
+		db = openDatabase(path, quiet);
+		db.prepare("DELETE FROM matches").run();
+		db.close();
+		expect(readFileSync(path).includes(marker)).toBe(false);
+	});
+});
+
 describe("backup before the first pending step", () => {
 	it("is named after the database and the step, and ends in .db", () => {
 		// The ignore rules cover *.db, and the copy holds private claims. The step name keeps the
@@ -420,7 +440,7 @@ describe("an old database with a fault of its own", () => {
 });
 
 describe("steps of two areas", () => {
-	it("carry the name of their file, so two lanes cannot pick the same name", () => {
+	it("carry the name of their file, so the two files cannot pick the same name", () => {
 		for (const s of adminSteps) expect(s.name).toMatch(/^admin-[a-z0-9]+(-[a-z0-9]+)*$/);
 		for (const s of matchSteps) expect(s.name).toMatch(/^match-[a-z0-9]+(-[a-z0-9]+)*$/);
 		// The two frozen steps come first and stay first: a database that has them is never asked
