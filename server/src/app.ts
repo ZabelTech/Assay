@@ -20,10 +20,14 @@ import type { MatchesRepo } from "./storage/matches.repo.js";
 import type { SubjectRepo } from "./storage/subject.repo.js";
 import type { TokensRepo } from "./storage/tokens.repo.js";
 
+// One thing that happened, as named fields. `event` says which kind. Never put a URL into it: the
+// path form of the MCP address carries the token.
+export type LogLine = { event: string } & Record<string, unknown>;
+
 export interface BuildAppDeps {
 	subject: string;
 	operatorUrl: string;
-	operatorType?: "hosted" | "self_hosted" | "experimental";
+	operatorType: "hosted" | "self_hosted" | "experimental";
 	db: Database;
 	claims: ClaimsRepo;
 	tokens: TokensRepo;
@@ -42,10 +46,12 @@ export interface BuildAppDeps {
 	mcpPublic: boolean;
 	llm: Llm | undefined;
 	publicFetch: PublicFetch;
+	now: () => number;
+	log: (line: LogLine) => void;
+	version: string;
 }
 
-export function buildApp(depsIn: BuildAppDeps) {
-	const deps = { ...depsIn, operatorType: depsIn.operatorType ?? "self_hosted" };
+export function buildApp(deps: BuildAppDeps) {
 	const app = new Hono();
 
 	app.use(
@@ -58,7 +64,7 @@ export function buildApp(depsIn: BuildAppDeps) {
 		}),
 	);
 
-	app.get("/healthz", (c) => c.text("ok"));
+	app.get("/healthz", (c) => c.text(`ok ${deps.version}`));
 
 	app.use("*", async (c, next) => {
 		if (deps.ipGuard.activeBan(clientIp(c, deps.clientIpHeader))) {

@@ -1,65 +1,59 @@
-// Test harness: builds an in-process Hono+MCP server backed by in-memory SQLite,
-// with the CaptureMailer and StubSynthesizer wired in. Returns a request() function
-// that takes JSON-RPC requests and runs them through the same Hono pipeline real
-// clients hit.
-
+// Test harness: the app that ships, built by composeApp from an explicit environment map, with an
+// in-memory database and stand-ins for the ports that would leave the process. It never reads the
+// environment of the test process. request() sends JSON-RPC through the same Hono pipeline real clients hit.
 import type { Llm } from "../../src/adapters/llm.js";
-import type { CapturedEmail } from "../../src/adapters/mailer.js";
-import { CaptureMailer } from "../../src/adapters/mailer.js";
-import { MockPdfParser } from "../../src/adapters/pdf_parser.js";
+import type { CapturedEmail, Mailer } from "../../src/adapters/mailer.js";
+import type { PdfParser } from "../../src/adapters/pdf_parser.js";
 import type { PublicFetch } from "../../src/adapters/public_fetch.js";
-import { StubSynthesizer } from "../../src/adapters/synthesizer.js";
-import { buildApp } from "../../src/app.js";
+import type { LogLine } from "../../src/app.js";
+import { composeApp } from "../../src/compose.js";
+import { loadConfig } from "../../src/config.js";
 import type { Claim } from "../../src/domain/types.js";
-import { AdminAuditRepo } from "../../src/storage/admin_audit.repo.js";
-import { AdminTokensRepo } from "../../src/storage/admin_tokens.repo.js";
-import { AuditRepo } from "../../src/storage/audit.repo.js";
-import { ClaimsRepo } from "../../src/storage/claims.repo.js";
-import { openDatabase } from "../../src/storage/db.js";
-import { IpGuardRepo, type IpLimits } from "../../src/storage/ip_guard.repo.js";
-import { MatchesRepo } from "../../src/storage/matches.repo.js";
-import { SubjectRepo } from "../../src/storage/subject.repo.js";
-import { TokensRepo } from "../../src/storage/tokens.repo.js";
+import { CaptureMailer } from "../doubles/mailer.js";
+import { MockPdfParser } from "../doubles/pdf_parser.js";
 
 export type TokenForm = "header" | "query" | "path";
 
+type Composed = ReturnType<typeof composeApp>;
+
 export interface BuildTestServerOpts {
+	// Settings, by the names an operator uses. Merged over the defaults below.
+	env?: Record<string, string>;
+	// Ports. `mailer: null` passes no mailer, so the server wires what its settings say.
+	mailer?: Mailer | null;
+	llm?: Llm; // none by default, like a server without an API key
+	pdfParser?: PdfParser;
+	publicFetch?: PublicFetch;
+	now?: () => number;
+	version?: string;
+	// State before the first request.
 	subject?: string;
 	subjectVerified?: boolean; // default true
 	claims?: Claim[];
-	operatorUrl?: string;
-	operatorType?: "hosted" | "self_hosted" | "experimental";
+	// Older spellings of four settings, kept for the tests that use them. Each becomes its environment name.
 	rateLimit?: { window_ms: number; max: number };
-	// Recruiter match page. No LLM by default, like a server without an API key.
-	llm?: Llm;
-	publicFetch?: PublicFetch;
-	ipLimits?: Partial<IpLimits>;
+	ipLimits?: Record<string, number>;
 	clientIpHeader?: string;
-	mcpPublic?: boolean; // default true
+	mcpPublic?: boolean;
 }
 
-export interface TestServer {
-	app: ReturnType<typeof buildApp>; // lets a test walk app.routes
-	db: ReturnType<typeof openDatabase>;
+// `close` is the one composeApp returns, passed through, so a change of what closing means reaches every test.
+export interface TestServer extends Omit<Composed, "mailer"> {
 	subject: string;
 	operatorUrl: string;
 	mailer: CaptureMailer;
-	claims: ClaimsRepo;
-	tokens: TokensRepo;
-	audit: AuditRepo;
-	subjects: SubjectRepo;
-	adminTokens: AdminTokensRepo;
-	adminAudit: AdminAuditRepo;
 	pdfParser: MockPdfParser;
+	logLines: LogLine[]; // what the server logged, collected instead of printed
 	adminToken: string;
-	ipGuard: IpGuardRepo;
-	matches: MatchesRepo;
 	issueToken(opts?: {
 		expires_at?: string;
 		audience_hint?: string;
 		purpose?: string;
 		revoked?: boolean;
-	}): { token: string; token_id: string };
+	}): {
+		token: string;
+		token_id: string;
+	};
 	request(opts: {
 		method: string;
 		params?: unknown;
@@ -72,73 +66,55 @@ export interface TestServer {
 	rawFetch(path: string, init?: RequestInit): Promise<Response>;
 	adminFetch(path: string, init?: RequestInit & { noAuth?: boolean }): Promise<Response>;
 	outbox(): CapturedEmail[];
-	close(): void;
 }
 
 export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<TestServer> {
-	const subject = opts.subject ?? "alice@example.com";
-	const operatorUrl = opts.operatorUrl ?? "https://test.invalid";
+	const env: Record<string, string> = {
+		SUBJECT: opts.subject ?? "alice@example.com",
+		DB_PATH: ":memory:",
+		OPERATOR_URL: "https://test.invalid",
+		...(opts.rateLimit && {
+			RATE_LIMIT_WINDOW_MS: String(opts.rateLimit.window_ms),
+			RATE_LIMIT_MAX: String(opts.rateLimit.max),
+		}),
+		...Object.fromEntries(
+			Object.entries(opts.ipLimits ?? {}).map(([k, v]) => [`IP_${k.toUpperCase()}`, String(v)]),
+		),
+		...(opts.clientIpHeader && { CLIENT_IP_HEADER: opts.clientIpHeader }),
+		...(opts.mcpPublic !== undefined && { MCP_PUBLIC: String(opts.mcpPublic) }),
+		...opts.env,
+	};
+	const config = loadConfig(env);
 
-	const db = openDatabase(":memory:");
-	const claims = new ClaimsRepo(db);
-	const tokens = new TokensRepo(db);
-	const audit = new AuditRepo(db);
-	const subjects = new SubjectRepo(db);
-	const adminTokens = new AdminTokensRepo(db);
-	const adminAudit = new AdminAuditRepo(db);
-	const pdfParser = new MockPdfParser();
 	const mailer = new CaptureMailer();
-	const synthesizer = new StubSynthesizer();
-
-	const { token: adminToken } = adminTokens.issue();
-	const matches = new MatchesRepo(db);
-	const ipGuard = new IpGuardRepo(db, {
-		matches_per_day: 20,
-		questions_per_day: 100,
-		ban_after_violations: 10,
-		ban_hours: 24,
-		...opts.ipLimits,
-	});
-
-	// Seed the subject row + current_subject pointer so the dynamic-subject MCP gate works
-	// from the start. seedSubject is idempotent and does not flip verification state.
-	subjects.seedSubject(subject);
-
-	if (opts.subjectVerified ?? true) {
-		subjects.markVerified(subject, { challenge_method: "click_through_link" });
-	}
-
-	for (const claim of opts.claims ?? []) {
-		claims.insert(claim);
-	}
-
-	const app = buildApp({
-		subject,
-		operatorUrl,
-		operatorType: opts.operatorType,
-		db,
-		claims,
-		tokens,
-		audit,
-		subjects,
-		adminTokens,
-		adminAudit,
-		mailer,
-		synthesizer,
-		pdfParser,
-		rateLimit: opts.rateLimit ?? { window_ms: 60_000, max: 60 },
-		corsOrigins: ["*"],
-		matches,
-		ipGuard,
-		clientIpHeader: opts.clientIpHeader,
-		mcpPublic: opts.mcpPublic ?? true,
+	const pdfParser = new MockPdfParser();
+	const logLines: LogLine[] = [];
+	const composed = composeApp(config, {
+		mailer: opts.mailer === null ? undefined : (opts.mailer ?? mailer),
 		llm: opts.llm,
+		pdfParser: opts.pdfParser ?? pdfParser,
 		publicFetch:
 			opts.publicFetch ??
 			(async () => {
 				throw new Error("no network in tests");
 			}),
+		now: opts.now,
+		log: (line) => logLines.push(line),
+		version: opts.version,
 	});
+	const { app, claims, tokens, subjects, adminTokens } = composed;
+
+	const { token: adminToken } = adminTokens.issue();
+
+	// Seed the subject row + current_subject pointer so the dynamic-subject MCP gate works
+	// from the start. seedSubject is idempotent and does not flip verification state.
+	subjects.seedSubject(config.subject);
+	if (opts.subjectVerified ?? true) {
+		subjects.markVerified(config.subject, { challenge_method: "click_through_link" });
+	}
+	for (const claim of opts.claims ?? []) {
+		claims.insert(claim);
+	}
 
 	function buildUrl(
 		token: string | undefined,
@@ -157,21 +133,13 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 	}
 
 	return {
-		app,
-		db,
-		subject,
-		operatorUrl,
+		...composed,
+		subject: config.subject,
+		operatorUrl: config.operatorUrl,
 		mailer,
-		claims,
-		tokens,
-		audit,
-		subjects,
-		adminTokens,
-		adminAudit,
 		pdfParser,
+		logLines,
 		adminToken,
-		ipGuard,
-		matches,
 		issueToken(o = {}) {
 			return tokens.issue({
 				expires_at: o.expires_at ?? new Date(Date.now() + 86400000).toISOString(),
@@ -229,9 +197,6 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 		},
 		outbox() {
 			return mailer.outbox();
-		},
-		close() {
-			db.close();
 		},
 	};
 }
