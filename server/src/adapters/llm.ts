@@ -2,7 +2,7 @@
 // provider. LLM_MODEL picks the model and has no default: model ids age faster than this file.
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
-import type { z } from "zod/v4";
+import type { z } from "zod";
 
 export interface ChatMessage {
 	role: "user" | "assistant";

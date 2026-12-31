@@ -5,7 +5,7 @@
 //                             what the profile implies are dropped
 //   3. explain the result     sees the verdicts and shareable evidence only
 // The split is what keeps confidential claims confidential; see disclosure.ts.
-import { z } from "zod/v4";
+import { z } from "zod";
 import type { ChatMessage, Llm } from "../adapters/llm.js";
 import type { Claim } from "../domain/types.js";
 import { quotesPermissioned, scoringEvidence, shareableEvidence } from "./disclosure.js";

@@ -292,10 +292,12 @@ export function parseClaim(input: unknown): Claim {
 	if (envelope.type in KNOWN_TYPE_VALUE) {
 		(KNOWN_TYPE_VALUE[envelope.type] as z.ZodTypeAny).parse(envelope.value);
 	} else if (!envelope.type.startsWith("x:")) {
-		throw new z.ZodError([
+		// What parse() itself throws. A hand-built z.ZodError is not an instance of Error.
+		throw new z.ZodRealError([
 			{
 				code: "custom",
 				path: ["type"],
+				input: envelope.type,
 				message: `unknown claim type "${envelope.type}" — custom types must use x: prefix`,
 			},
 		]);

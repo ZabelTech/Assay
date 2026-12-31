@@ -2,7 +2,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { z } from "zod/v4";
+import { z } from "zod";
 import { selectLlm } from "../../../src/adapters/llm.js";
 
 type Reply = { text: string; stop_reason: string };
