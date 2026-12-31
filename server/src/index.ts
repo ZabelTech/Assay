@@ -1,22 +1,21 @@
-// Entrypoint: load the configuration, compose the app, say what is off, serve.
+// Entrypoint: load the configuration, compose the app, serve.
 import { serve } from "@hono/node-server";
 import { composeApp } from "./compose.js";
-import { ConfigError, loadConfig } from "./config.js";
+import { loadConfig } from "./config.js";
 
-try {
-	const config = loadConfig();
-	// Not a rule of the setting itself: the command line works without it.
-	if (!config.subject) {
-		throw new ConfigError(["SUBJECT is required: set it to the candidate's mail address"]);
-	}
-	const { app, startReport } = composeApp(config);
-	for (const line of startReport) process.stdout.write(`${line}\n`);
+const cfg = loadConfig();
 
-	serve({ fetch: app.fetch, port: config.port }, (info) => {
-		process.stdout.write(`Cairn server listening on http://localhost:${info.port}\n`);
-	});
-} catch (err) {
-	if (!(err instanceof ConfigError)) throw err;
-	for (const problem of err.problems) console.error(`Configuration error: ${problem}`);
+if (!cfg.subject) {
+	console.error("SUBJECT env var is required. Set it to the candidate's email address.");
 	process.exit(1);
 }
+
+if (!cfg.llm.apiKey || !cfg.llm.model) {
+	console.warn("Assessments are off: set ANTHROPIC_API_KEY and LLM_MODEL to turn them on.");
+}
+
+const { app } = composeApp(cfg);
+
+serve({ fetch: app.fetch, port: cfg.port }, (info) => {
+	process.stdout.write(`Cairn server listening on http://localhost:${info.port}\n`);
+});

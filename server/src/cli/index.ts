@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { isIP, isIPv6 } from "node:net";
 import type { Database } from "better-sqlite3";
-import { type Config, ConfigError, databaseError, loadConfig } from "../config.js";
+import { type Config, loadConfig } from "../config.js";
 import type { Claim } from "../domain/types.js";
 import { parseClaim } from "../domain/validators.js";
 import { wordRuns } from "../match/disclosure.js";
@@ -43,26 +43,10 @@ export interface CliDeps {
 // How long `ban add` bans when --hours is left out.
 const MANUAL_BAN_HOURS = 24;
 
-function openConfigured(path: string): Database {
-	try {
-		return openDatabase(path);
-	} catch (err) {
-		throw databaseError(path, err);
-	}
-}
-
 export function runCli(argv: string[], depsIn?: Partial<CliDeps>): void {
-	const io: CliIO = depsIn?.io ?? defaultIO;
-	let config: Config;
-	let db: Database;
-	try {
-		config = depsIn?.config ?? loadConfig();
-		db = depsIn?.db ?? openConfigured(config.dbPath);
-	} catch (err) {
-		if (!(err instanceof ConfigError)) throw err;
-		for (const problem of err.problems) io.stderr(`Configuration error: ${problem}`);
-		io.exit(1);
-	}
+	const config = depsIn?.config ?? loadConfig();
+	const db = depsIn?.db ?? openDatabase(config.dbPath);
+	const io = depsIn?.io ?? defaultIO;
 
 	const claims = new ClaimsRepo(db);
 	const tokens = new TokensRepo(db);
