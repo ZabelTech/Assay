@@ -32,12 +32,7 @@ describe("loadConfig", () => {
 
 	it("refuses IP limits that are not whole numbers", () => {
 		// WHY: NaN never compares as reached, so a typo would leave paid assessments unlimited.
-		for (const name of [
-			"IP_MATCHES_PER_DAY",
-			"IP_QUESTIONS_PER_DAY",
-			"IP_BAN_AFTER_VIOLATIONS",
-			"IP_BAN_HOURS",
-		]) {
+		for (const name of ["IP_MATCHES_PER_DAY", "IP_QUESTIONS_PER_DAY"]) {
 			for (const value of ["ten", "", "20/day", "-1"]) {
 				expect(() => loadConfig({ [name]: value }), `${name}=${value}`).toThrow(name);
 			}

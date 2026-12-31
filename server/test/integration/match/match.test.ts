@@ -534,12 +534,12 @@ describe("IP limits and bans", () => {
 	it("limits per address, bans after repeated violations, and blocks every route then", async () => {
 		await start(newLlm(), {
 			clientIpHeader: "fly-client-ip",
-			ipLimits: { matches_per_day: 1, ban_after_violations: 2 },
+			ipLimits: { matches_per_day: 1 },
 		});
 		const statuses = [];
-		for (let i = 0; i < 4; i++)
+		for (let i = 0; i < 12; i++)
 			statuses.push((await submit({ url: "nope" }, from("198.51.100.7"))).status);
-		expect(statuses).toEqual([400, 429, 429, 403]);
+		expect(statuses).toEqual([400, ...Array(10).fill(429), 403]);
 		expect((await server.rawFetch("/", { headers: from("198.51.100.7") })).status).toBe(403);
 		expect(
 			(await server.rawFetch("/mcp", { method: "POST", headers: from("198.51.100.7") })).status,

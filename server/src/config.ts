@@ -67,8 +67,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 		ipLimits: {
 			matches_per_day: limit(env, "IP_MATCHES_PER_DAY", 20),
 			questions_per_day: limit(env, "IP_QUESTIONS_PER_DAY", 100),
-			ban_after_violations: limit(env, "IP_BAN_AFTER_VIOLATIONS", 10),
-			ban_hours: limit(env, "IP_BAN_HOURS", 24),
 		},
 		// Anything but "true" closes it, so a typo cannot leave it open.
 		mcpPublic: (env.MCP_PUBLIC ?? "true") === "true",

@@ -40,6 +40,9 @@ export interface CliDeps {
 	io: CliIO;
 }
 
+// How long `ban add` bans when --hours is left out.
+const MANUAL_BAN_HOURS = 24;
+
 export function runCli(argv: string[], depsIn?: Partial<CliDeps>): void {
 	const config = depsIn?.config ?? loadConfig();
 	const db = depsIn?.db ?? openDatabase(config.dbPath);
@@ -162,7 +165,7 @@ visibility: public | permissioned | confidential (needs a disclosure) | private
 			io.stdout(`${b.ip}\tuntil ${new Date(b.until).toISOString()}\t${b.reason}`);
 	} else if (verb === "ban" && noun === "add") {
 		if (!rest[0]) usage();
-		const hours = Number(parseArgs(rest.slice(1)).hours ?? config.ipLimits.ban_hours);
+		const hours = Number(parseArgs(rest.slice(1)).hours ?? MANUAL_BAN_HOURS);
 		if (!(hours > 0)) usage();
 		const ip = banKey(rest[0]);
 		bans.ban(ip, hours, "manual");
