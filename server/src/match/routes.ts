@@ -37,6 +37,9 @@ const PAGE_FILES = [
 	["/app.js", "app.js", "text/javascript; charset=utf-8"],
 	["/style.css", "style.css", "text/css; charset=utf-8"],
 	["/og.png", "og.png", "image/png"],
+	// The candidate's own page. It holds the admin token, so it gets the same policy as the rest.
+	["/cv", "cv.html", "text/html; charset=utf-8"],
+	["/cv.js", "cv.js", "text/javascript; charset=utf-8"],
 ] as const;
 
 export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
