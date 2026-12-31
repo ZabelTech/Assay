@@ -19,7 +19,7 @@ describe("§7.2 email_attested", () => {
 			verifier_url: "https://assay.bot",
 			verifier_is_subject_host: true,
 			challenge_method: "click_through_link",
-			payload_hash: "sha256:" + "a".repeat(64),
+			payload_hash: `sha256:${"a".repeat(64)}`,
 		},
 	};
 	it("accepts a complete email_attested attestation", () => {
