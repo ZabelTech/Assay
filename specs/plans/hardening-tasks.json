@@ -3,36 +3,20 @@
 	"source": "specs/plans/hardening.plan.md",
 	"run_directory": "test-results/hardening",
 	"branch": "claude/nifty-einstein-dsbag1",
-	"reference": "bcd5b33dc7a7f1d95d099f66b25421913f7b663b",
+	"reference": "b68ef20490e951804724bdff8b6fca61b83386b2",
 	"tasks": [
 		{
 			"id": "BASE",
-			"title": "Commit the seven fixes and record the baseline",
+			"title": "Protect the private files and record the baseline",
 			"owner": "Lead",
 			"model": "opus",
 			"effort": "high",
 			"files": [
 				".gitignore",
-				"biome.json",
-				".github/workflows/ci.yml",
-				"package.json",
-				"package-lock.json",
-				"server/src/adapters/pdf_parser.ts",
-				"server/src/match/job_source.ts",
-				"server/test/unit/match/job_source.test.ts",
-				"server/src/config.ts",
-				"server/test/unit/config.test.ts",
-				"server/src/adapters/codex_process.ts",
-				"server/src/adapters/codex_cli_structurer.ts",
-				"server/src/adapters/codex_cli_synthesizer.ts",
-				"server/test/unit/adapters/codex_process.test.ts",
-				"server/test/unit/adapters/codex_cli_structurer.test.ts",
-				"server/test/unit/adapters/codex_cli_synthesizer.test.ts",
-				"server/src/cli/index.ts",
-				"server/test/unit/cli/claims-and-bans.test.ts"
+				"biome.json"
 			],
 			"brief": "hardening-briefs.md#base",
-			"accept": "The owner confirmed, in the start request or on asking, that the development server is stopped. The seven fixes are committed in five commits, the tag full-scope-2026-12 points at the last one, .gitignore covers the data side files, the run directory, the worktrees and specs/reviews, Biome skips specs, a copy of specs/reviews and of all 16 files of the fixes exists outside this repository and was compared with the originals, the hashes of the plan files and of specs/reviews are recorded, no server runs from this checkout, and the baseline numbers are recorded from a fresh clone on Node 22."
+			"accept": "The owner confirmed, in the start request or on asking, that the development server is stopped. The tag full-scope-2026-12 points at the last commit of this task, .gitignore covers the data side files, the run directory, the worktrees and specs/reviews, Biome skips specs, a copy of specs/reviews exists outside this repository and was compared with the originals, the hashes of the plan files and of specs/reviews are recorded, no server runs from this checkout, and the baseline numbers are recorded from a fresh clone on Node 22."
 		},
 		{
 			"id": "ADR",

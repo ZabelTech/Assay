@@ -1,6 +1,6 @@
 # Assay hardening roadmap: findings
 
-This file belongs to the [roadmap](hardening.plan.md). It holds one section per finding. A finding is a class of fault that a review of the code on 30 December 2026 named, traced against the baseline commit by one session and checked by a second. File and line references are those of the baseline, `bcd5b33` plus the seven fixes, and move as the tasks change the code.
+This file belongs to the [roadmap](hardening.plan.md). It holds one section per finding. A finding is a class of fault that a review of the code on 30 December 2026 named, traced against the baseline commit by one session and checked by a second. File and line references are those of the baseline, `b68ef20`, and move as the tasks change the code. Where a text speaks of uncommitted changes, it means the seven fixes of 30 December, which are part of that commit.
 
 How to read an entry: the first line gives severity, state on the baseline, and the milestone and tasks that close it. "Closed when" is the proof. Paths such as `inputs/...` in an evidence line name scratch files of the planning sessions, which are not kept. "Changed by the second session" says what the independent check corrected.
 
