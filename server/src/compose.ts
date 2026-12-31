@@ -4,7 +4,7 @@ import { type Mailer, SmtpMailer } from "./adapters/mailer.js";
 import { type PdfParser, UnpdfParser } from "./adapters/pdf_parser.js";
 import { type PublicFetch, createPublicFetch } from "./adapters/public_fetch.js";
 import { type LogLine, buildApp } from "./app.js";
-import type { Config } from "./config.js";
+import { type Config, databaseError } from "./config.js";
 import { AdminAuditRepo } from "./storage/admin_audit.repo.js";
 import { AdminTokensRepo } from "./storage/admin_tokens.repo.js";
 import { AuditRepo } from "./storage/audit.repo.js";
@@ -26,8 +26,16 @@ export interface Overrides {
 	version?: string;
 }
 
+function openConfigured(path: string) {
+	try {
+		return openDatabase(path);
+	} catch (err) {
+		throw databaseError(path, err);
+	}
+}
+
 export function composeApp(config: Config, overrides: Overrides = {}) {
-	const db = openDatabase(config.dbPath);
+	const db = openConfigured(config.dbPath);
 
 	const mailer = overrides.mailer ?? (config.smtp ? new SmtpMailer(config.smtp) : undefined);
 	const llm = overrides.llm ?? selectLlm(config.llm);
@@ -44,6 +52,25 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 	const matches = new MatchesRepo(db);
 	// Evaluations run in-process: whatever was running before this start will never finish.
 	matches.failInterrupted();
+
+	// One line for each part that is off or differs from its setting. The lines go to the log, so they
+	// hold no secret and no address of a person.
+	const startReport = [
+		config.mcpPublic
+			? "MCP answers callers without a token"
+			: "MCP refuses callers without a token",
+	];
+	if (!mailer) startReport.push("Mail is off: set MAILER=smtp and SMTP_HOST to turn it on");
+	if (!llm) {
+		startReport.push("Assessments are off: set ANTHROPIC_API_KEY and LLM_MODEL to turn them on");
+	}
+	if (config.subject && config.subject.toLowerCase() !== subjects.currentSubject().toLowerCase()) {
+		startReport.push("SUBJECT differs from the subject in the database, and the database counts");
+	}
+	const { protocol, hostname } = new URL(config.operatorUrl);
+	if (protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(hostname)) {
+		startReport.push("OPERATOR_URL is plain http: links and the tokens in them travel unencrypted");
+	}
 
 	const app = buildApp({
 		operatorUrl: config.operatorUrl,
@@ -82,6 +109,7 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 		ipGuard,
 		matches,
 		mailer,
+		startReport,
 		close: () => db.close(),
 	};
 }
