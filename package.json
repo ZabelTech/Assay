@@ -6,18 +6,22 @@
 	"type": "module",
 	"license": "WTFPL",
 	"engines": {
-		"node": ">=22.0.0"
+		"node": "22.x"
 	},
 	"scripts": {
 		"test": "vitest run --root server",
 		"test:watch": "vitest --root server",
+		"test:coverage": "vitest run --root server --coverage",
+		"typecheck": "tsc --noEmit -p tsconfig.json",
 		"build": "tsc -p server/tsconfig.json",
 		"lint": "biome ci --error-on-warnings .",
 		"lint:fix": "biome check --write .",
 		"dev": "tsx watch server/src/index.ts",
-		"start": "node server/dist/index.js",
+		"start": "node --enable-source-maps server/dist/index.js",
 		"cli": "tsx server/src/cli/index.ts",
-		"check:skips": "if grep -rE 'it\\.skip|describe\\.skip|test\\.skip' server/test; then echo 'Skipped tests found — see rule 11'; exit 1; else echo 'No skipped tests.'; fi"
+		"check:skips": "node server/test/check-skips.mjs",
+		"smoke": "node server/test/smoke.mjs",
+		"verify": "npm run lint && npm run typecheck && npm run build && npm run test:coverage && npm run check:skips && npm run smoke"
 	},
 	"dependencies": {
 		"@anthropic-ai/sdk": "^1.25.0",
@@ -34,6 +38,7 @@
 		"@types/better-sqlite3": "^7.6.11",
 		"@types/node": "^22.9.0",
 		"@types/nodemailer": "^6.4.16",
+		"@vitest/coverage-v8": "^2.1.9",
 		"tsx": "^4.19.2",
 		"typescript": "^5.6.3",
 		"vitest": "^2.1.5"
