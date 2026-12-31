@@ -9,7 +9,6 @@ import type { Llm } from "./adapters/llm.js";
 import type { Mailer } from "./adapters/mailer.js";
 import type { PdfParser } from "./adapters/pdf_parser.js";
 import type { PublicFetch } from "./adapters/public_fetch.js";
-import type { Synthesizer } from "./adapters/synthesizer.js";
 import { mountAdminRoutes } from "./admin/routes.js";
 import { CairnError, HTTP_STATUS } from "./domain/errors.js";
 import { mountMatchRoutes } from "./match/routes.js";
@@ -40,7 +39,6 @@ export interface BuildAppDeps {
 	adminTokens: AdminTokensRepo;
 	adminAudit: AdminAuditRepo;
 	mailer: Mailer;
-	synthesizer: Synthesizer;
 	pdfParser: PdfParser;
 	rateLimit: { window_ms: number; max: number };
 	corsOrigins: string[];
