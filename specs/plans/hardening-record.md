@@ -13,7 +13,7 @@ Measured on 31 December 2026.
 | Tag | `full-scope-2026-12`, annotated |
 | Commit | `b68ef20490e951804724bdff8b6fca61b83386b2` |
 | Tag object | `0bbb008991b2512932b75ba332e83ead41eeb6d0` |
-| On GitHub | not pushed yet |
+| On GitHub | pushed on 31 December 2026, read back with `git ls-remote --tags`: same tag object, same commit |
 
 Before this task the repository had no tags, neither locally nor on GitHub.
 
@@ -69,6 +69,10 @@ No number differs from the facts of the plan. For the row without `specs/` the B
 | `claude/review-onboarding-issue-DkCJn` | `6b373c36a23c8bf36d788a01d91d3fc448cedca1` |
 | `main` | `e6852c01745c4c89a0db86f33a365ce6c7246013` |
 | `task/task-board/assay/A-1` | moves |
+
+### Private files
+
+A copy exists outside every repository. Each file was compared with its original and matches. The owner keeps the list of hashes; it is not public.
 
 ### Output of `npm audit`
 
