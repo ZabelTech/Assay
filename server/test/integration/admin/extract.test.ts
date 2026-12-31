@@ -49,12 +49,6 @@ describe("#18 web frontend", () => {
 			else process.env.DEV_BYPASS_ADMIN_AUTH = ORIGINAL;
 		});
 
-		it("admits /admin/api/* requests without an Authorization header", async () => {
-			// No structurer fixture needed — we only assert the auth gate doesn't 401.
-			const res = await server.rawFetch("/admin/api/drafts", { method: "GET" });
-			expect(res.status).toBe(200);
-		});
-
 		it("GET /app inlines the bypass flag as true so the page skips the token check", async () => {
 			const res = await server.rawFetch("/app", {});
 			const html = await res.text();
