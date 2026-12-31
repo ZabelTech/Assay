@@ -115,7 +115,7 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 	const app = buildApp({
 		subject,
 		operatorUrl,
-		operatorType: opts.operatorType,
+		operatorType: opts.operatorType ?? "self_hosted",
 		db,
 		claims,
 		tokens,
@@ -138,6 +138,9 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 			(async () => {
 				throw new Error("no network in tests");
 			}),
+		now: Date.now,
+		log: () => {},
+		version: "0.0.0",
 	});
 
 	function buildUrl(

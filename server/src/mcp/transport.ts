@@ -98,6 +98,8 @@ export interface McpRouteDeps {
 	ipGuard: IpGuardRepo;
 	clientIpHeader?: string;
 	mcpPublic: boolean;
+	now: () => number;
+	version: string;
 }
 
 interface AuthState {
@@ -115,8 +117,7 @@ class RateLimiter {
 		private max: number,
 	) {}
 
-	check(key: string): { ok: boolean; retry_after_seconds: number } {
-		const now = Date.now();
+	check(key: string, now: number): { ok: boolean; retry_after_seconds: number } {
 		const b = this.buckets.get(key);
 		if (!b || b.reset_at <= now) {
 			this.buckets.set(key, { count: 1, reset_at: now + this.window_ms });
@@ -182,7 +183,7 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 		const ip = clientIp(c, deps.clientIpHeader);
 		const rateKey = auth.token_id ?? `anon:${ip}`;
 		if (isRateLimited(payload)) {
-			const check = limiter.check(rateKey);
+			const check = limiter.check(rateKey, deps.now());
 			if (!check.ok) {
 				if (!auth.token_id) deps.ipGuard.recordViolation(ip);
 				return c.json(
@@ -249,7 +250,7 @@ async function dispatch(
 		return {
 			protocolVersion: PROTOCOL_VERSION,
 			capabilities: { tools: {}, resources: {} },
-			serverInfo: { name: "cairn-server", version: "0.0.0" },
+			serverInfo: { name: "cairn-server", version: deps.version },
 		};
 	}
 	if (method === "tools/list") {
@@ -275,10 +276,7 @@ async function dispatch(
 		// (these are bootstrap metadata), but identity DOES.
 		const uri = payload.params?.uri;
 		if (uri === "cairn://server_info") {
-			return readServerInfoResource({
-				operatorUrl: deps.operatorUrl,
-				operatorType: deps.operatorType,
-			});
+			return readServerInfoResource(deps);
 		}
 		if (uri === "cairn://schema") {
 			return readSchemaResource();

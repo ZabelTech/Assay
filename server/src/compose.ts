@@ -4,7 +4,7 @@ import { CaptureMailer, type Mailer, SmtpMailer } from "./adapters/mailer.js";
 import { type PdfParser, UnpdfParser } from "./adapters/pdf_parser.js";
 import { type PublicFetch, createPublicFetch } from "./adapters/public_fetch.js";
 import { StubSynthesizer } from "./adapters/synthesizer.js";
-import { buildApp } from "./app.js";
+import { type LogLine, buildApp } from "./app.js";
 import type { Config } from "./config.js";
 import { AdminAuditRepo } from "./storage/admin_audit.repo.js";
 import { AdminTokensRepo } from "./storage/admin_tokens.repo.js";
@@ -22,6 +22,9 @@ export interface Overrides {
 	llm?: Llm;
 	pdfParser?: PdfParser;
 	publicFetch?: PublicFetch;
+	now?: () => number;
+	log?: (line: LogLine) => void;
+	version?: string;
 }
 
 export function composeApp(config: Config, overrides: Overrides = {}) {
@@ -73,6 +76,9 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 		mcpPublic: config.mcpPublic,
 		llm: overrides.llm,
 		publicFetch: overrides.publicFetch ?? createPublicFetch(),
+		now: overrides.now ?? Date.now,
+		log: overrides.log ?? ((line) => process.stdout.write(`${JSON.stringify(line)}\n`)),
+		version: overrides.version ?? "0.0.0",
 	});
 
 	return {
