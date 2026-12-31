@@ -187,9 +187,9 @@ describe("the verify command", () => {
 		// WHY: a directory without a floor of its own can lose all its tests while the rest of the
 		// tree hides it in the average.
 		const config = lines("server/vitest.config.ts");
-		expect(config.some((line) => /^\.\.\.floor\(\d+, \d+, \d+\),$/.test(line))).toBe(true);
+		expect(config.some((line) => /^\.\.\.floor\(\d+, \d+, \d+, \d+\),$/.test(line))).toBe(true);
 		const withFloor = config.flatMap(
-			(line) => /^"src\/([^/]+)\/\*\*": floor\(\d+, \d+, \d+\),$/.exec(line)?.[1] ?? [],
+			(line) => /^"src\/([^/]+)\/\*\*": floor\(\d+, \d+, \d+, \d+\),$/.exec(line)?.[1] ?? [],
 		);
 		const directories = readdirSync(new URL("../../src/", import.meta.url), { withFileTypes: true })
 			.filter((entry) => entry.isDirectory())
