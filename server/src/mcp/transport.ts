@@ -1,26 +1,15 @@
 // MCP transport: Hono routes for /mcp with three token forms; JSON-RPC dispatch;
-// CORS, rate-limit, size-limit middleware.
+// rate limit and size limit.
 
 import { randomBytes } from "node:crypto";
-import type { Database } from "better-sqlite3";
-import { type Context, Hono } from "hono";
-import { cors } from "hono/cors";
-import type { Llm } from "../adapters/llm.js";
-import type { Mailer } from "../adapters/mailer.js";
-import type { PdfParser } from "../adapters/pdf_parser.js";
-import type { PublicFetch } from "../adapters/public_fetch.js";
+import type { Context, Hono } from "hono";
 import type { Synthesizer } from "../adapters/synthesizer.js";
-import { mountAdminRoutes } from "../admin/routes.js";
-import { mountMatchRoutes } from "../match/routes.js";
 import { readIdentityResource } from "../resources/identity.js";
 import { readSchemaResource } from "../resources/schema.js";
 import { readServerInfoResource } from "../resources/server_info.js";
-import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
-import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { AuditRepo } from "../storage/audit.repo.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
 import type { IpGuardRepo } from "../storage/ip_guard.repo.js";
-import type { MatchesRepo } from "../storage/matches.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
 import type { TokensRepo } from "../storage/tokens.repo.js";
 import { handleGetClaim } from "../tools/get_claim.js";
@@ -95,28 +84,20 @@ const RESOURCES = [
 	},
 ];
 
-export interface BuildAppDeps {
+// What the MCP routes read. The app's deps object carries more.
+export interface McpRouteDeps {
 	subject: string;
 	operatorUrl: string;
-	operatorType?: "hosted" | "self_hosted" | "experimental";
-	db: Database;
+	operatorType: "hosted" | "self_hosted" | "experimental";
 	claims: ClaimsRepo;
 	tokens: TokensRepo;
 	audit: AuditRepo;
 	subjects: SubjectRepo;
-	adminTokens: AdminTokensRepo;
-	adminAudit: AdminAuditRepo;
-	mailer: Mailer;
 	synthesizer: Synthesizer;
-	pdfParser: PdfParser;
 	rateLimit: { window_ms: number; max: number };
-	corsOrigins: string[];
-	matches: MatchesRepo;
 	ipGuard: IpGuardRepo;
 	clientIpHeader?: string;
 	mcpPublic: boolean;
-	llm: Llm | undefined;
-	publicFetch: PublicFetch;
 }
 
 interface AuthState {
@@ -149,47 +130,8 @@ class RateLimiter {
 	}
 }
 
-export function buildApp(depsIn: BuildAppDeps) {
-	const deps: BuildAppDeps = { ...depsIn, operatorType: depsIn.operatorType ?? "self_hosted" };
+export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 	const limiter = new RateLimiter(deps.rateLimit.window_ms, deps.rateLimit.max);
-	const app = new Hono();
-
-	app.use(
-		"*",
-		cors({
-			origin: deps.corsOrigins,
-			allowHeaders: ["Authorization", "Content-Type", "Accept"],
-			allowMethods: ["GET", "POST", "OPTIONS"],
-			credentials: false,
-		}),
-	);
-
-	app.get("/healthz", (c) => c.text("ok"));
-
-	app.use("*", async (c, next) => {
-		if (deps.ipGuard.activeBan(clientIp(c, deps.clientIpHeader))) {
-			return c.json({ error: "Your address is temporarily blocked." }, 403);
-		}
-		await next();
-	});
-
-	mountMatchRoutes(app, deps);
-
-	// Admin API routes (#7). /admin/api/whoami, /admin/api/subject/* — all gated by the
-	// admin bearer except completion endpoints (the email challenge is the credential).
-	// Phase 5 will migrate /admin/api/endorsement/* into the same module.
-	mountAdminRoutes(app, {
-		subject: deps.subject,
-		operatorUrl: deps.operatorUrl,
-		db: deps.db,
-		adminTokens: deps.adminTokens,
-		adminAudit: deps.adminAudit,
-		subjects: deps.subjects,
-		claims: deps.claims,
-		tokens: deps.tokens,
-		audit: deps.audit,
-		mailer: deps.mailer,
-	});
 
 	// MCP transport: POST to /mcp, /mcp?t=, or /mcp/t/<token>
 	const mcpHandler = async (c: Context) => {
@@ -274,11 +216,9 @@ export function buildApp(depsIn: BuildAppDeps) {
 	app.post("/mcp", mcpHandler);
 	app.post("/mcp/t/:token", mcpHandler);
 	app.post("/mcp/t/:token/*", mcpHandler);
-
-	return app;
 }
 
-function resolveAuth(deps: BuildAppDeps, token: string | undefined): AuthState | CairnError {
+function resolveAuth(deps: McpRouteDeps, token: string | undefined): AuthState | CairnError {
 	if (!token) return { authenticated: false, token_id: null };
 	const status = deps.tokens.check(token);
 	switch (status.kind) {
@@ -299,7 +239,7 @@ function resolveAuth(deps: BuildAppDeps, token: string | undefined): AuthState |
 }
 
 async function dispatch(
-	deps: BuildAppDeps,
+	deps: McpRouteDeps,
 	payload: RpcPayload,
 	auth: AuthState,
 ): Promise<unknown> {
@@ -337,7 +277,7 @@ async function dispatch(
 		if (uri === "cairn://server_info") {
 			return readServerInfoResource({
 				operatorUrl: deps.operatorUrl,
-				operatorType: deps.operatorType ?? "self_hosted",
+				operatorType: deps.operatorType,
 			});
 		}
 		if (uri === "cairn://schema") {
@@ -355,7 +295,7 @@ async function dispatch(
 }
 
 async function callTool(
-	deps: BuildAppDeps,
+	deps: McpRouteDeps,
 	name: string | undefined,
 	args: unknown,
 	auth: AuthState,
@@ -415,7 +355,7 @@ function rpcError(id: string | number | null, err: CairnError) {
 }
 
 export interface ToolContext {
-	deps: BuildAppDeps;
+	deps: McpRouteDeps;
 	auth: AuthState;
 	requestId: string;
 }
