@@ -1,9 +1,10 @@
 // AnthropicLlm against a local stand-in for the Messages API: request shape and stop-reason handling.
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { selectLlm } from "../../../src/adapters/llm.js";
+import type { Config } from "../../../src/config.js";
 
 type Reply = { text: string; stop_reason: string };
 let replies: Reply[];
@@ -32,33 +33,33 @@ const api = http.createServer((req, res) => {
 	});
 });
 
-const previous = process.env.ANTHROPIC_BASE_URL;
 beforeAll(async () => {
 	await new Promise<void>((r) => api.listen(0, "127.0.0.1", r));
-	process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
+	// The model client reads this name by itself.
+	vi.stubEnv("ANTHROPIC_BASE_URL", `http://127.0.0.1:${(api.address() as AddressInfo).port}`);
 });
 afterAll(async () => {
-	if (previous === undefined) Reflect.deleteProperty(process.env, "ANTHROPIC_BASE_URL");
-	else process.env.ANTHROPIC_BASE_URL = previous;
+	vi.unstubAllEnvs();
 	await new Promise((r) => api.close(r));
 });
 beforeEach(() => {
 	requests = [];
 });
 
-const llm = (env = {}) => selectLlm({ ANTHROPIC_API_KEY: "test", LLM_MODEL: "model-a", ...env })!;
+const llm = (settings: Partial<Config["llm"]> = {}) =>
+	selectLlm({ apiKey: "test", model: "model-a", ...settings })!;
 const ask = { system: "s", user: "u", schema: z.object({ n: z.number() }) };
 
 describe("AnthropicLlm", () => {
-	it("is off without key or model, and takes model and effort from the environment", async () => {
-		expect(selectLlm({ LLM_MODEL: "model-a" })).toBeUndefined();
-		expect(selectLlm({ ANTHROPIC_API_KEY: "test" })).toBeUndefined();
+	it("is off without key or model, and takes model and effort from the settings", async () => {
+		expect(selectLlm({ model: "model-a" })).toBeUndefined();
+		expect(selectLlm({ apiKey: "test" })).toBeUndefined();
 		replies = [
 			{ text: '{"n":1}', stop_reason: "end_turn" },
 			{ text: '{"n":1}', stop_reason: "end_turn" },
 		];
-		await llm({ LLM_MODEL: "model-b" }).json(ask);
-		await llm({ LLM_EFFORT: "low" }).json(ask);
+		await llm({ model: "model-b" }).json(ask);
+		await llm({ effort: "low" }).json(ask);
 		expect(requests[0].model).toBe("model-b");
 		// WHY: some models reject the parameter, so it must be absent unless configured.
 		expect(requests[0].output_config).not.toHaveProperty("effort");
