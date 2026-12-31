@@ -1,0 +1,40 @@
+diff --git a/server/test/helpers/server.ts b/server/test/helpers/server.ts
+index ed23e7b..5577de0 100644
+--- a/server/test/helpers/server.ts
++++ b/server/test/helpers/server.ts
+@@ -47,3 +47,3 @@ export interface TestServer extends Omit<Composed, "mailer"> {
+ 	adminToken: string;
+-	issueToken(opts?: { expires_at?: string; audience_hint?: string; purpose?: string; revoked?: boolean }): {
++	issueToken(opts?: { expires_at?: string; audience_hint?: string; purpose?: string }): {
+ 		token: string;
+@@ -101,7 +101,6 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
+ 
+-	// Seed the subject row + current_subject pointer so the dynamic-subject MCP gate works
+-	// from the start. seedSubject is idempotent and does not flip verification state.
+-	subjects.seedSubject(config.subject);
++	// composeApp seeded the subject of a new database; an existing database keeps its own.
++	const subject = subjects.currentSubject();
+ 	if (opts.subjectVerified ?? true) {
+-		subjects.markVerified(config.subject, { challenge_method: "click_through_link" });
++		subjects.markVerified(subject, { challenge_method: "click_through_link" });
+ 	}
+@@ -125,3 +124,3 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
+ 		...composed,
+-		subject: config.subject,
++		subject,
+ 		operatorUrl: config.operatorUrl,
+@@ -136,3 +135,2 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
+ 				purpose: o.purpose,
+-				revoked: o.revoked ?? false,
+ 			});
+diff --git a/server/test/integration/mcp-private.test.ts b/server/test/integration/mcp-private.test.ts
+index 11e3856..6d76ba0 100644
+--- a/server/test/integration/mcp-private.test.ts
++++ b/server/test/integration/mcp-private.test.ts
+@@ -35,3 +35,5 @@ describe("MCP without public access", () => {
+ 		// so they are the ones a per-tool check would leave open.
+-		const revoked = server.issueToken({ revoked: true }).token;
++		const issued = server.issueToken();
++		server.tokens.revoke(issued.token_id);
++		const revoked = issued.token;
+ 		const expired = server.issueToken({ expires_at: "2020-01-01T00:00:00Z" }).token;

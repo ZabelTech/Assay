@@ -1,0 +1,115 @@
+{
+ "what": "Planning evidence: 8 planted faults, each planted alone in the prototype (the patch file next to this one, on the tree of 2026-12-30) before the control files were run. All 8 were caught. The search text occurs once in its file in the prototype. On your tree the code differs: plant the same fault in your code, run the test file named here, and report file, exact search text of your code (it must occur once in the file), replacement and test file in your hand-over. Do not commit this file or any other list of faults.",
+ "faults": [
+  {
+   "id": "S07",
+   "fault": "the domain labels are not checked",
+   "file": "server/src/domain/address.ts",
+   "search_text_in_the_prototype": "!labels.every((l) => LABEL.test(l))",
+   "replacement": "false",
+   "test_file_that_must_fail": "server/test/unit/domain/address.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "is refused when it is not one plain address",
+    "refuses \"a@evil.test(stripe.test)\"",
+    "refuses \"a@stripe.test,<b%40evil.test>\"",
+    "refuses \"a@stripe.test;b\"",
+    "refuses \"a@stripe.test>\"",
+    "refuses \"bob@-acme.test\"",
+    "refuses \"bob@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.test\"",
+    "refuses \"bob@acme..test\"",
+    "refuses \"bob@acme.test\\u0000\"",
+    "refuses \"bob@stripe.test,eve\""
+   ]
+  },
+  {
+   "id": "S08",
+   "fault": "SmtpMailer sends without the guard",
+   "file": "server/src/adapters/mailer.ts",
+   "search_text_in_the_prototype": "assertSafeMailHeaders(email);\n\t\tawait this.transporter.sendMail({",
+   "replacement": "await this.transporter.sendMail({",
+   "test_file_that_must_fail": "server/test/unit/adapters/mailer-header-injection.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "SmtpMailer refuses a recipient that is not one plain address, with the message of the guard"
+   ]
+  },
+  {
+   "id": "S22",
+   "fault": "the mail guard does not check the recipient",
+   "file": "server/src/adapters/mailer.ts",
+   "search_text_in_the_prototype": "\t\tparseEmail(email.to);\n",
+   "replacement": "\t\tvoid email.to;\n",
+   "test_file_that_must_fail": "server/test/unit/adapters/mailer-header-injection.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "SmtpMailer refuses a recipient that is not one plain address, with the message of the guard",
+    "the capturing mailer applies the same rule, so a test cannot pass with a recipient that production refuses"
+   ]
+  },
+  {
+   "id": "A01",
+   "fault": "the forbidden characters are not checked",
+   "file": "server/src/domain/address.ts",
+   "search_text_in_the_prototype": " || LOCAL_FORBIDDEN.test(local)",
+   "replacement": "",
+   "test_file_that_must_fail": "server/test/unit/domain/address.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "is refused when it is not one plain address",
+    "refuses \" bob@acme.test\"",
+    "refuses \"../../x@y.test\""
+   ]
+  },
+  {
+   "id": "A02",
+   "fault": "the lengths are not checked",
+   "file": "server/src/domain/address.ts",
+   "search_text_in_the_prototype": "local.length > 64 || ",
+   "replacement": "",
+   "test_file_that_must_fail": "server/test/unit/domain/address.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "is refused when it is not one plain address",
+    "refuses \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@acme.test\""
+   ]
+  },
+  {
+   "id": "A03",
+   "fault": "the claim schema has a pattern of its own",
+   "file": "server/src/domain/validators.ts",
+   "search_text_in_the_prototype": "\t\t\tparseEmail(v);\n\t\t\treturn true;",
+   "replacement": "\t\t\treturn /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(v);",
+   "test_file_that_must_fail": "server/test/unit/domain/address.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "is refused when it is not one plain address"
+   ]
+  },
+  {
+   "id": "A04",
+   "fault": "the claim schema rewrites the address",
+   "file": "server/src/domain/validators.ts",
+   "search_text_in_the_prototype": "const emailZ = z.string().refine(",
+   "replacement": "const emailZ = z.string().toLowerCase().refine(",
+   "test_file_that_must_fail": "server/test/unit/domain/address.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "keeps the spelling it was given"
+   ]
+  },
+  {
+   "id": "A05",
+   "fault": "the length of the domain is not checked",
+   "file": "server/src/domain/address.ts",
+   "search_text_in_the_prototype": "domain.length > 253 || ",
+   "replacement": "",
+   "test_file_that_must_fail": "server/test/unit/domain/address.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "is refused when it is not one plain address",
+    "refuses \"bob@a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.test\""
+   ]
+  }
+ ]
+}

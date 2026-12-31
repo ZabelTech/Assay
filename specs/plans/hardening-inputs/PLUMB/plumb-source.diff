@@ -1,0 +1,563 @@
+diff --git a/server/src/admin/claims.ts b/server/src/admin/claims.ts
+index d3f640e..e253b17 100644
+--- a/server/src/admin/claims.ts
++++ b/server/src/admin/claims.ts
+@@ -22,3 +22,2 @@ export interface AdminClaimDeps {
+ 	adminAudit: AdminAuditRepo;
+-	defaultSubject: string;
+ }
+@@ -28,3 +27,3 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
+ 
+-	const currentSubject = (): string => deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
++	const currentSubject = (): string => deps.subjects.currentSubject();
+ 
+diff --git a/server/src/admin/endorsement.ts b/server/src/admin/endorsement.ts
+index a2fe6fe..5b1aa05 100644
+--- a/server/src/admin/endorsement.ts
++++ b/server/src/admin/endorsement.ts
+@@ -21,3 +21,2 @@ export interface AdminEndorsementDeps {
+ 	operatorUrl: string;
+-	defaultSubject: string;
+ }
+@@ -28,3 +27,3 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
+ 	const requireVerifiedSubject = (): void => {
+-		const current = deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
++		const current = deps.subjects.currentSubject();
+ 		if (!deps.subjects.isVerified(current)) {
+@@ -41,6 +40,3 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
+ 		};
+-		const result = await handleEndorsementStart(
+-			{ ...deps, subject: deps.defaultSubject },
+-			body,
+-		);
++		const result = await handleEndorsementStart(deps, body);
+ 		if (!result.ok) throw new CairnError("malformed_input", "endorser_email and value required");
+@@ -72,3 +68,3 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
+ 		}
+-		const currentSubject = deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
++		const currentSubject = deps.subjects.currentSubject();
+ 		const link = `${deps.operatorUrl}/admin/api/endorsement/complete?challenge=${sol.challenge}`;
+@@ -87,6 +83,3 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
+ 		const discloseLocal = c.req.query("disclose_local") === "1";
+-		const ok = handleEndorsementComplete(
+-			{ ...deps, subject: deps.defaultSubject },
+-			{ challenge, discloseLocal },
+-		);
++		const ok = handleEndorsementComplete(deps, { challenge, discloseLocal });
+ 		return c.json({ ok }, ok ? 200 : 400);
+diff --git a/server/src/admin/routes.ts b/server/src/admin/routes.ts
+index 7474995..c29fa3a 100644
+--- a/server/src/admin/routes.ts
++++ b/server/src/admin/routes.ts
+@@ -4,30 +4,13 @@
+ import type { Hono } from "hono";
+-import type { Database } from "better-sqlite3";
+-import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
+-import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
+-import type { AuditRepo } from "../storage/audit.repo.js";
+-import type { ClaimsRepo } from "../storage/claims.repo.js";
+-import type { SubjectRepo } from "../storage/subject.repo.js";
+-import type { TokensRepo } from "../storage/tokens.repo.js";
+-import type { Mailer } from "../adapters/mailer.js";
++import { type AdminAuditDeps, mountAdminAuditRoutes } from "./audit.js";
+ import { requireAdmin } from "./auth.js";
+-import { mountAdminAuditRoutes } from "./audit.js";
+-import { mountAdminClaimRoutes } from "./claims.js";
+-import { mountAdminCvRoutes } from "./cv.js";
+-import { mountAdminEndorsementRoutes } from "./endorsement.js";
+-import { mountAdminSubjectRoutes } from "./subject.js";
+-import { mountAdminTokenRoutes } from "./tokens.js";
++import { type AdminClaimDeps, mountAdminClaimRoutes } from "./claims.js";
++import { type AdminCvDeps, mountAdminCvRoutes } from "./cv.js";
++import { type AdminEndorsementDeps, mountAdminEndorsementRoutes } from "./endorsement.js";
++import { type AdminSubjectDeps, mountAdminSubjectRoutes } from "./subject.js";
++import { type AdminTokenDeps, mountAdminTokenRoutes } from "./tokens.js";
+ 
+-export interface AdminRouteDeps {
+-	subject: string;
+-	operatorUrl: string;
+-	db: Database;
+-	adminTokens: AdminTokensRepo;
+-	adminAudit: AdminAuditRepo;
+-	subjects: SubjectRepo;
+-	claims: ClaimsRepo;
+-	tokens: TokensRepo;
+-	audit: AuditRepo;
+-	mailer: Mailer;
+-}
++// Each module declares what it reads; the app's deps object must satisfy all of them. A module
++// that needs one more port adds it to its own interface, and this file does not change.
++export type AdminRouteDeps = AdminSubjectDeps & AdminClaimDeps & AdminEndorsementDeps & AdminTokenDeps & AdminAuditDeps & AdminCvDeps;
+ 
+@@ -37,3 +20,3 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
+ 	app.get("/admin/api/whoami", admin, (c) => {
+-		const current = deps.subjects.getCurrentSubject() ?? deps.subject;
++		const current = deps.subjects.currentSubject();
+ 		return c.json({
+@@ -44,44 +27,8 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
+ 
+-	mountAdminSubjectRoutes(app, {
+-		db: deps.db,
+-		subjects: deps.subjects,
+-		claims: deps.claims,
+-		adminTokens: deps.adminTokens,
+-		mailer: deps.mailer,
+-		operatorUrl: deps.operatorUrl,
+-		defaultSubject: deps.subject,
+-	});
+-
+-	mountAdminClaimRoutes(app, {
+-		claims: deps.claims,
+-		subjects: deps.subjects,
+-		adminTokens: deps.adminTokens,
+-		adminAudit: deps.adminAudit,
+-		defaultSubject: deps.subject,
+-	});
+-
+-	mountAdminEndorsementRoutes(app, {
+-		adminTokens: deps.adminTokens,
+-		subjects: deps.subjects,
+-		claims: deps.claims,
+-		mailer: deps.mailer,
+-		operatorUrl: deps.operatorUrl,
+-		defaultSubject: deps.subject,
+-	});
+-
+-	mountAdminTokenRoutes(app, {
+-		adminTokens: deps.adminTokens,
+-		adminAudit: deps.adminAudit,
+-		subjects: deps.subjects,
+-		tokens: deps.tokens,
+-		defaultSubject: deps.subject,
+-	});
+-
+-	mountAdminAuditRoutes(app, {
+-		adminTokens: deps.adminTokens,
+-		audit: deps.audit,
+-		adminAudit: deps.adminAudit,
+-	});
+-
+-	mountAdminCvRoutes(app, { adminTokens: deps.adminTokens, claims: deps.claims });
++	mountAdminSubjectRoutes(app, deps);
++	mountAdminClaimRoutes(app, deps);
++	mountAdminEndorsementRoutes(app, deps);
++	mountAdminTokenRoutes(app, deps);
++	mountAdminAuditRoutes(app, deps);
++	mountAdminCvRoutes(app, deps);
+ }
+diff --git a/server/src/admin/subject.ts b/server/src/admin/subject.ts
+index e3bc1af..94441ef 100644
+--- a/server/src/admin/subject.ts
++++ b/server/src/admin/subject.ts
+@@ -21,4 +21,2 @@ export interface AdminSubjectDeps {
+ 	operatorUrl: string;
+-	// Default subject from config — used to seed the current_subject pointer the first time.
+-	defaultSubject: string;
+ }
+@@ -38,8 +36,4 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
+ 
+-	// Ensure the current_subject pointer is seeded — required for the rest of the flow to work.
+-	// Idempotent.
+-	deps.subjects.seedSubject(deps.defaultSubject);
+-
+ 	app.get("/admin/api/subject", admin, (c) => {
+-		const email = deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
++		const email = deps.subjects.currentSubject();
+ 		const verified = deps.subjects.isVerified(email);
+@@ -48,3 +42,3 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
+ 
+-	const currentKey = (): string => deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
++	const currentKey = (): string => deps.subjects.currentSubject();
+ 
+@@ -98,3 +92,3 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
+ 		};
+-		const email = body.email ?? deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
++		const email = body.email ?? deps.subjects.currentSubject();
+ 		const method = body.method ?? "click_through_link";
+diff --git a/server/src/admin/tokens.ts b/server/src/admin/tokens.ts
+index a058377..04e95f2 100644
+--- a/server/src/admin/tokens.ts
++++ b/server/src/admin/tokens.ts
+@@ -17,3 +17,2 @@ export interface AdminTokenDeps {
+ 	tokens: TokensRepo;
+-	defaultSubject: string;
+ }
+@@ -30,3 +29,3 @@ export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
+ 	const requireVerifiedSubject = (): void => {
+-		const current = deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
++		const current = deps.subjects.currentSubject();
+ 		if (!deps.subjects.isVerified(current)) {
+diff --git a/server/src/app.ts b/server/src/app.ts
+index 5d57bef..24937c2 100644
+--- a/server/src/app.ts
++++ b/server/src/app.ts
+@@ -11,3 +11,2 @@ import type { PdfParser } from "./adapters/pdf_parser.js";
+ import type { PublicFetch } from "./adapters/public_fetch.js";
+-import type { Synthesizer } from "./adapters/synthesizer.js";
+ import { mountAdminRoutes } from "./admin/routes.js";
+@@ -31,3 +30,2 @@ export type LogLine = { event: string } & Record<string, unknown>;
+ export interface BuildAppDeps {
+-	subject: string;
+ 	operatorUrl: string;
+@@ -42,3 +40,2 @@ export interface BuildAppDeps {
+ 	mailer: Mailer;
+-	synthesizer: Synthesizer;
+ 	pdfParser: PdfParser;
+diff --git a/server/src/cli/index.ts b/server/src/cli/index.ts
+index a91e00a..3af0018 100644
+--- a/server/src/cli/index.ts
++++ b/server/src/cli/index.ts
+@@ -53,2 +53,8 @@ export function runCli(argv: string[], depsIn?: Partial<CliDeps>): void {
+ 
++	// Only a command that writes a claim for the subject may create the subject row.
++	function currentSubject(): string {
++		if (config.subject) subjects.seedSubject(config.subject);
++		return subjects.currentSubject();
++	}
++
+ 	function fail(message: string): never {
+@@ -106,3 +112,3 @@ visibility: public | permissioned | confidential (needs a disclosure) | private
+ 			claim_id: `clm_${randomBytes(8).toString("hex")}`,
+-			subject: subjects.getCurrentSubject() ?? config.subject,
++			subject: currentSubject(),
+ 			attestation: { level: "self_attested" },
+diff --git a/server/src/compose.ts b/server/src/compose.ts
+index a1cbb77..8b0cab8 100644
+--- a/server/src/compose.ts
++++ b/server/src/compose.ts
+@@ -6,3 +6,2 @@ import { type PdfParser, UnpdfParser } from "./adapters/pdf_parser.js";
+ import { type PublicFetch, createPublicFetch } from "./adapters/public_fetch.js";
+-import { StubSynthesizer } from "./adapters/synthesizer.js";
+ import { type LogLine, buildApp } from "./app.js";
+@@ -50,2 +49,4 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
+ 	const subjects = new SubjectRepo(db);
++	// The setting names the subject of a new database; afterwards the database is the source.
++	if (config.subject) subjects.seedSubject(config.subject);
+ 	const adminTokens = new AdminTokensRepo(db);
+@@ -58,3 +59,2 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
+ 	const app = buildApp({
+-		subject: config.subject,
+ 		operatorUrl: config.operatorUrl,
+@@ -69,3 +69,2 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
+ 		mailer,
+-		synthesizer: new StubSynthesizer(),
+ 		pdfParser: overrides.pdfParser ?? new UnpdfParser(),
+diff --git a/server/src/domain/validators.ts b/server/src/domain/validators.ts
+index c3c5259..e2cfd13 100644
+--- a/server/src/domain/validators.ts
++++ b/server/src/domain/validators.ts
+@@ -242,5 +242,3 @@ const narrativeValueZ = z.object({
+ 
+-// Exported as part of #15: ImportPipeline.validateOrFallback() uses this to
+-// per-type-validate drafts before persisting and to fall back to a
+-// `narrative` wrapper when the value text doesn't fit a structured type.
++// The value schema of one claim type, for a caller that needs the fields and not a whole claim.
+ export function getValueValidator(type: string): z.ZodTypeAny | undefined {
+@@ -324,18 +322 @@ export function parseCareer(input: unknown): Career {
+ }
+-
+-// #7 handle validator (hosted deployments). RFC 1035 DNS label rules:
+-// - 1..63 chars
+-// - LDH set: ASCII letters, digits, hyphen
+-// - No leading or trailing hyphen
+-// Letters are lowercase by convention; we lowercase before validating so users can paste
+-// mixed-case input.
+-const DNS_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+-
+-export function parseDnsLabel(input: unknown): string {
+-	if (typeof input !== "string") throw new Error("handle must be a string");
+-	const lower = input.toLowerCase();
+-	if (!DNS_LABEL.test(lower)) {
+-		throw new Error("handle must match RFC 1035 DNS label rules (a-z, 0-9, -; 1..63 chars; no leading/trailing hyphen)");
+-	}
+-	return lower;
+-}
+diff --git a/server/src/mcp/auth.ts b/server/src/mcp/auth.ts
+index bda92be..0580203 100644
+--- a/server/src/mcp/auth.ts
++++ b/server/src/mcp/auth.ts
+@@ -39,7 +39 @@ function readPathToken(req: Request): string | undefined {
+ }
+-
+-// §9.5 — tokens in Referer MUST NOT be honored. This helper exists to make the policy explicit;
+-// extractToken already never reads Referer, but call sites that read other headers should not look there either.
+-export function refererTokenIsIgnored(_req: Request): true {
+-	return true;
+-}
+diff --git a/server/src/mcp/transport.ts b/server/src/mcp/transport.ts
+index 7bc5691..46a68cf 100644
+--- a/server/src/mcp/transport.ts
++++ b/server/src/mcp/transport.ts
+@@ -9,3 +9,2 @@ import type { SubjectRepo } from "../storage/subject.repo.js";
+ import type { TokensRepo } from "../storage/tokens.repo.js";
+-import type { Synthesizer } from "../adapters/synthesizer.js";
+ import type { IpGuardRepo } from "../storage/ip_guard.repo.js";
+@@ -20,2 +19,3 @@ import { readSchemaResource } from "../resources/schema.js";
+ import { readServerInfoResource } from "../resources/server_info.js";
++import type { RequestAuth, ToolContext } from "../tools/context.js";
+ 
+@@ -77,3 +77,2 @@ const RESOURCES = [
+ export interface McpRouteDeps {
+-	subject: string;
+ 	operatorUrl: string;
+@@ -84,3 +83,2 @@ export interface McpRouteDeps {
+ 	subjects: SubjectRepo;
+-	synthesizer: Synthesizer;
+ 	rateLimit: { window_ms: number; max: number };
+@@ -93,9 +91,2 @@ export interface McpRouteDeps {
+ 
+-interface AuthState {
+-	authenticated: boolean;
+-	token_id: string | null;
+-	audience_hint?: string;
+-	purpose?: string;
+-}
+-
+ // Simple in-memory token bucket per source (IP for unauth; token_id for auth).
+@@ -155,3 +146,3 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
+ 		}
+-		const auth: AuthState =
++		const auth: RequestAuth =
+ 			authResult instanceof CairnError ? { authenticated: false, token_id: null } : authResult;
+@@ -192,3 +183,3 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
+ 
+-function resolveAuth(deps: McpRouteDeps, token: string | undefined): AuthState | CairnError {
++function resolveAuth(deps: McpRouteDeps, token: string | undefined): RequestAuth | CairnError {
+ 	if (!token) return { authenticated: false, token_id: null };
+@@ -212,3 +203,3 @@ function resolveAuth(deps: McpRouteDeps, token: string | undefined): AuthState |
+ 
+-async function dispatch(deps: McpRouteDeps, payload: any, auth: AuthState): Promise<unknown> {
++async function dispatch(deps: McpRouteDeps, payload: any, auth: RequestAuth): Promise<unknown> {
+ 	const method = payload.method as string;
+@@ -228,5 +219,11 @@ async function dispatch(deps: McpRouteDeps, payload: any, auth: AuthState): Prom
+ 	}
+-	// #7 change-email: the current subject may differ from the config-time `deps.subject`
+-	// (initial bootstrap value) after a change-email cascade. Honour the dynamic pointer.
+-	const currentSubject = deps.subjects.getCurrentSubject() ?? deps.subject;
++	// Built per request: the subject may have changed since the process started.
++	const ctx: ToolContext = {
++		subject: deps.subjects.currentSubject(),
++		operatorUrl: deps.operatorUrl,
++		claims: deps.claims,
++		audit: deps.audit,
++		auth,
++		requestId: String(payload.id),
++	};
+ 
+@@ -234,3 +231,3 @@ async function dispatch(deps: McpRouteDeps, payload: any, auth: AuthState): Prom
+ 		// Subject verification gate (§4.1).
+-		if (!deps.subjects.isVerified(currentSubject)) {
++		if (!deps.subjects.isVerified(ctx.subject)) {
+ 			throw new CairnError("subject_unverified", "subject email not yet verified");
+@@ -238,3 +235,3 @@ async function dispatch(deps: McpRouteDeps, payload: any, auth: AuthState): Prom
+ 		const { name, arguments: args } = payload.params ?? {};
+-		return await callTool(deps, name, args, auth, payload.id);
++		return await callTool(ctx, name, args);
+ 	}
+@@ -251,6 +248,6 @@ async function dispatch(deps: McpRouteDeps, payload: any, auth: AuthState): Prom
+ 		if (uri === "cairn://identity") {
+-			if (!deps.subjects.isVerified(currentSubject)) {
++			if (!deps.subjects.isVerified(ctx.subject)) {
+ 				throw new CairnError("subject_unverified", "subject email not yet verified");
+ 			}
+-			return readIdentityResource({ ...deps, subject: currentSubject }, auth);
++			return readIdentityResource(ctx);
+ 		}
+@@ -262,9 +259,6 @@ async function dispatch(deps: McpRouteDeps, payload: any, auth: AuthState): Prom
+ async function callTool(
+-	deps: McpRouteDeps,
++	ctx: ToolContext,
+ 	name: string,
+ 	args: any,
+-	auth: AuthState,
+-	requestId: string | number,
+ ): Promise<{ content: any[]; structuredContent: unknown; isError?: boolean }> {
+-	const ctx = { deps, auth, requestId: typeof requestId === "string" ? requestId : String(requestId) };
+ 	switch (name) {
+@@ -316,8 +310,2 @@ function rpcError(id: string | number | null, err: CairnError) {
+ 
+-export interface ToolContext {
+-	deps: McpRouteDeps;
+-	auth: AuthState;
+-	requestId: string;
+-}
+-
+ export function makeRequestId(): string {
+diff --git a/server/src/resources/identity.ts b/server/src/resources/identity.ts
+index e95c83c..06a5734 100644
+--- a/server/src/resources/identity.ts
++++ b/server/src/resources/identity.ts
+@@ -2,7 +2,7 @@
+ import { CairnError } from "../domain/errors.js";
+-import type { McpRouteDeps } from "../mcp/transport.js";
+-import { type AuthState, filterByVisibility } from "../domain/visibility.js";
++import { filterByVisibility } from "../domain/visibility.js";
++import type { ToolContext } from "../tools/context.js";
+ 
+-export function readIdentityResource(deps: McpRouteDeps, auth: AuthState) {
+-	const claim = filterByVisibility(deps.claims.list({ type: "identity" }), auth)[0];
++export function readIdentityResource(ctx: ToolContext) {
++	const claim = filterByVisibility(ctx.claims.list({ type: "identity" }), ctx.auth)[0];
+ 	if (!claim) {
+diff --git a/server/src/storage/subject.repo.ts b/server/src/storage/subject.repo.ts
+index 68664d0..de9544e 100644
+--- a/server/src/storage/subject.repo.ts
++++ b/server/src/storage/subject.repo.ts
+@@ -30,2 +30,11 @@ export class SubjectRepo {
+ 
++	// The one answer to "who is the subject now". The SUBJECT setting only seeds a new database.
++	currentSubject(): string {
++		const email = this.getCurrentSubject();
++		if (email === null) {
++			throw new Error("no subject is set: set SUBJECT before the first start, or run `cairn admin bootstrap --subject <email>`");
++		}
++		return email;
++	}
++
+ 	setCurrentSubject(email: string): void {
+@@ -41,9 +50,2 @@ export class SubjectRepo {
+ 
+-	countPendingEndorsementChallenges(): number {
+-		const row = this.db
+-			.prepare(`SELECT COUNT(*) AS n FROM endorsement_challenges WHERE consumed = 0`)
+-			.get() as { n: number };
+-		return row.n;
+-	}
+-
+ 	deleteAllPendingEndorsementChallenges(): void {
+diff --git a/server/src/storage/tokens.repo.ts b/server/src/storage/tokens.repo.ts
+index c2aff21..9091a67 100644
+--- a/server/src/storage/tokens.repo.ts
++++ b/server/src/storage/tokens.repo.ts
+@@ -12,3 +12,2 @@ export class TokensRepo {
+ 		purpose?: string;
+-		revoked?: boolean;
+ 	}): { token: string; token_id: string } {
+@@ -21,3 +20,3 @@ export class TokensRepo {
+ 				`INSERT INTO tokens (token_id, token_hash, expires_at, audience_hint, purpose, revoked, created_at)
+-				 VALUES (?, ?, ?, ?, ?, ?, ?)`,
++				 VALUES (?, ?, ?, ?, ?, 0, ?)`,
+ 			)
+@@ -29,3 +28,2 @@ export class TokensRepo {
+ 				opts.purpose ?? null,
+-				opts.revoked ? 1 : 0,
+ 				new Date().toISOString(),
+diff --git a/server/src/tools/context.ts b/server/src/tools/context.ts
+new file mode 100644
+index 0000000..d35593c
+--- /dev/null
++++ b/server/src/tools/context.ts
+@@ -0,0 +1,20 @@
++// What one tool call or one identity read may use. Built per request by the transport, so that
++// the subject and the caller are those of this request and never of the process start.
++import type { AuthState } from "../domain/visibility.js";
++import type { AuditRepo } from "../storage/audit.repo.js";
++import type { ClaimsRepo } from "../storage/claims.repo.js";
++
++export interface RequestAuth extends AuthState {
++	token_id: string | null;
++	audience_hint?: string;
++	purpose?: string;
++}
++
++export interface ToolContext {
++	subject: string;
++	operatorUrl: string;
++	claims: ClaimsRepo;
++	audit: AuditRepo;
++	auth: RequestAuth;
++	requestId: string;
++}
+diff --git a/server/src/tools/get_claim.ts b/server/src/tools/get_claim.ts
+index 5bd0de9..b35dbdf 100644
+--- a/server/src/tools/get_claim.ts
++++ b/server/src/tools/get_claim.ts
+@@ -3,3 +3,3 @@ import { z } from "zod";
+ import { CairnError } from "../domain/errors.js";
+-import type { ToolContext } from "../mcp/transport.js";
++import type { ToolContext } from "./context.js";
+ import { isVisible } from "../domain/visibility.js";
+@@ -15,3 +15,3 @@ export async function handleGetClaim(ctx: ToolContext, args: unknown) {
+ 
+-	const claim = ctx.deps.claims.get(claim_id);
++	const claim = ctx.claims.get(claim_id);
+ 	if (!claim) {
+@@ -23,3 +23,3 @@ export async function handleGetClaim(ctx: ToolContext, args: unknown) {
+ 
+-	ctx.deps.audit.record({
++	ctx.audit.record({
+ 		request_id: ctx.requestId,
+diff --git a/server/src/tools/list_claims.ts b/server/src/tools/list_claims.ts
+index 59daa7e..4def5a0 100644
+--- a/server/src/tools/list_claims.ts
++++ b/server/src/tools/list_claims.ts
+@@ -3,3 +3,3 @@ import { z } from "zod";
+ import { CairnError } from "../domain/errors.js";
+-import type { ToolContext } from "../mcp/transport.js";
++import type { ToolContext } from "./context.js";
+ import { filterByVisibility } from "../domain/visibility.js";
+@@ -29,3 +29,3 @@ export async function handleListClaims(ctx: ToolContext, args: unknown) {
+ 	// Fetch one extra to determine whether more remain (so we can emit next_cursor).
+-	const fetched = ctx.deps.claims.list({
++	const fetched = ctx.claims.list({
+ 		type: opts.type,
+@@ -43,3 +43,3 @@ export async function handleListClaims(ctx: ToolContext, args: unknown) {
+ 
+-	ctx.deps.audit.record({
++	ctx.audit.record({
+ 		request_id: ctx.requestId,
+diff --git a/server/src/tools/query_career.ts b/server/src/tools/query_career.ts
+index 4a34bbc..f9d52b8 100644
+--- a/server/src/tools/query_career.ts
++++ b/server/src/tools/query_career.ts
+@@ -2,4 +2,5 @@
+ import { z } from "zod";
++import { StubSynthesizer } from "../adapters/synthesizer.js";
+ import { CairnError } from "../domain/errors.js";
+-import type { ToolContext } from "../mcp/transport.js";
++import type { ToolContext } from "./context.js";
+ import { filterByVisibility } from "../domain/visibility.js";
+@@ -19,2 +20,4 @@ const ArgsZ = z.object({
+ 
++const synthesizer = new StubSynthesizer();
++
+ export async function handleQueryCareer(ctx: ToolContext, args: unknown) {
+@@ -26,3 +29,3 @@ export async function handleQueryCareer(ctx: ToolContext, args: unknown) {
+ 
+-	const all = ctx.deps.claims.list();
++	const all = ctx.claims.list();
+ 	const visible = filterByVisibility(all, { authenticated: ctx.auth.authenticated });
+@@ -31,7 +34,7 @@ export async function handleQueryCareer(ctx: ToolContext, args: unknown) {
+ 	// derived_from MUST only reference IDs in `visible`.
+-	const result = ctx.deps.synthesizer.select({
++	const result = synthesizer.select({
+ 		information_needed,
+ 		visible_claims: visible,
+-		subject: ctx.deps.subject,
+-		derived_by: ctx.deps.operatorUrl,
++		subject: ctx.subject,
++		derived_by: ctx.operatorUrl,
+ 		role_context: client?.role_context,
+@@ -45,3 +48,3 @@ export async function handleQueryCareer(ctx: ToolContext, args: unknown) {
+ 
+-	ctx.deps.audit.record({
++	ctx.audit.record({
+ 		request_id: ctx.requestId,
+diff --git a/server/src/verification/endorser.ts b/server/src/verification/endorser.ts
+index 8dc1957..4d7e0f3 100644
+--- a/server/src/verification/endorser.ts
++++ b/server/src/verification/endorser.ts
+@@ -13,3 +13,2 @@ interface EndorserDeps {
+ 	operatorUrl: string;
+-	subject: string;
+ }
+@@ -30,3 +29,3 @@ export async function handleEndorsementStart(
+ 	const summary = typeof valueAny.summary === "string" ? valueAny.summary : "";
+-	const currentSubject = deps.subjects.getCurrentSubject() ?? deps.subject;
++	const currentSubject = deps.subjects.currentSubject();
+ 	const link = `${deps.operatorUrl}/admin/api/endorsement/complete?challenge=${challenge}`;
+@@ -55,3 +54,3 @@ export function handleEndorsementComplete(
+ 	// #7 dynamic subject: endorsements attach to the current subject email at completion time.
+-	const currentSubject = deps.subjects.getCurrentSubject() ?? deps.subject;
++	const currentSubject = deps.subjects.currentSubject();
+ 

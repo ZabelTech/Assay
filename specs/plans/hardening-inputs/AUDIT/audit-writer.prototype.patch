@@ -1,0 +1,650 @@
+diff --git a/server/src/admin/audit.ts b/server/src/admin/audit.ts
+index 661272a..a858e39 100644
+--- a/server/src/admin/audit.ts
++++ b/server/src/admin/audit.ts
+@@ -7,20 +7,15 @@
+ //                                   (token issue/revoke, claim CRUD, etc.).
+ import type { Hono } from "hono";
+ import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
+-import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
+ import type { AuditRepo } from "../storage/audit.repo.js";
+-import { requireAdmin } from "./auth.js";
+ 
+ export interface AdminAuditDeps {
+-	adminTokens: AdminTokensRepo;
+ 	audit: AuditRepo;
+ 	adminAudit: AdminAuditRepo;
+ }
+ 
+ export function mountAdminAuditRoutes(app: Hono, deps: AdminAuditDeps): void {
+-	const admin = requireAdmin(deps.adminTokens);
+-
+-	app.get("/admin/api/audit", admin, (c) => {
++	app.get("/admin/api/audit", (c) => {
+ 		const entries = deps.audit.list({
+ 			token_id: c.req.query("token_id"),
+ 			since: c.req.query("since"),
+@@ -29,7 +24,7 @@ export function mountAdminAuditRoutes(app: Hono, deps: AdminAuditDeps): void {
+ 		return c.json({ entries });
+ 	});
+ 
+-	app.get("/admin/api/admin_audit", admin, (c) => {
++	app.get("/admin/api/admin_audit", (c) => {
+ 		const entries = deps.adminAudit.list({
+ 			action: c.req.query("action"),
+ 			since: c.req.query("since"),
+diff --git a/server/src/admin/auth.ts b/server/src/admin/auth.ts
+index a1d82bc..50f64fa 100644
+--- a/server/src/admin/auth.ts
++++ b/server/src/admin/auth.ts
+@@ -2,9 +2,20 @@
+ // Strictly separate from MCP token auth: admin tokens MUST NOT authenticate /mcp requests, and
+ // MCP tokens (`?t=`, `/t/`, or `Authorization: Bearer` for an MCP token) MUST NOT authenticate here.
+ import type { MiddlewareHandler } from "hono";
+-import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
++import type { AdminAuditRecord } from "../storage/admin_audit.repo.js";
++import { type AdminTokensRepo, adminTokenId } from "../storage/admin_tokens.repo.js";
+ import { CairnError } from "../domain/errors.js";
+ 
++declare module "hono" {
++	interface ContextVariableMap {
++		// Set by requireAdmin when the token is accepted. The id of the token, never the token.
++		adminTokenId?: string;
++		// Set by the audit writer in routes.ts. A handler calls it at the place of the change,
++		// as the last statement of its transaction if it has one, to name what it did.
++		audit: (record: AdminAuditRecord) => void;
++	}
++}
++
+ // Local-dev escape hatch: when DEV_BYPASS_ADMIN_AUTH is truthy, the middleware
+ // admits every request without checking the bearer. Intended for running the
+ // web frontend at /app on a developer's machine; index.ts logs a loud warning
+@@ -14,7 +25,7 @@ export function isAdminAuthBypassed(env: NodeJS.ProcessEnv = process.env): boole
+ 	return v === "1" || v === "true";
+ }
+ 
+-export function requireAdmin(adminTokens: AdminTokensRepo): MiddlewareHandler {
++export function requireAdmin(deps: { adminTokens: AdminTokensRepo }): MiddlewareHandler {
+ 	return async (c, next) => {
+ 		if (isAdminAuthBypassed()) {
+ 			await next();
+@@ -24,8 +35,9 @@ export function requireAdmin(adminTokens: AdminTokensRepo): MiddlewareHandler {
+ 		const match = /^Bearer\s+(.+)$/i.exec(header);
+ 		if (!match) throw new CairnError("unauthorized_admin", "missing admin bearer");
+ 		const token = match[1]!.trim();
+-		const status = adminTokens.check(token);
++		const status = deps.adminTokens.check(token);
+ 		if (status !== "valid") throw new CairnError("unauthorized_admin", "admin token not accepted");
++		c.set("adminTokenId", adminTokenId(token));
+ 		await next();
+ 	};
+ }
+diff --git a/server/src/admin/claims.ts b/server/src/admin/claims.ts
+index e253b17..b620315 100644
+--- a/server/src/admin/claims.ts
++++ b/server/src/admin/claims.ts
+@@ -7,27 +7,20 @@ import type { Hono } from "hono";
+ import { randomBytes } from "node:crypto";
+ import type { ClaimsRepo } from "../storage/claims.repo.js";
+ import type { SubjectRepo } from "../storage/subject.repo.js";
+-import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
+-import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
+ import type { Claim, Visibility } from "../domain/types.js";
+ import { parseClaim } from "../domain/validators.js";
+ import { CairnError } from "../domain/errors.js";
+-import { requireAdmin } from "./auth.js";
+ import { readJsonObject } from "./body.js";
+ 
+ export interface AdminClaimDeps {
+ 	claims: ClaimsRepo;
+ 	subjects: SubjectRepo;
+-	adminTokens: AdminTokensRepo;
+-	adminAudit: AdminAuditRepo;
+ }
+ 
+ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
+-	const admin = requireAdmin(deps.adminTokens);
+-
+ 	const currentSubject = (): string => deps.subjects.currentSubject();
+ 
+-	app.post("/admin/api/claims", admin, async (c) => {
++	app.post("/admin/api/claims", async (c) => {
+ 		const body = await readJsonObject(c);
+ 		const type = body.type;
+ 		const value = body.value;
+@@ -60,7 +53,7 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
+ 			throw new CairnError("malformed_input", err instanceof Error ? err.message : String(err));
+ 		}
+ 		deps.claims.insert(claim);
+-		deps.adminAudit.record({
++		c.var.audit({
+ 			action: "claim.create",
+ 			target: claim.claim_id,
+ 			details: { type: claim.type, visibility: claim.visibility },
+@@ -68,7 +61,7 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
+ 		return c.json({ claim }, 201);
+ 	});
+ 
+-	app.get("/admin/api/claims", admin, (c) => {
++	app.get("/admin/api/claims", (c) => {
+ 		const type = c.req.query("type") ?? undefined;
+ 		const rawLimit = c.req.query("limit");
+ 		const limit = rawLimit === undefined ? undefined : Number(rawLimit);
+@@ -77,13 +70,13 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
+ 		return c.json({ claims });
+ 	});
+ 
+-	app.get("/admin/api/claims/:claim_id", admin, (c) => {
++	app.get("/admin/api/claims/:claim_id", (c) => {
+ 		const claim = deps.claims.get(c.req.param("claim_id"));
+ 		if (!claim) throw new CairnError("claim_not_found", "claim not found");
+ 		return c.json({ claim });
+ 	});
+ 
+-	app.put("/admin/api/claims/:claim_id", admin, async (c) => {
++	app.put("/admin/api/claims/:claim_id", async (c) => {
+ 		const id = c.req.param("claim_id");
+ 		const existing = deps.claims.get(id);
+ 		if (!existing) throw new CairnError("claim_not_found", "claim not found");
+@@ -119,7 +112,7 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
+ 			}
+ 		}
+ 		deps.claims.insert(updated); // insert is upsert (INSERT OR REPLACE).
+-		deps.adminAudit.record({
++		c.var.audit({
+ 			action: "claim.update",
+ 			target: updated.claim_id,
+ 			details: { type: updated.type, visibility: updated.visibility, value_changed: valueTouched },
+@@ -127,11 +120,11 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
+ 		return c.json({ claim: updated });
+ 	});
+ 
+-	app.delete("/admin/api/claims/:claim_id", admin, (c) => {
++	app.delete("/admin/api/claims/:claim_id", (c) => {
+ 		const id = c.req.param("claim_id");
+ 		const ok = deps.claims.delete(id);
+ 		if (!ok) throw new CairnError("claim_not_found", "claim not found");
+-		deps.adminAudit.record({ action: "claim.delete", target: id });
++		c.var.audit({ action: "claim.delete", target: id });
+ 		return c.body(null, 204);
+ 	});
+ }
+diff --git a/server/src/admin/cv.ts b/server/src/admin/cv.ts
+index 6b10dfb..5a0f1f0 100644
+--- a/server/src/admin/cv.ts
++++ b/server/src/admin/cv.ts
+@@ -4,20 +4,15 @@ import type { Hono } from "hono";
+ import { writeCv } from "../domain/cv.js";
+ import { CairnError } from "../domain/errors.js";
+ import { filterByVisibility } from "../domain/visibility.js";
+-import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
+ import type { ClaimsRepo } from "../storage/claims.repo.js";
+-import { requireAdmin } from "./auth.js";
+ import { readJsonObject } from "./body.js";
+ 
+ export interface AdminCvDeps {
+-	adminTokens: AdminTokensRepo;
+ 	claims: ClaimsRepo;
+ }
+ 
+ export function mountAdminCvRoutes(app: Hono, deps: AdminCvDeps): void {
+-	const admin = requireAdmin(deps.adminTokens);
+-
+-	app.post("/admin/api/cv/compose", admin, async (c) => {
++	app.post("/admin/api/cv/compose", async (c) => {
+ 		const { job_description } = await readJsonObject(c);
+ 		const jobText = typeof job_description === "string" ? job_description : "";
+ 		if (!jobText.trim()) throw new CairnError("malformed_input", "job_description required");
+diff --git a/server/src/admin/endorsement.ts b/server/src/admin/endorsement.ts
+index 5b1aa05..870d318 100644
+--- a/server/src/admin/endorsement.ts
++++ b/server/src/admin/endorsement.ts
+@@ -4,17 +4,14 @@
+ // Solicitation requires completed subject verification (-32011 otherwise). Completion is
+ // unauthenticated — the emailed challenge token is the credential.
+ import type { Hono } from "hono";
+-import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
+ import type { ClaimsRepo } from "../storage/claims.repo.js";
+ import type { SubjectRepo } from "../storage/subject.repo.js";
+ import type { Mailer } from "../adapters/mailer.js";
+ import { handleEndorsementStart, handleEndorsementComplete } from "../verification/endorser.js";
+ import { CairnError } from "../domain/errors.js";
+-import { requireAdmin } from "./auth.js";
+ import { readJsonObject } from "./body.js";
+ 
+ export interface AdminEndorsementDeps {
+-	adminTokens: AdminTokensRepo;
+ 	subjects: SubjectRepo;
+ 	claims: ClaimsRepo;
+ 	mailer: Mailer;
+@@ -22,8 +19,6 @@ export interface AdminEndorsementDeps {
+ }
+ 
+ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDeps): void {
+-	const admin = requireAdmin(deps.adminTokens);
+-
+ 	const requireVerifiedSubject = (): void => {
+ 		const current = deps.subjects.currentSubject();
+ 		if (!deps.subjects.isVerified(current)) {
+@@ -31,7 +26,7 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
+ 		}
+ 	};
+ 
+-	app.post("/admin/api/endorsement/solicit", admin, async (c) => {
++	app.post("/admin/api/endorsement/solicit", async (c) => {
+ 		requireVerifiedSubject();
+ 		const body = (await readJsonObject(c)) as {
+ 			endorser_email?: string;
+@@ -40,10 +35,14 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
+ 		};
+ 		const result = await handleEndorsementStart(deps, body);
+ 		if (!result.ok) throw new CairnError("malformed_input", "endorser_email and value required");
++		c.var.audit({
++			action: "endorsement.solicit",
++			target: result.solicitation_id,
++		});
+ 		return c.json(result, 202);
+ 	});
+ 
+-	app.get("/admin/api/endorsement", admin, (c) => {
++	app.get("/admin/api/endorsement", (c) => {
+ 		const rows = deps.subjects.listEndorsementSolicitations();
+ 		return c.json({
+ 			solicitations: rows.map((r) => ({
+@@ -56,7 +55,7 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
+ 		});
+ 	});
+ 
+-	app.post("/admin/api/endorsement/:solicitation_id/resolicit", admin, async (c) => {
++	app.post("/admin/api/endorsement/:solicitation_id/resolicit", async (c) => {
+ 		const id = c.req.param("solicitation_id");
+ 		const sol = deps.subjects.findEndorsementSolicitation(id);
+ 		if (!sol) throw new CairnError("claim_not_found", "solicitation not found");
+@@ -73,6 +72,7 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
+ 			subject: `Confirm endorsement for ${currentSubject} (reminder)`,
+ 			body: `Reminder: you have been asked to endorse ${currentSubject}.\n\nConfirm: ${link}\n`,
+ 		});
++		c.var.audit({ action: "endorsement.resolicit", target: id });
+ 		return c.json({ ok: true }, 202);
+ 	});
+ 
+@@ -81,7 +81,8 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
+ 	app.get("/admin/api/endorsement/complete", (c) => {
+ 		const challenge = c.req.query("challenge");
+ 		const discloseLocal = c.req.query("disclose_local") === "1";
+-		const ok = handleEndorsementComplete(deps, { challenge, discloseLocal });
+-		return c.json({ ok }, ok ? 200 : 400);
++		const claim_id = handleEndorsementComplete(deps, { challenge, discloseLocal });
++		if (claim_id) c.var.audit({ action: "endorsement.complete", target: claim_id });
++		return c.json({ ok: Boolean(claim_id) }, claim_id ? 200 : 400);
+ 	});
+ }
+diff --git a/server/src/admin/routes.ts b/server/src/admin/routes.ts
+index 7eae67d..1e8758c 100644
+--- a/server/src/admin/routes.ts
++++ b/server/src/admin/routes.ts
+@@ -3,7 +3,11 @@
+ // unauthenticated because the email-delivered challenge is the credential.
+ import type { Hono } from "hono";
+ import { bodyLimit } from "hono/body-limit";
++import { routePath } from "hono/route";
+ import { CairnError } from "../domain/errors.js";
++import { clientIp } from "../mcp/client_ip.js";
++import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
++import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
+ import { type AdminAuditDeps, mountAdminAuditRoutes } from "./audit.js";
+ import { requireAdmin } from "./auth.js";
+ import { type AdminClaimDeps, mountAdminClaimRoutes } from "./claims.js";
+@@ -12,9 +16,23 @@ import { type AdminEndorsementDeps, mountAdminEndorsementRoutes } from "./endors
+ import { type AdminSubjectDeps, mountAdminSubjectRoutes } from "./subject.js";
+ import { type AdminTokenDeps, mountAdminTokenRoutes } from "./tokens.js";
+ 
++// What this file itself reads: the gate, the audit writer and the clock.
++interface AdminDoorDeps {
++	adminTokens: AdminTokensRepo;
++	adminAudit: AdminAuditRepo;
++	clientIpHeader?: string;
++	now: () => number;
++}
++
+ // Each module declares what it reads; the app's deps object must satisfy all of them. A module
+ // that needs one more port adds it to its own interface, and this file does not change.
+-export type AdminRouteDeps = AdminSubjectDeps & AdminClaimDeps & AdminEndorsementDeps & AdminTokenDeps & AdminAuditDeps & AdminCvDeps;
++export type AdminRouteDeps = AdminDoorDeps &
++	AdminSubjectDeps &
++	AdminClaimDeps &
++	AdminEndorsementDeps &
++	AdminTokenDeps &
++	AdminAuditDeps &
++	AdminCvDeps;
+ 
+ // Open by design: the mailed challenge is the credential. Every other method and path under
+ // /admin/api/ needs the admin token, including routes added later. The reason for each entry
+@@ -25,10 +43,13 @@ export const OPEN_ADMIN_ROUTES: ReadonlySet<string> = new Set([
+ 	"GET /admin/api/endorsement/complete",
+ ]);
+ 
++// A POST that changes nothing leaves no audit row. Every other method than GET and HEAD does.
++const READ_ONLY_POSTS: ReadonlySet<string> = new Set(["POST /admin/api/cv/compose"]);
++
+ export const ADMIN_MAX_BODY_BYTES = 128 * 1024;
+ 
+ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
+-	const admin = requireAdmin(deps.adminTokens);
++	const admin = requireAdmin(deps);
+ 
+ 	// Order matters: the gate needs no body, the limit reads one.
+ 	app.use("/admin/api/*", (c, next) =>
+@@ -46,7 +67,32 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
+ 		}),
+ 	);
+ 
+-	app.get("/admin/api/whoami", admin, (c) => {
++	// The one place that writes admin_audit for HTTP requests. A handler names what it did with
++	// c.var.audit(...); a request with the admin token that changes state and named nothing
++	// gets a row from its method and route. A request the gate (401) or the limit (413)
++	// refused never gets here.
++	app.use("/admin/api/*", async (c, next) => {
++		const tokenId = c.get("adminTokenId");
++		// Who: only for a request that carried the admin token. The address of somebody who
++		// clicked a mailed link is not kept.
++		const who = tokenId ? { token_id: tokenId, ip: clientIp(c, deps.clientIpHeader) } : {};
++		let named = false;
++		c.set("audit", (record) => {
++			named = true;
++			deps.adminAudit.record({ ...record, details: { ...record.details, ...who } });
++		});
++		await next();
++		const action = `${c.req.method} ${routePath(c, -1)}`;
++		const reading = c.req.method === "GET" || c.req.method === "HEAD" || READ_ONLY_POSTS.has(action);
++		if (named || !tokenId || reading) return;
++		deps.adminAudit.record({
++			action,
++			target: c.req.path,
++			details: { status: c.res.status, ...who },
++		});
++	});
++
++	app.get("/admin/api/whoami", (c) => {
+ 		const current = deps.subjects.currentSubject();
+ 		return c.json({
+ 			subject: current,
+diff --git a/server/src/admin/subject.ts b/server/src/admin/subject.ts
+index 94441ef..0b6da7c 100644
+--- a/server/src/admin/subject.ts
++++ b/server/src/admin/subject.ts
+@@ -8,15 +8,13 @@ import type { SubjectRepo } from "../storage/subject.repo.js";
+ import type { Mailer } from "../adapters/mailer.js";
+ import { handleSubjectVerifyStart, handleSubjectVerifyComplete } from "../verification/subject.js";
+ import { CairnError } from "../domain/errors.js";
+-import { requireAdmin } from "./auth.js";
+ import { readJsonObject } from "./body.js";
+-import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
++import type { AdminAuditRecord } from "../storage/admin_audit.repo.js";
+ 
+ export interface AdminSubjectDeps {
+ 	db: Database;
+ 	subjects: SubjectRepo;
+ 	claims: ClaimsRepo;
+-	adminTokens: AdminTokensRepo;
+ 	mailer: Mailer;
+ 	operatorUrl: string;
+ }
+@@ -27,14 +25,12 @@ interface PendingTarget {
+ }
+ 
+ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void {
+-	const admin = requireAdmin(deps.adminTokens);
+-
+ 	// Per-app pending-challenge registry. Used by /resend (which needs to repeat the most
+ 	// recent start) and tracked when /change-email kicks off a fresh challenge. Single-tenant
+ 	// v0; one app == one candidate, so a flat map keyed by current subject is enough.
+ 	const pendingByCurrent = new Map<string, PendingTarget>();
+ 
+-	app.get("/admin/api/subject", admin, (c) => {
++	app.get("/admin/api/subject", (c) => {
+ 		const email = deps.subjects.currentSubject();
+ 		const verified = deps.subjects.isVerified(email);
+ 		return c.json({ email, verified });
+@@ -61,7 +57,10 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
+ 		return undefined;
+ 	};
+ 
+-	const completeAndMaybeCascade = (body: { challenge?: string; email?: string; code?: string }): boolean => {
++	const completeAndMaybeCascade = (
++		body: { challenge?: string; email?: string; code?: string },
++		audit: (record: AdminAuditRecord) => void,
++	): boolean => {
+ 		const verifyingEmail = peekChallengeEmail(body);
+ 		if (!verifyingEmail) return false;
+ 		const ok = handleSubjectVerifyComplete(deps, body);
+@@ -70,22 +69,28 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
+ 		const oldSubject = deps.subjects.getCurrentSubject();
+ 		if (oldSubject && oldSubject !== verifyingEmail) {
+ 			// #7 change-email cascade. Atomic across claim rewrites, claim deletions, pending
+-			// endorsement removal, and the current_subject pointer update.
++			// endorsement removal, the current_subject pointer update and the audit row, which comes last.
+ 			const cascade = deps.db.transaction(() => {
+-				deps.claims.rewriteSelfAttestedSubject(oldSubject, verifyingEmail);
+-				deps.claims.deleteByAttestationLevel("email_attested");
+-				deps.subjects.deleteAllPendingEndorsementChallenges();
++				const claims_rewritten = deps.claims.rewriteSelfAttestedSubject(oldSubject, verifyingEmail);
++				const claims_deleted = deps.claims.deleteByAttestationLevel("email_attested");
++				const solicitations_deleted = deps.subjects.deleteAllPendingEndorsementChallenges();
+ 				deps.subjects.setCurrentSubject(verifyingEmail);
++				audit({
++					action: "subject.change",
++					target: verifyingEmail,
++					details: { old: oldSubject, claims_rewritten, claims_deleted, solicitations_deleted },
++				});
+ 			});
+ 			cascade();
+ 			pendingByCurrent.delete(oldSubject);
+-		} else if (!oldSubject) {
+-			deps.subjects.setCurrentSubject(verifyingEmail);
++		} else {
++			if (!oldSubject) deps.subjects.setCurrentSubject(verifyingEmail);
++			audit({ action: "subject.verify", target: verifyingEmail });
+ 		}
+ 		return true;
+ 	};
+ 
+-	app.post("/admin/api/subject/verify/start", admin, async (c) => {
++	app.post("/admin/api/subject/verify/start", async (c) => {
+ 		const body = (await readJsonObject(c)) as {
+ 			email?: string;
+ 			method?: "click_through_link" | "code_return";
+@@ -95,19 +100,21 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
+ 		const result = await handleSubjectVerifyStart(deps, { email, method });
+ 		if (!result.ok) throw new CairnError("malformed_input", "email and a known method required");
+ 		pendingByCurrent.set(currentKey(), { email, method });
++		c.var.audit({ action: "subject.verify_requested", target: email });
+ 		return c.json(result, 202);
+ 	});
+ 
+-	app.post("/admin/api/subject/verify/resend", admin, async (c) => {
++	app.post("/admin/api/subject/verify/resend", async (c) => {
+ 		const pending = pendingByCurrent.get(currentKey());
+ 		if (!pending) {
+ 			throw new CairnError("malformed_input", "no pending verification");
+ 		}
+ 		const result = await handleSubjectVerifyStart(deps, pending);
++		c.var.audit({ action: "subject.verify_requested", target: pending.email });
+ 		return c.json(result, 202);
+ 	});
+ 
+-	app.post("/admin/api/subject/change-email", admin, async (c) => {
++	app.post("/admin/api/subject/change-email", async (c) => {
+ 		const body = (await readJsonObject(c)) as { new_email?: string };
+ 		if (!body.new_email || typeof body.new_email !== "string") {
+ 			throw new CairnError("malformed_input", "new_email required");
+@@ -118,6 +125,7 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
+ 		const method = "click_through_link" as const;
+ 		const result = await handleSubjectVerifyStart(deps, { email: body.new_email, method });
+ 		pendingByCurrent.set(currentKey(), { email: body.new_email, method });
++		c.var.audit({ action: "subject.verify_requested", target: body.new_email });
+ 		return c.json(result, 202);
+ 	});
+ 
+@@ -125,12 +133,12 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
+ 	// (per §7.2.1's click-through-link pattern, the candidate clicks from email).
+ 	app.get("/admin/api/subject/verify/complete", (c) => {
+ 		const challenge = c.req.query("challenge");
+-		const ok = completeAndMaybeCascade({ challenge });
++		const ok = completeAndMaybeCascade({ challenge }, c.var.audit);
+ 		return c.json({ ok }, ok ? 200 : 400);
+ 	});
+ 	app.post("/admin/api/subject/verify/complete", async (c) => {
+ 		const body = (await readJsonObject(c)) as { email?: string; code?: string };
+-		const ok = completeAndMaybeCascade(body);
++		const ok = completeAndMaybeCascade(body, c.var.audit);
+ 		return c.json({ ok }, ok ? 200 : 400);
+ 	});
+ }
+diff --git a/server/src/admin/tokens.ts b/server/src/admin/tokens.ts
+index 04e95f2..5403813 100644
+--- a/server/src/admin/tokens.ts
++++ b/server/src/admin/tokens.ts
+@@ -2,19 +2,15 @@
+ // List returns both active and revoked tokens (audit context). Default expiry 90 days,
+ // caller-overridable up to MAX_EXPIRY_MS in the future.
+ import type { Hono } from "hono";
+-import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
+-import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
+ import type { SubjectRepo } from "../storage/subject.repo.js";
+ import type { TokensRepo } from "../storage/tokens.repo.js";
+ import { CairnError } from "../domain/errors.js";
+-import { requireAdmin } from "./auth.js";
+ import { readJsonObject } from "./body.js";
+ 
+ export interface AdminTokenDeps {
+-	adminTokens: AdminTokensRepo;
+-	adminAudit: AdminAuditRepo;
+ 	subjects: SubjectRepo;
+ 	tokens: TokensRepo;
++	now: () => number;
+ }
+ 
+ const NINETY_DAYS_MS = 90 * 86400_000;
+@@ -24,8 +20,6 @@ const NINETY_DAYS_MS = 90 * 86400_000;
+ export const MAX_EXPIRY_MS = 365 * 86400_000;
+ 
+ export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
+-	const admin = requireAdmin(deps.adminTokens);
+-
+ 	const requireVerifiedSubject = (): void => {
+ 		const current = deps.subjects.currentSubject();
+ 		if (!deps.subjects.isVerified(current)) {
+@@ -36,14 +30,14 @@ export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
+ 		}
+ 	};
+ 
+-	app.post("/admin/api/tokens", admin, async (c) => {
++	app.post("/admin/api/tokens", async (c) => {
+ 		requireVerifiedSubject();
+ 		const body = (await readJsonObject(c)) as {
+ 			expires_at?: string;
+ 			audience_hint?: string;
+ 			purpose?: string;
+ 		};
+-		const now = Date.now();
++		const now = deps.now();
+ 		const defaultExpiry = new Date(now + NINETY_DAYS_MS).toISOString();
+ 		let expires_at = body.expires_at ?? defaultExpiry;
+ 		if (body.expires_at !== undefined) {
+@@ -64,7 +58,7 @@ export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
+ 			audience_hint: body.audience_hint,
+ 			purpose: body.purpose,
+ 		});
+-		deps.adminAudit.record({
++		c.var.audit({
+ 			action: "token.issue",
+ 			target: token_id,
+ 			details: {
+@@ -85,17 +79,17 @@ export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
+ 		);
+ 	});
+ 
+-	app.get("/admin/api/tokens", admin, (c) => {
++	app.get("/admin/api/tokens", (c) => {
+ 		return c.json({ tokens: deps.tokens.list() });
+ 	});
+ 
+-	app.delete("/admin/api/tokens/:token_id", admin, (c) => {
++	app.delete("/admin/api/tokens/:token_id", (c) => {
+ 		// Idempotent: revoking an unknown or already-revoked token still returns 204. The
+ 		// candidate is signalling "this token must not work"; the operation either succeeds
+ 		// or was already-succeeded.
+ 		const token_id = c.req.param("token_id");
+ 		deps.tokens.revoke(token_id);
+-		deps.adminAudit.record({ action: "token.revoke", target: token_id });
++		c.var.audit({ action: "token.revoke", target: token_id });
+ 		return c.body(null, 204);
+ 	});
+ }
+diff --git a/server/src/storage/admin_tokens.repo.ts b/server/src/storage/admin_tokens.repo.ts
+index 9fd82ae..9cd78eb 100644
+--- a/server/src/storage/admin_tokens.repo.ts
++++ b/server/src/storage/admin_tokens.repo.ts
+@@ -33,6 +33,12 @@ export class AdminTokensRepo {
+ 	}
+ }
+ 
++// What logs and audit rows may show of an admin token: the first 12 hex characters of its
++// hash. It identifies the token and cannot be used to authenticate.
++export function adminTokenId(token: string): string {
++	return hashToken(token).slice(0, 12);
++}
++
+ function hashToken(token: string): string {
+ 	return createHash("sha256").update(token).digest("hex");
+ }
+diff --git a/server/src/storage/subject.repo.ts b/server/src/storage/subject.repo.ts
+index de9544e..7dc3f6b 100644
+--- a/server/src/storage/subject.repo.ts
++++ b/server/src/storage/subject.repo.ts
+@@ -48,10 +48,10 @@ export class SubjectRepo {
+ 			.run(email);
+ 	}
+ 
+-	deleteAllPendingEndorsementChallenges(): void {
++	deleteAllPendingEndorsementChallenges(): number {
+ 		// #7 change-email cascade: pending solicitations were initiated under the old subject
+-		// context and are no longer meaningful.
+-		this.db.prepare(`DELETE FROM endorsement_challenges WHERE consumed = 0`).run();
++		// context and are no longer meaningful. Returns how many were deleted.
++		return this.db.prepare(`DELETE FROM endorsement_challenges WHERE consumed = 0`).run().changes;
+ 	}
+ 
+ 	isVerified(email: string): boolean {
+diff --git a/server/src/verification/endorser.ts b/server/src/verification/endorser.ts
+index 4d7e0f3..0bc6c1b 100644
+--- a/server/src/verification/endorser.ts
++++ b/server/src/verification/endorser.ts
+@@ -40,13 +40,13 @@ export async function handleEndorsementStart(
+ export function handleEndorsementComplete(
+ 	deps: EndorserDeps,
+ 	input: { challenge?: string; discloseLocal?: boolean },
+-): boolean {
+-	if (!input.challenge) return false;
++): string | undefined {
++	if (!input.challenge) return undefined;
+ 	const consumed = deps.subjects.consumeEndorsementChallenge(input.challenge);
+-	if (!consumed) return false;
++	if (!consumed) return undefined;
+ 
+ 	const [local, domain] = consumed.endorser_email.split("@");
+-	if (!local || !domain) return false;
++	if (!local || !domain) return undefined;
+ 	const value = consumed.value as Record<string, unknown>;
+ 	const claim_id = `clm_endorsement_${randomBytes(6).toString("hex")}`;
+ 	const payload_hash = `sha256:${canonicalizeForHash(value)}`;
+@@ -82,7 +82,7 @@ export function handleEndorsementComplete(
+ 		updated_at: now,
+ 	};
+ 	deps.claims.insert(claim);
+-	return true;
++	return claim_id;
+ }
+ 
+ // Canonicalization for payload_hash. RFC 8785-style: deterministic key sort, no whitespace.

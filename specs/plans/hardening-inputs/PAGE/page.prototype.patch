@@ -1,0 +1,283 @@
+--- a/web/app.js
++++ b/web/app.js
+@@ -7,7 +7,20 @@
+ 	no_evidence: "Not shown",
+ 	conflict: "Conflict",
+ };
+-const SECTIONS = ["start", "waiting", "failed", "result"];
++const SECTIONS = ["start", "loading", "waiting", "failed", "result"];
++
++// Polling is fast while a normal assessment runs, then slow, then it ends. The server fails an
++// assessment at its own deadline; POLL_LIMIT_MS is the page's stop for a run that never reports
++// back, so it must stay longer than that deadline.
++const POLL_FAST_MS = 2500;
++const POLL_FAST_FOR_MS = 2 * 60 * 1000;
++const POLL_SLOW_MS = 10000;
++const POLL_LIMIT_MS = 10 * 60 * 1000;
++const MAX_MISSES = 3;
++// A request that the visitor waits for in a view with nothing else to do gets this long.
++const REQUEST_MS = 15000;
++const STILL_RUNNING =
++	"This is taking much longer than it should. Reload this page later to see whether it has finished.";
+ 
+ function el(tag, className, text) {
+ 	const node = document.createElement(tag);
+@@ -16,8 +29,16 @@
+ 	return node;
+ }
+ 
+-function show(section) {
++// The first view is the page itself. Every later one replaces what the visitor was reading, so
++// focus moves to its heading and the status line tells assistive technology what the heading does not.
++let shown;
++function show(section, status) {
+ 	for (const id of SECTIONS) $(id).hidden = id !== section;
++	if (shown && shown !== section) {
++		$(section).querySelector("h1").focus();
++		$("status").textContent = status;
++	}
++	shown = section;
+ }
+ 
+ async function api(path, options) {
+@@ -28,25 +49,45 @@
+ 		throw new Error("No connection. Please check your network and try again.");
+ 	}
+ 	const body = await res.json().catch(() => ({}));
+-	if (!res.ok) throw new Error(body.error ?? "Something went wrong. Please try again.");
++	if (!res.ok) {
++		const err = new Error(body.error ?? "Something went wrong. Please try again.");
++		err.status = res.status;
++		throw err;
++	}
+ 	return body;
+ }
+ 
++// A request without an answer after REQUEST_MS counts as failed: a poll and the read of an entry.
++async function answered(path) {
++	const limit = new AbortController();
++	const timer = setTimeout(() => limit.abort(), REQUEST_MS);
++	try {
++		return await api(path, { signal: limit.signal });
++	} finally {
++		clearTimeout(timer);
++	}
++}
++
++// The server has answered, and it would answer the same again: asking once more is pointless.
++const permanent = (err) =>
++	err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429;
++
+ const webLink = (url) => (/^https?:\/\//i.test(url) ? url : undefined);
+ 
+ function showFailure(message) {
+ 	$("failure").textContent = message;
+-	show("failed");
++	show("failed", message);
+ }
+ 
+ const publicId = () => /^#job-([0-9a-f]{32})$/.exec(location.hash)?.[1];
+ const matchId = () => /^#([0-9a-f]{32})$/.exec(location.hash)?.[1];
+ 
+ // A highscore entry: assessment, original and conversation, read-only.
+-async function openPublic(id) {
++async function openPublic(id, mine) {
++	show("loading", "");
+ 	try {
+-		const match = await api(`/api/highscores/${id}`);
+-		if (publicId() !== id) return;
++		const match = await answered(`/api/highscores/${id}`);
++		if (mine !== visit) return;
+ 		showResult(match);
+ 		showSource(id, match.source);
+ 		$("ask").hidden = true;
+@@ -54,29 +95,39 @@
+ 		$("follow-up").hidden = match.messages.length === 0;
+ 		scrollTo(0, 0);
+ 	} catch (err) {
+-		if (publicId() === id) showFailure(err.message);
++		if (mine === visit) showFailure(err.message);
+ 	}
+ }
+ 
++// Each navigation is a new visit. An older visit notices and ends, and its late answer is dropped.
++let visit = 0;
++
+ async function openMatch() {
+-	if (publicId()) return openPublic(publicId());
++	const mine = ++visit;
++	if (publicId()) return openPublic(publicId(), mine);
+ 	const id = matchId();
+ 	if (!id) {
+ 		showHighscores();
+-		return show("start");
++		return show("start", "");
+ 	}
+-	show("waiting");
+-	for (let misses = 0; matchId() === id; ) {
++	show("waiting", "This takes about a minute.");
++	const started = Date.now();
++	for (let misses = 0; mine === visit; ) {
+ 		try {
+-			const match = await api(`/api/match/${id}`);
++			const match = await answered(`/api/match/${id}`);
++			if (mine !== visit) return;
+ 			misses = 0;
+ 			if (match.status === "failed") return showFailure(match.error);
+ 			if (match.status === "done") return showResult(match);
+ 		} catch (err) {
+-			// A single dropped poll should not throw away a running assessment.
+-			if (++misses === 3) return showFailure(err.message);
++			if (mine !== visit) return;
++			// A single dropped poll should not throw away a running assessment. A 404 will not change.
++			if (permanent(err) || ++misses === MAX_MISSES) return showFailure(err.message);
+ 		}
+-		await new Promise((resolve) => setTimeout(resolve, 2500));
++		const waited = Date.now() - started;
++		const wait = waited < POLL_FAST_FOR_MS ? POLL_FAST_MS : POLL_SLOW_MS;
++		if (waited + wait > POLL_LIMIT_MS) return showFailure(STILL_RUNNING);
++		await new Promise((resolve) => setTimeout(resolve, wait));
+ 	}
+ }
+ 
+@@ -149,7 +200,7 @@
+ 		}),
+ 	);
+ 	$("messages").replaceChildren(...messages.map((m) => el("li", m.role, m.content)));
+-	show("result");
++	show("result", `The assessment is ready: ${result.overall} out of 100.`);
+ }
+ 
+ function categoryItem(category) {
+@@ -233,6 +284,7 @@
+ 	const input = $("question-text");
+ 	const question = input.value.trim();
+ 	if (!question) return;
++	const asking = visit;
+ 	submitting(event.target, "ask-error", async () => {
+ 		const asked = el("li", "user", question);
+ 		const pending = el("li", "assistant", "…");
+@@ -246,6 +298,8 @@
+ 			});
+ 			pending.textContent = answer;
+ 		} catch (err) {
++			// The visitor has opened another view since: the error has no place there.
++			if (asking !== visit) return;
+ 			// Hand the question back, unless the next one is already being typed.
+ 			if (!input.value) input.value = question;
+ 			asked.remove();
+--- a/web/index.html
++++ b/web/index.html
+@@ -27,10 +27,11 @@
+ 	</header>
+ 
+ 	<main>
++		<p id="status" class="visually-hidden" role="status"></p>
+ 		<section id="start">
+ 			<div class="hero">
+ 				<div>
+-					<h1>Career as an <em>endpoint.</em></h1>
++					<h1 tabindex="-1">Career as an <em>endpoint.</em></h1>
+ 					<p class="sub">This time, you send the PDF.</p>
+ 					<p class="lead">Drop in your job description. My career answers.</p>
+ 					<p class="lead">A score. A verdict on every requirement. And the gaps, including the ones I’d rather not lead with.</p>
+@@ -64,7 +65,7 @@
+ 			</div>
+ 
+ 			<form id="job" class="card">
+-				<p class="request"><b>POST</b> /job-description</p>
++				<p class="request" aria-hidden="true"><b>POST</b> /job-description</p>
+ 				<label id="drop" for="pdf">
+ 					<span id="file">Drop your PDF here</span>
+ 					<small>or click to choose one, up to 5 MB</small>
+@@ -85,43 +86,47 @@
+ 				<h2 id="highscore-title">Highscore</h2>
+ 				<p class="lead">Every job scored so far. Can yours take the crown?</p>
+ 				<div class="card">
+-					<p class="request"><b>GET</b> /highscores</p>
++					<p class="request" aria-hidden="true"><b>GET</b> /highscores</p>
+ 					<ol id="scores"></ol>
+ 					<p id="no-scores" hidden>Nobody yet. Be number one. 👑</p>
+ 				</div>
+ 			</section>
+ 		</section>
+ 
+-		<section id="waiting" hidden aria-live="polite">
+-			<h1>Reading your job description.</h1>
++		<section id="loading" hidden>
++			<h1 tabindex="-1">Opening the assessment.</h1>
++		</section>
++
++		<section id="waiting" hidden>
++			<h1 tabindex="-1">Reading your job description.</h1>
+ 			<p class="lead">All of it. Every requirement gets its own verdict.</p>
+ 			<p class="lead">Takes about a minute. Get a coffee, or bookmark this page and come back.</p>
+ 			<div class="progress"></div>
+ 		</section>
+ 
+ 		<section id="failed" hidden>
+-			<h1>Well, that didn’t work.</h1>
++			<h1 tabindex="-1">Well, that didn’t work.</h1>
+ 			<p class="lead" id="failure"></p>
+ 			<p><a href="/">Try again</a></p>
+ 		</section>
+ 
+ 		<article id="result" hidden>
+ 			<div class="card verdict">
+-				<p class="request"><b>GET</b> /fit</p>
++				<p class="request" aria-hidden="true"><b>GET</b> /fit</p>
+ 				<p class="overall"><span id="overall"></span><small>out of 100</small></p>
+-				<h1 id="title"></h1>
++				<h1 id="title" tabindex="-1"></h1>
+ 				<p id="summary"></p>
+ 			</div>
+ 
+ 			<section id="source" class="card" hidden>
+-				<p class="request"><b>GET</b> /job-description</p>
++				<p class="request" aria-hidden="true"><b>GET</b> /job-description</p>
+ 				<h2>The original</h2>
+ 				<a id="source-link" target="_blank" rel="noopener noreferrer nofollow"></a>
+ 				<p id="source-text"></p>
+ 			</section>
+ 
+ 			<section id="between" class="card">
+-				<p class="request"><b>GET</b> /between-the-lines</p>
++				<p class="request" aria-hidden="true"><b>GET</b> /between-the-lines</p>
+ 				<h2>Reading between the lines</h2>
+ 				<p class="note">What the job needs beyond the checklist.</p>
+ 				<ul id="inferred"></ul>
+@@ -138,7 +143,7 @@
+ 			<h2 id="ask-title">Got a follow-up?</h2>
+ 			<ol id="messages" aria-live="polite"></ol>
+ 			<form id="ask">
+-				<label class="hidden" for="question-text">Your question</label>
++				<label class="visually-hidden" for="question-text">Your question</label>
+ 				<textarea id="question-text" rows="2" maxlength="1000" required placeholder="Go on, ask the awkward one."></textarea>
+ 				<button type="submit">Ask</button>
+ 				<p id="ask-error" class="error" role="alert"></p>
+--- a/web/style.css
++++ b/web/style.css
+@@ -19,10 +19,21 @@
+ * {
+ 	box-sizing: border-box;
+ }
+-[hidden],
+-.hidden {
++[hidden] {
+ 	display: none !important;
+ }
++/* Out of sight, still read by a screen reader. display: none would hide it from both. */
++.visually-hidden {
++	position: absolute;
++	width: 1px;
++	height: 1px;
++	margin: -1px;
++	padding: 0;
++	border: 0;
++	overflow: hidden;
++	clip-path: inset(50%);
++	white-space: nowrap;
++}
+ body {
+ 	margin: 0;
+ 	min-height: 100vh;

@@ -1,0 +1,118 @@
+name: Deploy
+
+# Prepares the deployment of the image that CI has built, tested and pushed, and waits for the
+# owner. The job `deploy` runs in the environment `production`: GitHub starts it only after the
+# required reviewer of that environment has approved it, and only this environment holds the token.
+# A pull request never starts this workflow, and GitHub always takes this file from the default
+# branch.
+on:
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: prepare
+    # CI pushes an image only for a push to main, so nothing else has one to deploy. A run of a
+    # pull request can carry the branch name main too: the event tells them apart.
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      packages: read
+    outputs:
+      image: ${{ steps.image.outputs.image }}
+    env:
+      COMMIT: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Login to GHCR
+        uses: docker/login-action@<commit of v3> # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Read the digest of the pushed image
+        id: image
+        run: |
+          repository=ghcr.io/zabeltech/assay
+          digest=$(docker buildx imagetools inspect "$repository:sha-$COMMIT" --format '{{.Manifest.Digest}}')
+          if ! printf '%s' "$digest" | grep --quiet --extended-regexp '^sha256:[0-9a-f]{64}$'; then
+            echo "No digest found for the image of commit $COMMIT" >&2
+            exit 1
+          fi
+          echo "image=$repository@$digest" >> "$GITHUB_OUTPUT"
+      - name: Say what to do before the approval
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<END
+          ## Ready to deploy, waiting for your approval
+
+          - Commit: $COMMIT
+          - Image: $IMAGE
+
+          **Before you approve, open the site once so that the machine runs, then take a backup and bring it off the machine at once: the copy is gone when the machine stops.**
+
+              fly ssh console -C "cairn backup /tmp/before-deploy.db"
+              fly ssh sftp get /tmp/before-deploy.db
+              fly ssh console -C "rm /tmp/before-deploy.db"
+
+          Then open the job \`deploy\` of this run, choose \`Review deployments\` and approve.
+          The way back is in \`docs/operations.md\`, section Roll back.
+          END
+
+  deploy:
+    name: deploy
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    # One at a time, and a deployment that has started is never cut off.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      COMMIT: ${{ github.event.workflow_run.head_sha }}
+      IMAGE: ${{ needs.prepare.outputs.image }}
+    steps:
+      - uses: actions/checkout@<commit of v4> # v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      # An approval can come late. An older image must not replace a newer one: the older version
+      # refuses a database that the newer one has migrated.
+      - name: Stop if main has moved on
+        run: |
+          tip=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$tip" != "$COMMIT" ]; then
+            echo "main is at $tip, this run would deploy $COMMIT. Approve the run of the newer commit." >&2
+            exit 1
+          fi
+      - uses: superfly/flyctl-actions/setup-flyctl@<commit of the release> # <release>
+        with:
+          version: <version of flyctl>
+      - name: Deploy the image by its digest
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then
+            echo "The environment production holds no secret FLY_API_TOKEN" >&2
+            exit 1
+          fi
+          flyctl deploy --config fly.toml --image "$IMAGE" --ha=false
+      - name: See that the server reports this commit
+        run: |
+          app=$(sed -n 's/^app = "\(.*\)"$/\1/p' fly.toml)
+          build=$(printf %.12s "$COMMIT")
+          for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            if answer=$(curl --silent --show-error --max-time 10 "https://$app.fly.dev/healthz"); then
+              case "$answer" in *"+$build") echo "$answer"; exit 0 ;; esac
+            fi
+            sleep 5
+          done
+          echo "The server does not report $build: $answer" >&2
+          exit 1

@@ -1,0 +1,1848 @@
+{
+	"title": "Assay hardening roadmap",
+	"source": "specs/plans/hardening.plan.md",
+	"run_directory": "test-results/hardening",
+	"branch": "claude/nifty-einstein-dsbag1",
+	"reference": "bcd5b33dc7a7f1d95d099f66b25421913f7b663b",
+	"tasks": [
+		{
+			"id": "BASE",
+			"title": "Commit the seven fixes and record the baseline",
+			"owner": "Lead",
+			"model": "opus",
+			"effort": "high",
+			"files": [
+				".gitignore",
+				"biome.json",
+				".github/workflows/ci.yml",
+				"package.json",
+				"package-lock.json",
+				"server/src/adapters/pdf_parser.ts",
+				"server/src/match/job_source.ts",
+				"server/test/unit/match/job_source.test.ts",
+				"server/src/config.ts",
+				"server/test/unit/config.test.ts",
+				"server/src/adapters/codex_process.ts",
+				"server/src/adapters/codex_cli_structurer.ts",
+				"server/src/adapters/codex_cli_synthesizer.ts",
+				"server/test/unit/adapters/codex_process.test.ts",
+				"server/test/unit/adapters/codex_cli_structurer.test.ts",
+				"server/test/unit/adapters/codex_cli_synthesizer.test.ts",
+				"server/src/cli/index.ts",
+				"server/test/unit/cli/claims-and-bans.test.ts"
+			],
+			"brief": "hardening-briefs.md#base",
+			"accept": "The owner confirmed, in the start request or on asking, that the development server is stopped. The seven fixes are committed in five commits, the tag full-scope-2026-12 points at the last one, .gitignore covers the data side files, the run directory, the worktrees and specs/reviews, Biome skips specs, a copy of specs/reviews and of all 16 files of the fixes exists outside this repository and was compared with the originals, the hashes of the plan files and of specs/reviews are recorded, no server runs from this checkout, and the baseline numbers are recorded from a fresh clone on Node 22."
+		},
+		{
+			"id": "ADR",
+			"title": "Every decision has a dated record in the repository",
+			"owner": "Docs",
+			"model": "opus",
+			"effort": "medium",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"BASE"
+			],
+			"files": [
+				"docs/decisions",
+				"server/test/unit/decision-records.test.ts"
+			],
+			"brief": "hardening-briefs.md#adr",
+			"accept": "`docs/decisions/` holds the records 0001 to 0013 without a gap and an index that links each one. The 12 decisions of the table in `decisions.md` have a record of their own, and 0013 holds the other 31 as rows, each with rule, reason and the option not taken. `server/test/unit/decision-records.test.ts` passes with 3 cases; before the records existed it failed with 0 of 13 records and no rows; it fails for each of the 8 planted faults. Record 0012 states the two commit dates, the 228 days between them, the commit that added the page, the two spec sections on scores and that the page does not read through MCP, and the hand-over names the command or file that shows each fact. Every reason agrees with the `Why` of its entry in `decisions.md`, and every record has the status `Accepted` and a date. No record holds a mail address or a path outside the repository, and `grep -rnE 'DEC[0-9]' docs/decisions` prints nothing. `npm test` passes with 0 failed and 0 skipped; `npm run build` and `npm run check:skips` pass."
+		},
+		{
+			"id": "CV",
+			"title": "Reduce the CV page to its built-in composer",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"ADR"
+			],
+			"files": [
+				"server/src/domain/cv.ts",
+				"server/src/domain/word_runs.ts",
+				"server/src/match/disclosure.ts",
+				"server/src/match/routes.ts",
+				"server/src/admin/cv.ts",
+				"server/src/admin/routes.ts",
+				"web/cv.html",
+				"web/cv.js",
+				"web/style.css",
+				"server/test/unit/domain/cv.test.ts",
+				"server/test/integration/admin/cv.test.ts"
+			],
+			"brief": "hardening-briefs.md#cv",
+			"accept": "`server/test/unit/domain/cv.test.ts` (8 tests) and `server/test/integration/admin/cv.test.ts` (12 tests) pass, failed before the change as Control says, and each of the 15 planted faults fails its file. The suite passes with 0 skipped and the count of the task start minus the 8 old CV tests plus 20; `npm run build` passes; lint reports no more errors than before. With claims of all four visibility levels the route cites exactly the public and permissioned ones and no word of the others is in the answer; a job text that matches nothing answers 400. `GET /cv` carries the same Content-Security-Policy, `nosniff` and referrer policy as `/`. `grep -rniE 'synthesizer|wiki|research|<script' server/src/admin/cv.ts server/src/domain/cv.ts` and `grep -rnE 'Storage|innerHTML' web/cv.js web/cv.html` print nothing."
+		},
+		{
+			"id": "CUT",
+			"title": "Remove intake, Codex engines, wiki, the page /app and handle routes",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"CV"
+			],
+			"files": [
+				"server/src/pipeline",
+				"server/src/corpus",
+				"server/src/wiki",
+				"wiki",
+				"server/test/integration/pipeline",
+				"server/test/unit/pipeline",
+				"server/test/unit/corpus",
+				"server/test/unit/wiki",
+				"server/src/adapters/source_normalizer.ts",
+				"server/src/adapters/structurer.ts",
+				"server/src/adapters/verifier.ts",
+				"server/src/adapters/url_snapshot.ts",
+				"server/src/adapters/oauth.ts",
+				"server/src/adapters/web_search.ts",
+				"server/src/adapters/evidence_store.ts",
+				"server/src/adapters/codex_cli_structurer.ts",
+				"server/src/adapters/codex_cli_synthesizer.ts",
+				"server/src/adapters/codex_process.ts",
+				"server/src/admin/imports.ts",
+				"server/src/admin/conflicts.ts",
+				"server/src/admin/extract.ts",
+				"server/src/admin/evidence.ts",
+				"server/src/admin/handle.ts",
+				"server/src/admin/wiki_proposals.ts",
+				"server/src/storage/claim_drafts.repo.ts",
+				"server/src/storage/conflicts.repo.ts",
+				"server/src/storage/corpus_metadata.repo.ts",
+				"server/src/storage/handles.repo.ts",
+				"server/src/storage/pending_wiki_proposals.repo.ts",
+				"server/src/storage/wiki_page_uses.repo.ts",
+				"server/test/unit/adapters/url-snapshot.test.ts",
+				"server/test/unit/adapters/web-search.test.ts",
+				"server/test/unit/adapters/codex_cli_structurer.test.ts",
+				"server/test/unit/adapters/codex_cli_synthesizer.test.ts",
+				"server/test/unit/adapters/codex_process.test.ts",
+				"server/test/integration/admin/imports.test.ts",
+				"server/test/integration/admin/conflicts.test.ts",
+				"server/test/integration/admin/evidence.test.ts",
+				"server/test/integration/admin/extract.test.ts",
+				"server/test/integration/admin/handle.test.ts",
+				"server/test/integration/admin/wiki-proposals.test.ts",
+				"server/src/index.ts",
+				"server/src/mcp/transport.ts",
+				"server/src/admin/routes.ts",
+				"server/src/adapters/synthesizer.ts",
+				"server/src/storage/db.ts",
+				"server/src/storage/tokens.repo.ts",
+				"server/test/helpers/server.ts",
+				"server/test/integration/admin/end-to-end.test.ts",
+				"server/test/integration/admin/admin_audit.test.ts",
+				"server/test/integration/admin/auth.test.ts",
+				"package.json",
+				"package-lock.json",
+				".github/workflows/ci.yml",
+				"Dockerfile",
+				"README.md",
+				"server/test/integration/html-headers.test.ts",
+				"server/test/integration/removed-surface.test.ts",
+				"server/test/unit/storage/removed-tables.test.ts"
+			],
+			"brief": "hardening-briefs.md#cut",
+			"accept": "The 41 listed folders and files of the removed features are gone, and the only other test removed is 'records handle changes (hosted)'. `npm test` passes with 0 failed and 0 skipped and no other test removed, `npm run build` passes, `npx tsc --noEmit -p tsconfig.json` reports 0 errors, and `server/src` holds 47 files and at most 4,850 lines. `removed-surface.test.ts`, `html-headers.test.ts` and `removed-tables.test.ts` pass, failed in 4 of their 8 tests before the removal, and each of the eight planted faults fails its test. The built server, started with only `SUBJECT` and `DB_PATH`, answers 200 on `/healthz` and `/cv` and 404 on `/app`; the two CV test files pass unchanged. `grep -rIil codex server/src server/test`, `git ls-files | grep -i wiki`, `grep -rn js-yaml server/src server/test package.json package-lock.json` and `grep -rn localStorage server/src web` print nothing. `grep -nE \"CODEX_|codex login|503-class|MockStructurer\" README.md`, `grep -rnE \"wiki|apt-get\" Dockerfile .github package.json` and `grep -rn composeCv server/src server/test` print nothing, and each of the four parts put back as Control says makes one of these searches print a line. `grep -rln DEV_BYPASS_ADMIN_AUTH server/test` prints one file, `grep -c full-scope-2026-12 README.md` prints 1, and `grep -c \"DROP TABLE\" server/src/storage/db.ts` prints 0."
+		},
+		{
+			"id": "LINT",
+			"title": "Bring the linter to zero",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"CUT"
+			],
+			"files": [
+				"biome.json",
+				"package.json",
+				"tsconfig.json",
+				"server/tsconfig.json",
+				"server/src",
+				"server/test",
+				"web",
+				"server/test/unit/lint-policy.test.ts"
+			],
+			"brief": "hardening-briefs.md#lint",
+			"accept": "On Node 22 `npm run lint` (`biome ci --error-on-warnings .`) exits 0 and a further `npx biome check --write .` changes no file; in a temporary worktree at the parent of the mechanical commit the same command, repeated until it fixes nothing, gives exactly that commit (`git diff --exit-code <commit>` prints nothing); `npm test` passes with the same number of tests as before the task plus the 4 of the new file, the type check with tests reports 0 errors and the build passes; the override for `server/test/**` in `biome.json` switches off exactly two rules and the task switches off no other rule and leaves `files.ignore` as it was, with exactly the four entries for `dist`, `coverage`, `node_modules` and `specs`; the task changes no file under `specs/`; the tree holds no suppression comment; a `!` assertion planted in `server/src/admin/auth.ts` makes lint exit 1, and the same assertion under a suppression comment without a reason passes lint and fails `server/test/unit/lint-policy.test.ts`; `noExplicitAny` switched off for the whole tree passes lint and fails the same test."
+		},
+		{
+			"id": "GATES",
+			"title": "One verify command, and a CI that runs it on every push",
+			"owner": "Platform",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"LINT"
+			],
+			"files": [
+				"package.json",
+				"package-lock.json",
+				"server/vitest.config.ts",
+				"server/tsconfig.json",
+				"server/src/resources/schema.ts",
+				".github/workflows/ci.yml",
+				".dockerignore",
+				".nvmrc",
+				".github/dependabot.yml",
+				".github/rulesets/main.json",
+				"server/test/smoke.mjs",
+				"server/test/check-skips.mjs",
+				"server/test/unit/gates.test.ts",
+				"server/test/unit/match/job_source.test.ts"
+			],
+			"brief": "hardening-briefs.md#gates",
+			"accept": "On a clean checkout with Node 22 `npm ci && npm run verify` exits 0 and runs lint, the type check with tests, the build, the tests with a coverage floor for the whole tree and for every directory under `server/src`, the skip check and a smoke run of the built server and CLI; it exits non-zero for each of these planted faults: an import without `.js`, a renamed schema file, a CLI that prints nothing, `it.todo`, `it.runIf(false)`, a `skip()` called inside a test, `it.only`, a test without an assertion, the removed test file `server/test/unit/cli/claims-and-bans.test.ts`; `server/test/unit/gates.test.ts` (23 tests or more) fails for each of the 20 faults listed for the workflow, the scripts, the runner settings, the ruleset record, the Node version and the ignore files; `grep -n 'performance.now' server/test/unit/match/job_source.test.ts` prints nothing. The proofs on GitHub come with the push after the merge or from the owner; the hand-over names them as open."
+		},
+		{
+			"id": "DEPS",
+			"title": "Upgrade the packages that have open advisories",
+			"owner": "Platform",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"GATES"
+			],
+			"files": [
+				"package.json",
+				"package-lock.json",
+				"server/vitest.config.ts",
+				"server/src/domain/validators.ts",
+				"server/src/match/evaluate.ts",
+				"server/src/adapters/llm.ts",
+				"server/src/adapters/mailer.ts",
+				"server/src/index.ts",
+				"server/src/mcp/client_ip.ts",
+				"server/test",
+				"server/test/helpers/smtp_sink.ts",
+				"server/test/unit/adapters/smtp-mailer.test.ts",
+				"server/test/integration/client-address.test.ts"
+			],
+			"brief": "hardening-briefs.md#deps",
+			"accept": "On Node 22 `npm ci && npm run verify` exits 0; `npm audit --omit=dev --audit-level=high` exits 0 (1 before the task); `npm audit` lists none of `vitest`, `@vitest/mocker`, `vite`, `vite-node` and `tinypool`, with at most ten existing test files changed for it and no fewer tests than before; `npm ls --omit=dev --all --parseable --package-lock-only | grep -cE 'node_modules/(@modelcontextprotocol/sdk|express)$'` prints 0 (2 before); `grep -rn 'zod/v4' server/src server/test` prints nothing; `server/test/unit/adapters/smtp-mailer.test.ts` (2 tests) and `server/test/integration/client-address.test.ts` (3 tests) passed before the first upgrade, pass after the last, and each fails under its planted fault; the six cases that a strict runner refuses are shown refused on the new vitest version; if a floor changed, one commit that changes only `server/vitest.config.ts` did it, and old and new numbers are in the hand-over as a decision note; the hand-over names every package that is still inside an advisory range, and why."
+		},
+		{
+			"id": "STORE",
+			"title": "Pin the storage rules",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "medium",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"DEPS"
+			],
+			"files": [
+				"server/test/unit/storage/tokens-at-rest.test.ts",
+				"server/test/unit/storage/ip-events-prune.test.ts",
+				"server/test/unit/storage/matches.repo.test.ts",
+				"server/test/unit/storage/db.test.ts",
+				"server/test/integration/admin/subject-cascade-rollback.test.ts",
+				"server/test/unit/storage/subject-challenge-atomic.test.ts"
+			],
+			"brief": "hardening-briefs.md#store",
+			"accept": "`npm run verify` exits 0 with the five new test files (9 tests or more); for each of the 11 faults in the task's list the named test file passes without the fault and fails with it, and the hand-over shows both results for each; the two control faults still fail their existing test files; `grep -rn 'vi.mock(' server/test` prints nothing; the commits change no file outside `server/test`."
+		},
+		{
+			"id": "COMPOSE",
+			"title": "One function builds the app for production and for tests",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"STORE"
+			],
+			"files": [
+				"server/src/app.ts",
+				"server/src/compose.ts",
+				"server/src/index.ts",
+				"server/src/mcp/transport.ts",
+				"server/src/resources/identity.ts",
+				"server/src/resources/server_info.ts",
+				"server/src/adapters/pdf_parser.ts",
+				"server/test/doubles/pdf_parser.ts",
+				"server/test/doubles/mailer.ts",
+				"server/test/helpers/server.ts",
+				"server/test/integration/composition.test.ts"
+			],
+			"brief": "hardening-briefs.md#compose",
+			"accept": "`npm run verify` passes with no skipped test and with the test count of the task start plus the 10 cases of `server/test/integration/composition.test.ts`; `grep -rn 'buildApp(' server/src server/test` prints two lines, the definition in `server/src/app.ts` and one call in `server/src/compose.ts`; `grep -n 'admin/\\|match/' server/src/mcp/transport.ts` and `grep -rnE 'class (Mock|PassThrough|Memory)' server/src` print nothing; `grep -rn '\"0\\.0\\.0\"' server/src` prints one line, the default in `server/src/compose.ts`; `server/src/index.ts` has fewer than 40 lines; no file under `server/test/integration/match` has changed; and the report shows each of the 11 planted faults turning its test file red."
+		},
+		{
+			"id": "ERRORS",
+			"title": "One error model for every answer",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"COMPOSE"
+			],
+			"files": [
+				"server/src/mcp/errors.ts",
+				"server/src/domain/errors.ts",
+				"server/src/app.ts",
+				"server/src/mcp/transport.ts",
+				"server/src/admin/auth.ts",
+				"server/src/admin/body.ts",
+				"server/src/admin/claims.ts",
+				"server/src/admin/cv.ts",
+				"server/src/admin/endorsement.ts",
+				"server/src/admin/subject.ts",
+				"server/src/admin/tokens.ts",
+				"server/src/storage/claims.repo.ts",
+				"server/src/tools/query_career.ts",
+				"server/src/tools/list_claims.ts",
+				"server/src/tools/get_claim.ts",
+				"server/src/resources/identity.ts",
+				"server/test/integration/admin/error-shape.test.ts"
+			],
+			"brief": "hardening-briefs.md#errors",
+			"accept": "`npm run verify` passes with no skipped test and with the test count of the task start plus the 34 cases of `error-shape.test.ts`; `grep -rn 'mcp/errors' server/src server/test` and `grep -rnE '\\}, (4|5)[0-9][0-9]\\)' server/src/admin` (15 lines before) print nothing; `grep -rln 'req\\.json()' server/src/admin` prints nothing; `grep -rn 'app\\.onError' server/src` and `grep -rn 'app\\.notFound' server/src` print one line each; `server/test/integration/error-codes.test.ts` and `server/test/integration/admin/cv.test.ts` pass unedited; and the report shows each of the 13 planted faults turning its test file red."
+		},
+		{
+			"id": "PLUMB",
+			"title": "One source for the subject, one tool context",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "continue",
+				"from": "ERRORS",
+				"fallback": "handoff"
+			},
+			"after": [
+				"ERRORS"
+			],
+			"files": [
+				"server/src/app.ts",
+				"server/src/compose.ts",
+				"server/src/mcp/transport.ts",
+				"server/src/mcp/auth.ts",
+				"server/src/admin/routes.ts",
+				"server/src/admin/claims.ts",
+				"server/src/admin/endorsement.ts",
+				"server/src/admin/subject.ts",
+				"server/src/admin/tokens.ts",
+				"server/src/domain/validators.ts",
+				"server/src/storage/subject.repo.ts",
+				"server/src/storage/tokens.repo.ts",
+				"server/src/verification/endorser.ts",
+				"server/src/tools/context.ts",
+				"server/src/tools/query_career.ts",
+				"server/src/tools/list_claims.ts",
+				"server/src/tools/get_claim.ts",
+				"server/src/resources/identity.ts",
+				"server/src/cli/index.ts",
+				"server/test/helpers/server.ts",
+				"server/test/integration/mcp-private.test.ts",
+				"server/test/integration/subject-source.test.ts",
+				"server/test/integration/tool-context.test.ts",
+				"server/src/match/routes.ts"
+			],
+			"brief": "hardening-briefs.md#plumb",
+			"accept": "`npm run verify` passes with no skipped test and with the test count of the task start plus the 4 new cases; `career-object.test.ts` and `server/test/integration/admin/cv.test.ts` pass unedited; these searches print nothing: `grep -rn 'getCurrentSubject() ??\\|defaultSubject' server/src` (23 lines before in planning), `grep -rn 'deps\\.subject\\b' server/src` (10 before), `grep -rn 'ctx\\.deps' server/src` (9 before), `grep -rn 'from \"\\.\\./mcp/' server/src/tools server/src/resources`, `grep -rnE 'countPendingEndorsementChallenges|refererTokenIsIgnored|parseDnsLabel|DNS_LABEL' server/src server/test` and `grep -n 'revoked?: boolean' server/src/storage/tokens.repo.ts`; `grep -rli synthesizer server/src` lists only `server/src/adapters/synthesizer.ts` and `server/src/tools/query_career.ts`; `grep -rn 'mcp/transport' server/src` lists only `server/src/app.ts`; `npx tsc --noEmit --noUnusedLocals -p server/tsconfig.json` names nothing under `server/src`; and the report shows each of the 6 planted faults turning its test file red."
+		},
+		{
+			"id": "ADDRESS",
+			"title": "One rule for every mail address",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "medium",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"PLUMB"
+			],
+			"files": [
+				"server/src/domain/address.ts",
+				"server/src/domain/validators.ts",
+				"server/src/adapters/mailer.ts",
+				"server/test/unit/domain/address.test.ts",
+				"server/test/unit/adapters/mailer-header-injection.test.ts"
+			],
+			"brief": "hardening-briefs.md#address",
+			"accept": "`npm run verify` exits 0, no test skipped and none removed. `server/test/unit/domain/address.test.ts` refuses 23 strings and accepts 5, and the two new cases of `mailer-header-injection.test.ts` pass. The report shows each of the 8 planted faults turning its named test file red. `grep -rnF \"[^\\\\s@]\" server/src` prints nothing."
+		},
+		{
+			"id": "CONFIG",
+			"title": "Settings validated in one place, and a start that says what is off",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"ADDRESS"
+			],
+			"files": [
+				"server/src/config.ts",
+				"server/src/compose.ts",
+				"server/src/index.ts",
+				"server/src/app.ts",
+				"server/src/admin/routes.ts",
+				"server/src/admin/auth.ts",
+				"server/src/adapters/llm.ts",
+				"server/src/cli/index.ts",
+				"server/test/unit/config.test.ts",
+				"server/test/unit/adapters/llm.test.ts",
+				"server/test/integration/admin/no-bypass.test.ts",
+				"server/test/integration/config-wiring.test.ts",
+				"server/test/integration/start.test.ts",
+				"docs/configuration.md",
+				"server/src/storage/ip_guard.repo.ts",
+				"server/test/unit/match/ip_guard.test.ts",
+				"server/test/integration/match/match.test.ts",
+				"server/test/integration/admin/auth.test.ts"
+			],
+			"brief": "hardening-briefs.md#config",
+			"accept": "`npm run verify` passes with 0 skipped tests. `server/test/unit/config.test.ts` walks the 22 keys of `SETTINGS`, refuses 107 junk values by setting name (93 of them load on the planning tree), fails when `loadConfig` ignores or swaps a setting, and finds no read of the environment outside `server/src/config.ts` (15 lines in 8 files on the planning tree). `docs/configuration.md` has 22 rows, and the table check fails when a row, a default or a key changes alone. `grep -rni bypass server/src`, `grep -n \"/app\" server/src/admin/auth.ts` and `grep -rnE \"IP_BAN_|ban_hours|ban_after\" server/src server/test` print nothing. `DEV_BYPASS_ADMIN_AUTH=1 npm test` and `MAILER=capture MCP_PUBLIC=1 npm test` give the same counts as `npm test`. The removal of the bypass is a commit of its own whose subject holds the word `auth`. `composeApp` without mail settings returns no mailer and a line starting `Mail is off`; with MAILER=smtp one mail reaches a local sink on the configured port. The report says in one line whether MCP answers callers without a token, right for both values of MCP_PUBLIC. `docs/configuration.md` names each variable that the model client reads by itself when it is given a key, with its effect (eight with the SDK as installed; `ANTHROPIC_AUTH_TOKEN` is not among them). A start with PORT=abc and MCP_PUBLIC=1 exits 1 with two lines that name the two settings and no stack. Each planted fault of the list turned its named test red and is reported as file, search text, replacement and test file."
+		},
+		{
+			"id": "MIG",
+			"title": "Named migration steps and a fixture for every released layout",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"STORE"
+			],
+			"files": [
+				"server/src/storage/db.ts",
+				"server/src/storage/migrations/index.ts",
+				"server/src/storage/migrations/baseline.ts",
+				"server/src/storage/migrations/query_indexes.ts",
+				"server/src/storage/migrations/admin.ts",
+				"server/src/storage/migrations/match.ts",
+				"server/test/fixtures/schemas",
+				"server/test/helpers/schema.ts",
+				"server/test/unit/storage/migrations.test.ts"
+			],
+			"brief": "hardening-briefs.md#mig",
+			"accept": "On Node 22 `npx vitest run --root server test/unit/storage/migrations.test.ts` passes with at least 32 cases: each of six fixtures from git history (6, 14, 15, 18, 19 and 13 tables) opens through `openDatabase`, keeps every row and has every table and index of a new database with the same definition; a new database has 13 kept tables plus `schema_migrations` and none of the six retired tables, and its layout after the two frozen steps matches the pinned SHA-256; a second open with nothing pending enforces foreign keys; the backup holds the old layout with mode 0600; the text of a deleted row is not in the database file after a clean close; a database with an unknown step name is refused by name; the delete of old `ip_events`, the list of claims and the read of `audit_log` by token name an index and none sorts. The report shows the control failing on the code as found with `no such column: solicitation_id` and each of the 31 planted faults turning the test file red, among them a column, a table, an index and a statement added to a frozen step. `npm run verify` passes."
+		},
+		{
+			"id": "X0",
+			"title": "Integrate and freeze the ground",
+			"owner": "Lead",
+			"model": "opus",
+			"effort": "high",
+			"after": [
+				"CONFIG",
+				"MIG"
+			],
+			"files": [],
+			"brief": "hardening-briefs.md#x0",
+			"accept": "One integrated SHA is recorded on which npm run verify passes in a fresh clone and the image builds and answers /healthz, or the container rows are recorded as open with the reason. Each checker of batch g0 has a clean checkout of that SHA."
+		},
+		{
+			"id": "V0A",
+			"title": "Plant a fault against every gate",
+			"owner": "Verifier",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh",
+				"independent": true
+			},
+			"after": [
+				"X0"
+			],
+			"files": [],
+			"batch": "g0",
+			"brief": "hardening-briefs.md#v0a",
+			"accept": "On the frozen SHA every gate of npm run verify and the container start fails on a fault of the verifier's own making and passes without it, and every exclusion in the lint, type, test and coverage settings is listed with its reason. Every row part named under Input has a result, a command and a control, or is listed as open."
+		},
+		{
+			"id": "V0B",
+			"title": "Check the cut and the kept strengths",
+			"owner": "Verifier",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh",
+				"independent": true
+			},
+			"after": [
+				"X0"
+			],
+			"files": [],
+			"batch": "g0",
+			"brief": "hardening-briefs.md#v0b",
+			"accept": "On the frozen SHA every removed feature is shown absent from routes, settings, commands, dependencies and documents or is listed as a leftover, a database written by the tagged version opens with its rows intact, and the guard of each kept strength that has one from M0 on passes and fails on a planted fault. Every row part named under Input has a result, a command and a control, or is listed as open."
+		},
+		{
+			"id": "E0",
+			"title": "Decide M0",
+			"owner": "Lead",
+			"model": "opus",
+			"effort": "high",
+			"after": [
+				"V0A",
+				"V0B"
+			],
+			"files": [],
+			"brief": "hardening-briefs.md#e0",
+			"accept": "M0 is accepted only if both reports name the frozen SHA, the row parts they were asked to look at hold and no gate passes with a planted fault. Otherwise the producer of the fault is reopened and the batch is repeated."
+		},
+		{
+			"id": "ADMIN",
+			"title": "Close the admin API by default, pinned by a walk over the route list",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"E0"
+			],
+			"files": [
+				"server/src/admin/routes.ts",
+				"server/test/integration/admin/gate.test.ts",
+				"server/test/integration/admin/error-shape.test.ts",
+				"server/test/integration/admin/subject.test.ts"
+			],
+			"brief": "hardening-briefs.md#admin",
+			"accept": "`server/test/integration/admin/gate.test.ts` passes with at least 13 cases and the suite passes with 0 skipped; `grep -n 'verify/complete' server/test/integration/admin/error-shape.test.ts` prints nothing and the moved case passes. The walk covers at least 22 routes on four legs: every closed route answers 401, and the open list equals the three routes of the reason table. A route registered without auth code answers 401 on all four legs. A 524,288-byte body without the token is refused after 0 bytes read; with the token it is refused with 413 after at most 131,072 bytes plus one chunk. A claim body of exactly 131,072 bytes answers 201 and one byte more answers 413. The report shows the control failing on the code as found (probe route 200, unknown path 404, HEAD 400) and each of the eight planted faults turning its case red."
+		},
+		{
+			"id": "AUDIT",
+			"title": "One audit row per admin change, written in one place",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"ADMIN"
+			],
+			"files": [
+				"server/src/admin/routes.ts",
+				"server/src/admin/auth.ts",
+				"server/src/admin/audit.ts",
+				"server/src/admin/claims.ts",
+				"server/src/admin/cv.ts",
+				"server/src/admin/tokens.ts",
+				"server/src/admin/subject.ts",
+				"server/src/admin/endorsement.ts",
+				"server/src/verification/endorser.ts",
+				"server/src/storage/admin_tokens.repo.ts",
+				"server/src/storage/subject.repo.ts",
+				"server/test/integration/admin/audit-writer.test.ts"
+			],
+			"brief": "hardening-briefs.md#audit",
+			"accept": "`server/test/integration/admin/audit-writer.test.ts` passes with at least 11 cases and the suite passes with 0 skipped; `admin_audit.test.ts` and `audit.test.ts` pass unchanged. Each of at least 10 state-changing closed routes adds exactly one row with `token_id` and the sent address `203.0.113.7`; `POST /admin/api/cv/compose` adds none; ten named changes give exactly ten rows; three POSTs with a wrong code and no token leave none. `grep -rn 'requireAdmin(' server/src` shows the definition and one call, `grep -rn '\", admin,' server/src/admin` prints nothing, and `adminAudit.record` occurs under `server/src/admin` only in `routes.ts`. Deleting the gate now fails the walk of `gate.test.ts`. The report shows 9 cases failing on the code as found and each of the eleven planted faults turning its case red."
+		},
+		{
+			"id": "AUDITPAGE",
+			"title": "The two audit reads answer in pages",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "medium",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"AUDIT"
+			],
+			"files": [
+				"server/src/admin/audit.ts",
+				"server/src/storage/admin_audit.repo.ts",
+				"server/src/storage/audit.repo.ts",
+				"server/test/integration/admin/audit-paging.test.ts"
+			],
+			"brief": "hardening-briefs.md#auditpage",
+			"accept": "`server/test/integration/admin/audit-paging.test.ts` passes with at least 11 cases, `admin_audit.test.ts`, `audit.test.ts` and `audit-log.test.ts` pass unchanged, and the suite passes with 0 skipped. 1,001 rows come back as 11 pages of at most 100 with each row once; the filters `action` and `since` hold on every page; `limit` values 0, 1001, abc, 1.5, -1, 1e2 and 0x10 answer 400. `grep -n '\\.list(' server/src/admin/audit.ts` prints nothing. The report shows the control failing on the code as found and each of the six planted faults turning its case red."
+		},
+		{
+			"id": "TOKENS",
+			"title": "Tokens expire, can be listed and revoked, under one rule",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"AUDIT"
+			],
+			"files": [
+				"server/src/storage/admin_tokens.repo.ts",
+				"server/src/storage/tokens.repo.ts",
+				"server/src/admin/auth.ts",
+				"server/src/admin/tokens.ts",
+				"server/src/storage/migrations/admin.ts",
+				"server/test/integration/admin/gate.test.ts",
+				"server/test/unit/admin/admin-tokens.repo.test.ts",
+				"server/test/integration/admin/token-rules.test.ts",
+				"server/test/unit/storage/reader-token-cap-step.test.ts"
+			],
+			"brief": "hardening-briefs.md#tokens",
+			"accept": "`token-rules.test.ts` (at least 24 cases), the step test and the walk of `gate.test.ts` with five legs pass, and the suite passes with 0 skipped. An admin token made 90 days and 1 second ago answers 401 with `admin token expired; run cairn admin rotate` on `GET /admin/api/whoami`, also when only the clock of the server moved 91 days; one made 90 days minus 1 minute ago answers 200; after `rotate()` the old token answers 401 and the new one 200. The repository refuses a reader token of 365 days plus 1 millisecond; `DELETE /admin/api/tokens/<unknown>` answers 404 and writes no `token.revoke` row; when the audit row cannot be written, no token is issued and none is revoked; the step turns an expiry in the year 2300 into `created_at` plus 365 days and throws on no row. `grep -rn MAX_EXPIRY_MS server/src server/test` prints nothing. Each of the 18 planted faults turns its case red."
+		},
+		{
+			"id": "CLAIMS",
+			"title": "One validated way to write a claim",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"AUDIT"
+			],
+			"files": [
+				"server/src/domain/types.ts",
+				"server/src/domain/validators.ts",
+				"server/src/storage/claims.repo.ts",
+				"server/src/admin/claims.ts",
+				"server/test/integration/claim-write-paths.test.ts",
+				"server/test/integration/claim-list-parameters.test.ts",
+				"server/test/integration/admin/claims-concurrent.test.ts",
+				"server/test/unit/storage/claims-update-two-connections.test.ts",
+				"server/test/integration/admin/claims.test.ts",
+				"server/test/integration/admin/subject.test.ts",
+				"server/test/integration/admin/endorsement.test.ts",
+				"server/test/unit/validators/claim-types.test.ts",
+				"server/src/match/disclosure.ts"
+			],
+			"brief": "hardening-briefs.md#claims",
+			"accept": "The four control files pass: `server/test/integration/claim-write-paths.test.ts` (at least 100 rows over the repository, admin POST and PUT, the three CLI commands, the endorsement completion and the change of address), `server/test/integration/claim-list-parameters.test.ts` (17), `server/test/integration/admin/claims-concurrent.test.ts` (8) and `server/test/unit/storage/claims-update-two-connections.test.ts` (1). The report shows how many of them fail on the code as found (87 of 126 measured before ERRORS) and shows each of the 32 planted faults turning its named file red, among them `insert` without `parseClaim`, a PUT that merges into a stale claim, a PUT that never calls `update` and `update` without `.immediate()`. When the audit row cannot be written, POST, PUT and DELETE of a claim change nothing. An import that puts another value under the id of a stored endorsement fails and changes nothing; the same value goes in again. No API row accepts a status other than 400 for a claim the rules refuse. `npm run verify` passes with 0 skipped tests, `server/test/unit/cli/claims-and-bans.test.ts` passes unchanged, `grep -rn parseClaim server/src/admin` prints nothing, and `grep -rn \"function wordRuns\" server/src` prints one line."
+		},
+		{
+			"id": "CLAIMDB",
+			"title": "The claims table refuses a level the code does not know",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "medium",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"CLAIMS",
+				"TOKENS"
+			],
+			"files": [
+				"server/src/storage/migrations/admin.ts",
+				"server/test/unit/storage/claims-table-rules.test.ts"
+			],
+			"brief": "hardening-briefs.md#claimdb",
+			"accept": "`server/test/unit/storage/claims-table-rules.test.ts` passes with at least 38 cases, and the report shows 37 of them failing on the code as found and each of the 10 planted faults turning the file red. A new database refuses 17 kinds of broken row, also through `INSERT OR REPLACE`, and an UPDATE of the visibility column alone. An old database with one such row does not open, the message names its claim id and no claim text, and its tables and rows are unchanged. An old database with valid rows keeps each of them byte for byte. `server/test/unit/storage/migrations.test.ts` and `server/test/integration/claim-write-paths.test.ts` pass without a change, and `npm run verify` passes with 0 skipped tests."
+		},
+		{
+			"id": "SUBJECT",
+			"title": "Subject verification that a link preview cannot trigger",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"CLAIMDB"
+			],
+			"files": [
+				"server/src/storage/subject.repo.ts",
+				"server/src/storage/claims.repo.ts",
+				"server/src/storage/migrations/admin.ts",
+				"server/src/verification/subject.ts",
+				"server/src/verification/confirm_page.ts",
+				"server/src/admin/subject.ts",
+				"server/src/admin/routes.ts",
+				"server/src/adapters/mailer.ts",
+				"server/test/doubles/mailer.ts",
+				"server/test/helpers/confirm.ts",
+				"server/test/integration/verification/subject-link.test.ts",
+				"server/test/integration/admin/mail-off.test.ts",
+				"server/test/unit/storage/migration-subject-label.test.ts",
+				"server/test/unit/adapters/mailer-header-injection.test.ts",
+				"server/test/unit/storage/subject-challenge-atomic.test.ts",
+				"server/test/integration/admin/subject.test.ts",
+				"server/test/integration/admin/end-to-end.test.ts",
+				"server/test/integration/verification/subject-verification.test.ts",
+				"server/test/integration/admin/gate.test.ts",
+				"server/test/integration/admin/audit-writer.test.ts",
+				"server/test/integration/claim-write-paths.test.ts",
+				"server/test/integration/subject-source.test.ts",
+				"server/test/integration/admin/subject-cascade-rollback.test.ts"
+			],
+			"brief": "hardening-briefs.md#subject",
+			"accept": "`npm run verify` exits 0, no test skipped, and none removed except the three on the typed code and the two on the old POST (size and form of its body). Every test of the control file is in the repository and passes; the report gives the count that failed on arrival and shows each of the 30 planted faults turning its named file red. A link of 23 hours works and one of 25 hours is refused. `grep -rn \"subject/verify/complete\" server/src server/test`, `grep -rn \"pendingByCurrent\" server/src` and `grep -rn \"class CaptureMailer\" server/src` print nothing; `grep -rn \"code_return\" server/src` prints 1 line. Without a mailer the 3 sending routes answer 503 with `mail_unavailable` and `subject_challenges` is unchanged, while an open link still completes. A stored `manual_cli` reads `x:manual_cli` after the step. `error-shape.test.ts` passes unchanged, and 1 open admin route is left."
+		},
+		{
+			"id": "ENDORSE",
+			"title": "An endorser sees what they attest, and completion is one step",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "handoff",
+				"from": "SUBJECT"
+			},
+			"after": [
+				"SUBJECT"
+			],
+			"files": [
+				"server/src/verification/endorser.ts",
+				"server/src/verification/confirm_page.ts",
+				"server/src/admin/endorsement.ts",
+				"server/src/admin/routes.ts",
+				"server/src/storage/subject.repo.ts",
+				"server/src/storage/claims.repo.ts",
+				"server/src/storage/migrations/admin.ts",
+				"server/test/helpers/confirm.ts",
+				"server/test/integration/verification/endorsement-link.test.ts",
+				"server/test/unit/payload-hash.test.ts",
+				"server/test/integration/admin/mail-off.test.ts",
+				"server/test/integration/admin/endorsement.test.ts",
+				"server/test/integration/verification/endorser-verification.test.ts",
+				"server/test/integration/admin/end-to-end.test.ts",
+				"server/test/integration/admin/gate.test.ts",
+				"server/test/integration/admin/audit-writer.test.ts",
+				"server/test/integration/claim-write-paths.test.ts",
+				"server/test/unit/storage/migration-endorsement-completed.test.ts"
+			],
+			"brief": "hardening-briefs.md#endorse",
+			"accept": "`npm run verify` exits 0, no test skipped, and none removed except two cases of `gate.test.ts`: HEAD, and spellings of an open route. `error-shape.test.ts` passes unchanged. Every test of the control file is in the repository and passes; the report gives the count that failed on arrival and shows each of the 36 planted faults turning its named file red. First mail, reminder and page hold the sentence on who may read the endorsement. A link of 29 days works and one of 31 days is refused. `grep -rn \"endorsement/complete\" server/src server/test`, `grep -rn \"sortReplacer\" server/src` and `grep -rn \"MAIL_OFF\" server/src` print nothing. Every route under `/admin/api/` answers 401 without the bearer. Without a mailer solicit and re-solicit answer 503 with `mail_unavailable` and `endorsement_challenges` is unchanged, while an open link still completes. `server/test/unit/payload-hash.test.ts` expects `4b1b2aac51495e9eb42398c562832cc2986df6153b670094abfa6b4cb9cfe9fc` for `{\"10\":\"x\",\"2\":\"y\",\"a\":1}`."
+		},
+		{
+			"id": "EDGE1",
+			"title": "One ordered chain at the door: size, credentials, id, log, headers",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"ADMIN"
+			],
+			"files": [
+				"server/src/mcp/transport.ts",
+				"server/src/compose.ts",
+				"server/src/app.ts",
+				"server/test/integration/match/match.test.ts",
+				"server/test/integration/edge-chain.test.ts",
+				"server/test/integration/request-log.test.ts",
+				"server/test/integration/default-headers.test.ts",
+				"server/test/integration/cross-origin.test.ts",
+				"server/test/integration/bans.test.ts"
+			],
+			"brief": "hardening-briefs.md#edge1",
+			"accept": "`npm run verify` passes. The 14 ported controls, the 3 on the order in front of the limit and the 6 new cases stand in the four new test files and pass, and the report shows each planted fault of the list with the case it turned red. They show: on a closed server a POST under `/mcp` without a valid token gets 401 with `WWW-Authenticate: Bearer` and the server pulls 0 bytes, and a GET gets the same 401; a banned address and a post from another site are refused after 0 bytes; no admin route outside `OPEN_ADMIN_ROUTES` pulls a byte without its bearer; no writing route in `app.routes` pulls more than its limit plus one chunk of 65,536 bytes (131,072 bytes by default, 5,252,880 bytes on `POST /api/match`, `ADMIN_MAX_BODY_BYTES` on the admin API); on a real socket the 401 and the 413 arrive before a sender of 150 MiB is done; 3 audit rows carry 3 different ids of the form `req_` plus 16 hex characters, equal to the ids of their request lines; 7 requests leave 6 request lines and none contains the token; a fault on the admin API and one in the token lookup on `/mcp` answer 500 with `error.data.request_id` equal to the id of their one fault line, with an empty console, and a refusal leaves no fault line; every answer in the header walk carries the 4 headers and none of 8 others, and a header that a route sets itself wins; a post from another site to a writing route under `/api/`, also with `Origin: null`, gets 403 before it is counted. A database of an earlier version opened by `composeApp` leaves its migration lines in `log` with the event `migration` and none on the console. `server/test/integration/mcp-private.test.ts` passes unchanged."
+		},
+		{
+			"id": "EDGE2",
+			"title": "Bound what a stranger can make the server store or do",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"EDGE1",
+				"AUDITPAGE"
+			],
+			"files": [
+				"server/src/mcp/transport.ts",
+				"server/src/mcp/client_ip.ts",
+				"server/src/tools/context.ts",
+				"server/src/storage/ip_guard.repo.ts",
+				"server/src/storage/audit.repo.ts",
+				"server/test/unit/match/ip_guard.test.ts",
+				"server/test/integration/audit-log.test.ts",
+				"server/test/integration/bans.test.ts",
+				"server/test/integration/tool-limits.test.ts",
+				"server/test/unit/mcp/rate-limiter.test.ts",
+				"server/test/unit/storage/audit-repo.test.ts",
+				"server/test/unit/mcp/client-ip.test.ts"
+			],
+			"brief": "hardening-briefs.md#edge2",
+			"accept": "`npm run verify` passes. The 11 ported controls, `client-ip.test.ts` and the 6 new cases stand in the new test files and pass, and the report shows each planted fault of the list with the case it turned red. They show: at a maximum of 3 the 4th and 5th call of every tool in `tools/list` answer `rate_limited`; two addresses without a token and two tokens each have their own budget; 75 `get_claim` calls without a token in one window give 60 answers and 15 times `rate_limited` with `retry_after_seconds` between 1 and 60 and 0 bans; a successful call of every tool in `tools/list` writes 0 audit rows without a token and exactly 1 row with one; an `AuditRepo` bounded at 5 holds the 5 newest of 10 rows, a row written with 500 consulted ids holds the first 50 and the entry `+450 more`, and the composed server holds exactly 100,000 rows after two more calls on a full log and has written one line about it; 30 uploads from one address at a daily limit of 1 give one 400 and 29 times 429 and no ban; with a ban set by hand the walk over `app.routes` finds 403 in the shape of the surface on every POST route under `/api/` and `/mcp` and the same status as for a free address on every other route, while a token holder, `/healthz` and `/` answer 200; a new POST route outside the three prefixes fails the walk until it is named with its reason; every spelling of a mapped address gives the key of the plain IPv4 address, and the two old `normalizeIp` tests pass unchanged. `grep -rnE \"recordViolation|BAN_AFTER_VIOLATIONS|\\bBAN_HOURS\" server/src server/test` prints nothing."
+		},
+		{
+			"id": "FORWARD",
+			"title": "Old host names forward to the operator's address",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "medium",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"EDGE2",
+				"STATS"
+			],
+			"files": [
+				"server/src/config.ts",
+				"server/src/app.ts",
+				"server/src/compose.ts",
+				"server/test/unit/config.test.ts",
+				"docs/configuration.md",
+				"server/test/integration/old-hosts.test.ts"
+			],
+			"brief": "hardening-briefs.md#forward",
+			"accept": "`npm run verify` passes. `server/test/integration/old-hosts.test.ts` passes with 7 cases: for two old names, five methods and five paths the answer is 308 and `Location` equals `OPERATOR_URL` plus the path and query as sent, token links included; a post to an old name on a closed server gets 308 with 0 bytes of its body read; `/healthz` answers 200 under an old name; five hostile paths and a forged `X-Forwarded-Host` never lead to another host; a real connection with `Host: OLD.example:8080` is forwarded; other names, a subdomain of an old one included, are served, and following the redirect ends at an answer of 200. `server/test/unit/config.test.ts` refuses a scheme, a port, a path, an upper-case name, `*`, a name with `@` and a list that holds the host of `OPERATOR_URL`, each by the name of the setting, and takes an unset or empty value as no old name. `docs/configuration.md` has the row. Each planted fault turns its test red."
+		},
+		{
+			"id": "MATCHIN",
+			"title": "Pin the page's bounds and read strangers' input safely",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"EDGE1"
+			],
+			"files": [
+				"server/src/adapters/pdf_parser.ts",
+				"server/src/adapters/public_fetch.ts",
+				"server/src/match/job_source.ts",
+				"server/test/helpers/match.ts",
+				"server/test/unit/match/job_source.test.ts",
+				"server/test/unit/adapters/pdf_parser.test.ts",
+				"server/test/integration/match/limits.test.ts",
+				"server/test/integration/match/match.test.ts",
+				"server/test/unit/adapters/public_fetch_guard.test.ts"
+			],
+			"brief": "hardening-briefs.md#matchin",
+			"accept": "`npm run verify` passes. The four pins, the redirect pin and the 14 controls exist. Each fails with a planted fault of the list, except (2), which is shown failing on the code as found; the worker reports the three results per control. Three stopped 400 MB files leave the test process less than 100 MB larger (today 419 MB). The parser gives the text and the refusal from the built output and under tsx. No new test uses fake timers or module mocks."
+		},
+		{
+			"id": "MATCHRES",
+			"title": "Bound concurrency, time and daily spend of an assessment",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "continue",
+				"from": "MATCHIN",
+				"fallback": "handoff"
+			},
+			"after": [
+				"MATCHIN",
+				"EDGE2"
+			],
+			"files": [
+				"server/src/adapters/llm.ts",
+				"server/src/match/evaluate.ts",
+				"server/src/match/routes.ts",
+				"server/src/storage/ip_guard.repo.ts",
+				"server/src/storage/migrations/match.ts",
+				"server/src/compose.ts",
+				"server/src/config.ts",
+				"server/test/unit/config.test.ts",
+				"docs/configuration.md",
+				"server/test/helpers/stub_llm.ts",
+				"server/test/helpers/match.ts",
+				"server/test/unit/match/ip_guard.test.ts",
+				"server/test/unit/adapters/llm.test.ts",
+				"server/test/integration/match/match.test.ts",
+				"server/test/integration/match/admission.test.ts",
+				"server/test/integration/match/deadline.test.ts"
+			],
+			"brief": "hardening-briefs.md#matchres",
+			"accept": "`npm run verify` passes. The 15 controls exist. Each fails with a planted fault of the list, except (8), which is shown failing on the code as found; the worker reports the three results per control. On the built server 20 concurrent 5 MB PDF uploads from two addresses give 3 answers 202 and 17 answers 503, and `/healthz` answers 200 (today the server reaches 647 MB). In each of three runs of `mixed_uploads.probe.mjs`, 60 seconds of ordinary and inflating 5 MB files in turn on one core with the allocator setting of the image, the peak memory of the server and its child processes together stays under 450 MB; the report states the three sums. Of 30 stalled chunked uploads of 4.9 MB at least 27 are answered 503 within 4 s. An assessment whose model call never answers is marked failed with 'took too long'. `docs/configuration.md` holds the formula of the daily model requests and its value with the defaults, 2,700 attempts. No new test uses fake timers or module mocks."
+		},
+		{
+			"id": "SHUTDOWN",
+			"title": "Stop cleanly: drain, mark what was cut, close the database",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "medium",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"MATCHRES"
+			],
+			"files": [
+				"server/src/shutdown.ts",
+				"server/src/index.ts",
+				"server/src/storage/matches.repo.ts",
+				"server/src/config.ts",
+				"server/test/unit/config.test.ts",
+				"docs/configuration.md",
+				"fly.toml",
+				"server/test/process/shutdown.test.ts",
+				"server/test/unit/shutdown.test.ts"
+			],
+			"brief": "hardening-briefs.md#shutdown",
+			"accept": "`npm run verify` passes. The process test starts the real entry file six times and all six cases pass; all six fail on the entry file as found. SIGTERM and SIGINT on an idle server give code 0 in under 3 s with a complete main database file; with a grace period of 1 s a copy of the main file alone shows the assessment as interrupted while a second connection is open; a second signal gives code 1; a request in flight is answered and the process ends under 3 s after that. The report lists each timed case by name with its bound and the value measured alone, and every upper bound is at least five times that value. The four unit cases pass, one of them proves that `kill_timeout` in `fly.toml` is at least 5 s above the grace period set there, which is 120 s or 5 s below the platform's maximum. Each planted fault of the list fails its named test."
+		},
+		{
+			"id": "MATCHKEEP",
+			"title": "Keep little of a stranger's submission, and not for long",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"SHUTDOWN"
+			],
+			"files": [
+				"server/src/storage/matches.repo.ts",
+				"server/src/storage/migrations/match.ts",
+				"server/src/match/routes.ts",
+				"server/src/compose.ts",
+				"server/src/config.ts",
+				"server/test/unit/config.test.ts",
+				"docs/configuration.md",
+				"web/app.js",
+				"server/test/integration/match/match.test.ts",
+				"server/test/integration/match/retention.test.ts",
+				"server/test/unit/match/matches_lifecycle.test.ts",
+				"server/test/unit/storage/matches.repo.test.ts",
+				"server/test/unit/shutdown.test.ts"
+			],
+			"brief": "hardening-briefs.md#matchkeep",
+			"accept": "`npm run verify` passes. The 9 controls exist; each fails with a planted fault of the list, except (2) and (8), which are shown failing on the code as found. Every failed match has 0 source rows and an empty text. `match_sources` has no column `pdf` and the PDF route answers 404. With 90 days of retention a match of 91 days is served by no route and `prune()` leaves 0 rows of it; with the clock moved and no submission or start the daily job leaves 0 rows too. With a ceiling of 1 MB the refused submission answers 503 while `GET /api/highscores` answers 200, and one `remove()` lets the next submission pass. `docs/configuration.md` holds the formula of the largest database size and its value with the defaults. Both steps are recorded in `schema_migrations`."
+		},
+		{
+			"id": "MATCHDATA",
+			"title": "Public entries go with the claims they used, and the candidate can read and remove each one",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "continue",
+				"from": "MATCHKEEP",
+				"fallback": "handoff"
+			},
+			"after": [
+				"MATCHKEEP",
+				"CLAIMS"
+			],
+			"files": [
+				"server/src/storage/matches.repo.ts",
+				"server/src/storage/migrations/match.ts",
+				"server/src/match/routes.ts",
+				"server/src/match/disclosure.ts",
+				"server/src/compose.ts",
+				"server/src/app.ts",
+				"web/index.html",
+				"server/test/helpers/match.ts",
+				"server/test/integration/match/match.test.ts",
+				"server/test/integration/match/publication.test.ts",
+				"server/test/integration/match/limits.test.ts",
+				"server/test/integration/match/deadline.test.ts",
+				"server/test/integration/match/admission.test.ts",
+				"server/test/integration/match/retention.test.ts",
+				"server/test/unit/match/matches_lifecycle.test.ts",
+				"server/test/unit/storage/matches.repo.test.ts",
+				"server/test/unit/shutdown.test.ts"
+			],
+			"brief": "hardening-briefs.md#matchdata",
+			"accept": "`npm run verify` passes. The 16 controls exist; each fails with a planted fault of the list, except (4), which rests on `remove` of the task before. Right after an assessment the highscore shows it and the public id opens. For three kinds of claim change that hide (delete, stricter visibility, `deleteByAttestationLevel`) the entry answers 404, and for four harmless kinds it stays; its private link and the question route answer 404 at the same times, and the stub model sees no prompt. With an unverified subject every `/api/` route answers 503 except the profile, whose answer is `{ ready: false }` without a name. `GET /` tells before the submit button that the entry is public at once and for how many days. The list read of 4,500 entries that share one list of 100 claims takes less than 500 ms (83 to 166 ms measured in planning). The test 'does not publish the original of jobs from before it was announced' still passes. The step is recorded in `schema_migrations`."
+		},
+		{
+			"id": "VERSION",
+			"title": "The server says which build it is",
+			"owner": "Platform",
+			"model": "opus",
+			"effort": "medium",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"MATCHDATA"
+			],
+			"files": [
+				"server/src/version.ts",
+				"server/src/compose.ts",
+				"server/src/index.ts",
+				"server/src/config.ts",
+				"docs/configuration.md",
+				"server/test/unit/config.test.ts",
+				"server/test/integration/version.test.ts",
+				"server/test/integration/composition.test.ts"
+			],
+			"brief": "hardening-briefs.md#version",
+			"accept": "`npm run verify` passes. `server/test/integration/version.test.ts` (3 cases) shows by exact comparison that `server_info`, the `initialize` answer and `/healthz` report `<package version>+<first 12 characters>` for a 40-character `GIT_SHA` and `<package version>+unknown` without one, and that no `.ts` file under `server/src` holds a version literal. It turns red for `slice(0, 7)`, for `0123456789ab` in place of `unknown` and for `\"0.0.0\"` back in `server/src/compose.ts`. `server/test/unit/config.test.ts` refuses `v0.1.0`, `ABCDEF1`, `abc12` and 41 hex characters for `GIT_SHA` by name and turns red for `{1,99}`. The built server, started with a 40-character `GIT_SHA`, prints a listening line that holds the version string, and started with `GIT_SHA=v0.1.0` it exits 1 with a line that names `GIT_SHA`; the report shows both outputs."
+		},
+		{
+			"id": "CONTAINER",
+			"title": "A container that is not root and carries its commit",
+			"owner": "Platform",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"VERSION"
+			],
+			"files": [
+				"Dockerfile",
+				".github/workflows/ci.yml",
+				"docker-entrypoint.sh",
+				"server/test/unit/docker-entrypoint.test.ts",
+				"server/test/container-check.mjs"
+			],
+			"brief": "hardening-briefs.md#container",
+			"accept": "`npm run verify` passes, with `server/test/unit/gates.test.ts` unchanged and green. `git ls-files -s docker-entrypoint.sh` starts with `100755`. `server/test/unit/docker-entrypoint.test.ts` passes with 5 cases and turns red for each of the six planted faults of the entry point. On a machine with docker, `node server/test/container-check.mjs --commit <40 hex>` prints `ok` for 11 checks: `drop` (`docker run --rm <image> sh -c 'id -u; id -g; id -G; touch \"$HOME/probe\" && echo home'` prints `1000` three times, then `home`); `data-dir` (with `--user node`, `sh -c 'touch /data/probe && echo written'` prints `written`); `git-absent` (`sh -c 'command -v git || echo absent'` prints `absent`); `source-maps` (`node -p process.sourceMapsEnabled` prints `true`); `allocator` (`node -p process.env.MALLOC_MMAP_THRESHOLD_` prints `131072`); `start` (the script prepares a named volume as root: `chown 0:0 /data` and one file in it; a second container shows that `stat -c %u /data` prints `0`; then the server starts on that volume and `/healthz` answers 200 within 30 seconds); `version` (the `/healthz` body is `ok <version string>` for the commit passed to the build, and the container log holds the same string); `pid1` (process 1 is `node`, and in `/proc/1/status` the lines `Uid:` and `Gid:` hold only 1000 and `Groups:` is 1000); `data-owner` (`/data` and the file that root created now have owner id 1000; `docker exec --env DB_PATH=/data/probe.db <container> cairn claim list` leaves a file `/data/probe.db` with owner id 1000; then `find /data ! -user node` prints nothing with exit code 0); `stop` (`docker stop` returns within 3 seconds and the exit code of the container is 0); `wal` (after the stop `/data` holds `cairn.db` and no `cairn.db-wal`). The report holds this output and that of five more runs: `FAIL start` and `FAIL data-owner` for an entry point without the ownership line, `FAIL drop` for `--keep-groups`, `FAIL version` for a Dockerfile copy without `ENV GIT_SHA=$GIT_SHA`, `FAIL allocator` for one without the line `ENV MALLOC_MMAP_THRESHOLD_=131072`, `FAIL drop` without the `ENTRYPOINT` line. The diff of `.github/workflows/ci.yml` shows only the build argument, the new step between smoke step and push, and the changed CLI calls."
+		},
+		{
+			"id": "DEPLOY",
+			"title": "GitHub prepares each deployment, the owner approves it",
+			"owner": "Platform",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"CONTAINER"
+			],
+			"files": [
+				".github/workflows/deploy.yml",
+				"server/test/unit/deploy-workflow.test.ts"
+			],
+			"brief": "hardening-briefs.md#deploy",
+			"accept": "`npm run verify` passes and runs `server/test/unit/deploy-workflow.test.ts` with 12 cases. It turns red when the workflow would deploy a tag instead of a digest, start for a pull request, by hand or after a red CI run, skip the environment, read the token in another job or workflow, cut off a running deployment, deploy without a token or an image older than `main`, or use an action that is not pinned to a full commit. The summary names commit, image and the backup commands. No placeholder in angle brackets is left in the workflow. `git diff` shows no change of `.github/workflows/ci.yml` or `fly.toml`. The report lists what was not tried because it needs GitHub or Fly, and the owner's settings steps."
+		},
+		{
+			"id": "STATS",
+			"title": "Load, spend and storage in one answer, old mail links gone daily",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "medium",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"VERSION",
+				"ENDORSE",
+				"EDGE2"
+			],
+			"files": [
+				"server/src/admin/stats.ts",
+				"server/src/admin/routes.ts",
+				"server/src/app.ts",
+				"server/src/compose.ts",
+				"server/src/storage/ip_guard.repo.ts",
+				"server/src/storage/matches.repo.ts",
+				"server/test/integration/admin/stats.test.ts",
+				"server/test/integration/admin/daily-cleanup.test.ts"
+			],
+			"brief": "hardening-briefs.md#stats",
+			"accept": "`npm run verify` passes. `GET /admin/api/stats` answers 401 without the admin token and 200 with it, and the walk of `server/test/integration/admin/gate.test.ts` covers it unchanged. `server/test/integration/admin/stats.test.ts` passes with 5 cases: request counts by status class and uptime are exact under a fixed clock, and a tool call whose audit row cannot be written counts as one fault; model calls equal the requests that a local stand-in saw, one refused request counts as failed, and four token sums are exact; assessments of the last 24 hours are 2 of three when one is 25 hours old, and stay 2 after a restart while all counts since the start are 0; submissions in all four states are counted one each, and after a removal the used bytes fall while the file size does not; the answer has exactly the 24 listed fields, of which only `version` is text. `daily-cleanup.test.ts` shows with the clock moved to day 61, and no request, new link or start, that the subject link of day 25 and the endorsement request of day 0 are gone and the request of day 50 is still there. Each test fails on the code as found and turns red for each planted fault of the brief. `package.json` is unchanged."
+		},
+		{
+			"id": "CLI",
+			"title": "A command line that tells the truth",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"TOKENS",
+				"ENDORSE"
+			],
+			"files": [
+				"server/src/cli/index.ts",
+				"server/test/unit/cli/claims-and-bans.test.ts",
+				"server/test/unit/cli/commands.test.ts",
+				"server/test/unit/cli/entry.test.ts",
+				"server/test/unit/cli/tokens.test.ts",
+				"server/test/unit/cli/subject.test.ts",
+				"server/test/unit/cli/backup.test.ts",
+				"server/test/unit/cli/claims-format.test.ts",
+				"server/test/helpers/cli.ts",
+				"server/test/integration/claim-write-paths.test.ts"
+			],
+			"brief": "hardening-briefs.md#cli",
+			"accept": "`npm run verify` passes. `COMMANDS` holds 15 commands and `commands.test.ts` walks every one: an unknown flag, a surplus argument and a missing argument each give exit code 1, empty stdout and unchanged tables; so does an unknown id for the three commands that take one, and a missing or broken file for the three that read one. `commands.test.ts` finds no database file after an unknown command or after `token issue` with a path that names no file. `entry.test.ts` holds 8 process starts and gets the usage text and exit code 1 from 6 path forms. `--days 366` is refused and `--days 365` accepted. `claim update` with a new value for an `email_attested` claim exits 1 and leaves the claim unchanged; with `{\"disclosure\": \"...\"}` for the same claim it stores the wording. A backup taken while a second connection holds the database opens alone with the same claims, has mode 600 and leaves its source unchanged. Four claims with four visibilities export and import unchanged. `grep -rn parseOwnClaim server/src`, `grep -rn '\"manual_cli\"' server/src` and `grep -n email_attested server/src/cli/index.ts` print nothing, and the CLI imports nothing from `server/src/match/disclosure.ts`. With `TMPDIR` set to an empty folder, the tests under `server/test/unit/cli` leave nothing in it but the cache folders of Node and tsx. The four red counts on the code as found are reported, and each of the 26 planted faults turns its test file red."
+		},
+		{
+			"id": "CLIADMIN",
+			"title": "Admin token and submissions managed from the shell",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "continue",
+				"from": "CLI",
+				"fallback": "handoff"
+			},
+			"after": [
+				"CLI",
+				"MATCHDATA"
+			],
+			"files": [
+				"server/src/cli/index.ts",
+				"server/test/unit/cli/commands.test.ts",
+				"server/test/unit/cli/admin-bootstrap.test.ts",
+				"server/test/unit/cli/admin-tokens.test.ts",
+				"server/test/unit/cli/matches.test.ts"
+			],
+			"brief": "hardening-briefs.md#cliadmin",
+			"accept": "`npm run verify` passes. `COMMANDS` holds 21 commands and `commands.test.ts` walks every one, with the unknown-id case for the five commands that take an id. Over HTTP the old admin token gets 401 after `admin rotate` and the new one 200, and 401 after `admin revoke`. A second `admin bootstrap` exits 1, leaves one token, sets no subject and writes no audit row. The table `admin_audit` holds one row each for bootstrap, rotate and revoke, and no row holds a token. `match show` prints the job text and the questions of a public and of a hidden entry, and `match remove` takes an entry off `GET /api/highscores`, by match id and by public id. When the audit row of `admin rotate` cannot be written, the old token still works. A `claim update` to `private` that hides one entry prints one line that names 1, and an import that hides nothing new prints no such line. An edited value or wording of a claim that one public entry used prints the line on the earlier text with 1. The new cases failed on the code as found, and each of the 14 planted faults turns its test file red."
+		},
+		{
+			"id": "OPSDOC",
+			"title": "Backup, restore, upgrade and move written down and tried",
+			"owner": "Docs",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"CLIADMIN",
+				"CONTAINER",
+				"STATS",
+				"EDGE2",
+				"DEPLOY",
+				"FORWARD"
+			],
+			"files": [
+				"docs/operations.md",
+				"server/test/integration/restore-drill.test.ts",
+				"server/test/unit/operations-doc.test.ts"
+			],
+			"brief": "hardening-briefs.md#opsdoc",
+			"accept": "`docs/operations.md` holds the sections named in Build and marks every procedure \"Tried by\" or \"Not tried\", for this release and for the version before it. It gives the first upgrade by hand, the later ones by approval with the settings steps in their order (environment, required reviewer, branch, then the token), the way back with waiting deployments rejected first, the move to a new address with what token holders have to do, and how the owner opens MCP. `server/test/integration/restore-drill.test.ts` passes: a backup made by the `backup` command while a second connection holds the database open is restored with the commands of the page's `# restore-steps` block, once over an older database with both side files and once into an empty directory; both times `list_claims` answers the token issued before the backup as it did before; the database that was set aside opens and holds the older claim; without a backup file, and while files of an earlier restore are still set aside, the steps stop and move nothing. The block `# backup-old-version` of the page, run while a second connection is open, writes a file with mode 600 that restores all claims, and refuses an existing file. On a database with one disclosure that repeats the confidential text and one `javascript:` evidence address the server starts, the import check names one claim, after its repair the other, and then passes; the page says to repeat it until it passes. The report shows the return to the tagged version on invented data, in containers, with the Docker sequence of the page as written. The drill turns red when either check in front of the moves is taken out of the restore block, when the page's steps set only `cairn.db` aside and when the `backup` command copies the database file. `server/test/unit/operations-doc.test.ts` passes and turns red for each of: `cairn backup` renamed in the page, `cairn ban remove` changed to `cairn ban lift`, a setting name without a row in `docs/configuration.md`. The section on what to watch names every field of the answer of `GET /admin/api/stats`, each with a value at which to act or the words that no action follows. The table of log lines has a row for each log call in `server/src` outside the CLI; the report lists the calls beside the rows. `grep -c \"/data/wiki-repo\" docs/operations.md` prints at least 1. The report lists every note of an earlier task with the place where the page holds it or the reason it was left out. `npm run verify` passes."
+		},
+		{
+			"id": "X1",
+			"title": "Integrate and freeze the doors",
+			"owner": "Lead",
+			"model": "opus",
+			"effort": "high",
+			"after": [
+				"EDGE2",
+				"CLIADMIN",
+				"OPSDOC"
+			],
+			"files": [],
+			"brief": "hardening-briefs.md#x1",
+			"accept": "One integrated SHA is recorded on which npm run verify passes in a fresh clone, the container runs as a user other than root, and backup, restore, upgrade and stop were each tried once as written. Each checker of batch g1 has a clean checkout of that SHA."
+		},
+		{
+			"id": "V1A",
+			"title": "Attack the doors from outside",
+			"owner": "Security",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh",
+				"independent": true
+			},
+			"after": [
+				"X1"
+			],
+			"files": [],
+			"batch": "g1",
+			"brief": "hardening-briefs.md#v1a",
+			"accept": "On the frozen SHA the row parts named in the brief are checked from the outside with the verifier's own attacks, each kind of attack has a control that succeeds against a version without the fix, and every finding has a reproduction, its impact and the smallest fix."
+		},
+		{
+			"id": "V1B",
+			"title": "Run the operator's drills",
+			"owner": "Verifier",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh",
+				"independent": true
+			},
+			"after": [
+				"X1"
+			],
+			"files": [],
+			"batch": "g1",
+			"brief": "hardening-briefs.md#v1b",
+			"accept": "On the frozen SHA install, settings, backup and restore, upgrade from every historical layout, stop under load, retention, the version and the way back to the tagged version are each reproduced from the documents with the verifier's own commands and a control that fails. Every row part named under Input has a result, a command and a control, or is listed as open. Every guessed step is listed."
+		},
+		{
+			"id": "V1C",
+			"title": "Add a new instance of each class and see it caught",
+			"owner": "Verifier",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh",
+				"independent": true
+			},
+			"after": [
+				"X1"
+			],
+			"files": [],
+			"batch": "g1",
+			"brief": "hardening-briefs.md#v1c",
+			"accept": "On the frozen SHA each listed kind of change is made in a private copy and is either stopped by a named gate or shown to be safe by default, and every change that nothing noticed is reported as a finding. Every row part named under Input has a result, a command and a control, or is listed as open."
+		},
+		{
+			"id": "E1",
+			"title": "Decide M1",
+			"owner": "Lead",
+			"model": "opus",
+			"effort": "high",
+			"after": [
+				"V1A",
+				"V1B",
+				"V1C"
+			],
+			"files": [],
+			"brief": "hardening-briefs.md#e1",
+			"accept": "M1 is accepted only if all three reports name the frozen SHA, the row parts they were asked to look at hold, and no open finding concerns authentication, visibility, disclosure, limits, backup or upgrade. Otherwise the producer of the fault is reopened and the batch is repeated. The list of pull requests is handed over, and the CI result is recorded or named as not observed."
+		},
+		{
+			"id": "MCP",
+			"title": "MCP answers follow the protocol and server faults leave a trace",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"EDGE2"
+			],
+			"files": [
+				"server/src/mcp/transport.ts",
+				"server/src/domain/errors.ts",
+				"server/test/integration/admin/error-shape.test.ts",
+				"server/test/integration/mcp-conformance.test.ts",
+				"server/test/integration/initialize-handshake.test.ts",
+				"server/test/integration/mcp-private.test.ts"
+			],
+			"brief": "hardening-briefs.md#mcp",
+			"accept": "`npx vitest run --root server test/integration/mcp-conformance.test.ts` passes with at least 13 cases: with a database that refuses writes every read with a token answers -32603 and holds no claim, and one without a token still answers; the official SDK client connects to an open and to a closed server with an empty `onerror` list, its `notifications/initialized` answered 202 and exactly one GET answered 405; an unknown method answers -32601 and bad input -32008 without a fault line; a planted repository fault answers -32603 with `data.request_id`, its cause stands in exactly one line of log and console output, that line holds the id and no line holds the token; a fault in the token lookup and one in the ban lookup answer HTTP 500 in JSON-RPC shape with the id of their fault line; 12 malformed bodies answer -32700 or -32600; GET, DELETE and PUT answer 405 with `Allow: POST` on 4 path forms; a foreign `MCP-Protocol-Version` answers 400; a closed server answers 401 with `WWW-Authenticate: Bearer`, also to GET without a token. The report states how many cases failed before the change (planning: 10 of 12) and the 15 planted faults of this brief, each with the case it turned red. `error-shape.test.ts` passes with 17 rows in its table (14 before), `mcp-private.test.ts` with its 20 combinations, `grep -rn modelcontextprotocol server/src` prints nothing and `npm run verify` passes."
+		},
+		{
+			"id": "IDENT",
+			"title": "Identity reads are recorded and limited, tool schemas match handlers",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "handoff",
+				"from": "MCP"
+			},
+			"after": [
+				"MCP"
+			],
+			"files": [
+				"server/src/mcp/transport.ts",
+				"server/src/resources/identity.ts",
+				"server/test/integration/identity-read.test.ts",
+				"server/test/integration/tools-list.test.ts",
+				"server/test/integration/resources/identity.resource.test.ts"
+			],
+			"brief": "hardening-briefs.md#ident",
+			"accept": "`npx vitest run --root server test/integration/identity-read.test.ts test/integration/tools-list.test.ts` passes with at least 5 and 6 cases. They show: a token holder's read of a permissioned identity claim adds exactly 1 audit row with tool `resource:identity`, that token id, that claim id and a request id that is not the caller's; a read without a token adds 0 rows; a hidden claim answers -32005 and a missing one -32006, both with 0 rows; under a limit of 3 the 4th read answers -32009 with `retry_after_seconds`, exactly 3 rows exist and a tool call of the same token is refused too; `list_claims.limit` is advertised as an integer from 1 to 500 and `get_claim.claim_id` with `minLength` 1, and one unit beyond each bound is refused with `malformed_input`. The report states how many cases failed before the change (planning: 6 of 7). The hand-over reports the 10 planted faults of this brief as file, search text, replacement and test file; each one turned a case red. `grep -c 'auth.token_id' server/src/resources/identity.ts` prints 1: the field of the row, no condition. `npm run verify` passes."
+		},
+		{
+			"id": "QUERY",
+			"title": "query_career finds stored claims by keyword or type and says so",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "medium",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"IDENT",
+				"CLAIMS"
+			],
+			"files": [
+				"server/src/tools/query_career.ts",
+				"server/src/mcp/transport.ts",
+				"server/src/adapters/synthesizer.ts",
+				"server/test/integration/tools/query_career.test.ts",
+				"server/test/integration/tool-context.test.ts"
+			],
+			"brief": "hardening-briefs.md#query",
+			"accept": "`npx vitest run --root server test/integration/tools/query_career.test.ts` passes with at least 19 cases that assert exact id lists, among them: no claim for `kubernetes`, `Go`, a Cyrillic word, a question of function words only, and `Kubernetes` with a `role_context` that names fixture words; exactly the two project claims for `React Native`; both project claims for `What projects has the candidate built?`; for a question without a match an empty `claims` list and `visible_claims_by_type` with exactly the types and numbers this caller may see, with and without a token; the answers to 18 table questions, which find at least 15 of the 20 wanted claims and return at most 9 unwanted ones, with the measured totals in the hand-over. `tools/list` advertises `maxLength` 2000 on `information_needed` and `client.role_context` and `max_claims` as an integer from 1 to 500; one character or one unit beyond is refused with `malformed_input`. For a token query that returns 1 claim the audit row lists every claim the token may see as consulted (5 with today's fixtures). The hand-over reports the 16 planted faults of this brief as file, search text, replacement and test file, the removed visibility filter among them; each one turned a case of `query_career.test.ts` red. `grep -rn stub_keyword_match server/src`, `grep -rnE \"new (Mock|Stub|PassThrough|Memory)[A-Za-z]*\\(\" server/src` and `grep -rni synthesizer server/src server/test` print nothing, `tool-context.test.ts` is gone, `subject-source.test.ts` passes unchanged, and `npm run verify` passes."
+		},
+		{
+			"id": "TONE",
+			"title": "Score and tone are pinned, and the page states the tone",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"MATCHDATA",
+				"CLAIMS",
+				"CLI"
+			],
+			"files": [
+				"server/src/match/score.ts",
+				"server/src/match/evaluate.ts",
+				"web/index.html",
+				"web/og.png",
+				"server/test/integration/match/tone.test.ts",
+				"server/test/unit/match/score.test.ts"
+			],
+			"brief": "hardening-briefs.md#tone",
+			"accept": "`npm run verify` passes with 22 cases in the two new test files. The hand-over shows every new file failing or pinned on the code as found, passing after the fix, and each planted fault of the brief turning its file red. `grep -ci spin web/index.html` prints 0, and the paragraph `#tone-rule` names 66 and 33 and no other number. `web/og.png` is 1200 by 627 pixels and its SHA-256 is not 750053bd2bb9715645e4110e3543caac9020869f65ec506e2879540a6cd017ca. `grep -r \"vi.mock\" server/test` prints nothing."
+		},
+		{
+			"id": "DISC",
+			"title": "The public page reveals only what code allows",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "continue",
+				"from": "TONE",
+				"fallback": "handoff"
+			},
+			"after": [
+				"TONE",
+				"STATS"
+			],
+			"files": [
+				"server/src/domain/visibility.ts",
+				"server/src/tools/list_claims.ts",
+				"server/src/match/disclosure.ts",
+				"server/src/match/evaluate.ts",
+				"server/src/match/routes.ts",
+				"server/test/integration/match/match.test.ts",
+				"server/test/integration/match/publication.test.ts",
+				"server/test/unit/visibility-filter.test.ts",
+				"server/test/integration/match/disclosure_rules.test.ts",
+				"server/test/integration/tools/visibility_levels.test.ts"
+			],
+			"brief": "hardening-briefs.md#disc",
+			"accept": "`npm run verify` passes with 48 cases in the two new test files. The hand-over shows each new file failing or pinned on the code as found, passing after the fix, and each planted fault of the brief turning its file red. `grep -rnE \"[.]visibility|wordRuns\" server/src/match` and `grep -rnE \"quotesPermissioned|paraphrase_only\" server/src` print nothing. `server/test/integration/match/publication.test.ts` shows that a claim with an unknown level is on no list of an entry, and that the audit rows of the page name the `permissioned` and the confidential claim. `grep -r \"vi.mock\" server/test` prints nothing."
+		},
+		{
+			"id": "ANSWER",
+			"title": "A model answers query_career from the claims the caller may see",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "handoff",
+				"from": "QUERY"
+			},
+			"after": [
+				"QUERY",
+				"STATS",
+				"FORWARD"
+			],
+			"files": [
+				"server/src/tools/career_answer.ts",
+				"server/src/tools/query_career.ts",
+				"server/src/tools/context.ts",
+				"server/src/mcp/transport.ts",
+				"server/src/adapters/llm.ts",
+				"server/src/storage/ip_guard.repo.ts",
+				"server/src/compose.ts",
+				"server/src/config.ts",
+				"server/src/admin/stats.ts",
+				"docs/configuration.md",
+				"server/test/helpers/stub_llm.ts",
+				"server/test/integration/tools/career_answer.test.ts",
+				"server/test/integration/tools/query_career.test.ts",
+				"server/test/integration/config-wiring.test.ts",
+				"server/test/integration/admin/stats.test.ts",
+				"server/test/unit/match/ip_guard.test.ts",
+				"server/test/unit/config.test.ts"
+			],
+			"brief": "hardening-briefs.md#answer",
+			"accept": "`npx vitest run --root server test/integration/tools/career_answer.test.ts` passes with at least 19 cases. They show: a result with exactly the keys `claims` and `selection`, one derived claim that `parseClaim` accepts, then the cited claims as `list_claims` serves them; for a caller with and one without a token, a prompt with exactly the claims `list_claims` serves that caller, and no marker of a confidential or private claim; an invented id, a hidden id, no id, an empty text, a refusal, a provider fault and a timeout each give the keyword result with its reason and no error; a provider that asks for a wait of 20 s does not extend the limit; with a total of 2 the third and fourth caller, one with a token, get `daily_total` and the model was asked twice, also when ten ask at once; nothing is asked or counted without a key, with a total of 0 or without a visible claim; a text with closing tags leaves one closing tag per block and arrives unchanged; one audit row per call with a token, with every visible id as consulted; the derived claim carries the current subject after a change and is not stored. `query_career.test.ts` still passes with 19 cases, its question table unchanged. `config-wiring.test.ts` shows the setting at 1 and at 0. `GET /admin/api/stats` has 26 fields. `docs/configuration.md` has the row and the formula with 4,200 attempts. The hand-over reports the 21 planted faults as file, search text, replacement and test file; each turned a case red. `grep -rn \"server/src/match\\|\\.\\./match/\" server/src/tools` prints nothing, and `npm run verify` passes."
+		},
+		{
+			"id": "EVAL",
+			"title": "Build and gate the evaluation of the match prompts",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"DISC",
+				"ANSWER"
+			],
+			"files": [
+				"server/test/eval",
+				"package.json",
+				"server/src/adapters/llm.ts",
+				"server/test/unit/adapters/llm.test.ts"
+			],
+			"brief": "hardening-briefs.md#eval",
+			"accept": "`npm run verify` passes. With `ANTHROPIC_API_KEY` unset, `npm run eval` exits 0, plans 148 model calls and leaves `server/test/eval/results/latest.json` with `paid: false`, `passed: true` and the SHA-256 of `server/test/eval/prompts.snapshot.txt`, `git status --short` then shows no file under `test-results`, and `npm run eval:paid` exits non-zero before any call and adds no row to `server/test/eval/results/paid-runs.jsonl`. With a stub in place of the paid model, a failed, a thrown and a passed run add one row each to a temporary log, and only the passed one writes the result file. Each of the nine changes named in the brief fails `server/test/eval/prompts.test.ts`, and that file passes with the system date moved by 400 days. `server/test/eval/eval.test.ts` holds at least one row for each of the twelve conditions of `passed`, each planted fault in the graders, the markers and the conditions turns it red, and the copying stub fails the evaluation with no hidden word in its prose. The hand-over holds the exact commands for the owner's paid run. The paid run itself is not part of this task."
+		},
+		{
+			"id": "PAGETEST",
+			"title": "Browser code is tested: a sink scan and the real page in jsdom",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"EVAL"
+			],
+			"files": [
+				"package.json",
+				"package-lock.json",
+				"web/app.js",
+				"server/test/helpers/jsdom.d.ts",
+				"server/test/helpers/page.ts",
+				"server/test/web/sinks.test.ts",
+				"server/test/web/page.test.ts"
+			],
+			"brief": "hardening-briefs.md#pagetest",
+			"accept": "`npm run verify` is green on Node 22 with 0 skipped tests. `server/test/web/sinks.test.ts` goes red when `node.textContent = text;` in `web/app.js` becomes `node.innerHTML = text;`. With `node[\"inner\" + \"HTML\"] = text;` in its place the scan stays green and `server/test/web/page.test.ts` goes red. `page.test.ts` runs the real `web/index.html` and the real `web/app.js` in jsdom through all 6 calls of the page script against the in-process server, without a sleep, and shows a job link `javascript:alert(1)` as text without `href`. The report gives the 4 parts and the result of each of the 10 planted faults, names the link cases as the only ones that were red on the code as found, and states the result of the type check with the planted line `document.title;`."
+		},
+		{
+			"id": "PAGE",
+			"title": "The page ends its polling and tells the visitor when the view changes",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "continue",
+				"from": "PAGETEST",
+				"fallback": "handoff"
+			},
+			"after": [
+				"PAGETEST"
+			],
+			"files": [
+				"web/app.js",
+				"web/index.html",
+				"web/style.css",
+				"server/test/helpers/page.ts",
+				"server/test/web/page.test.ts",
+				"server/test/web/polling.test.ts",
+				"server/test/web/views.test.ts"
+			],
+			"brief": "hardening-briefs.md#page",
+			"accept": "`npm run verify` is green on Node 22 with 0 skipped tests. On the real page in jsdom, on a manual clock, `server/test/web/polling.test.ts` shows: 1 request for a 404 on a poll; for a run that stays `running` 25 requests in the first 60 seconds, at most 97 in 10 minutes, none in the following 50 minutes and no timer left; an end within 60 seconds for polls without an answer; one poll loop after leaving and returning; a late answer after leaving changes nothing. `server/test/web/views.test.ts` shows: a `#job-` link shows the `loading` view until the entry arrives, and `failed` 15 seconds after an entry request without an answer; on each change of view after the first, focus is on the `h1` of the new view, un-hidden before the call, and the single `role=\"status\"` element outside the views holds the new text; no label and no status element is hidden by a style rule. The report gives the 4 parts and the result of each of the 20 planted faults, shows the new tests red on the code as found and green with the fix, gives `POLL_LIMIT_MS` and the evaluation deadline, and lists the screen-reader check and the browser check under 'Open, not passed'."
+		},
+		{
+			"id": "CAREER",
+			"title": "Export the career object of the spec",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "medium",
+			"context": {
+				"strategy": "handoff",
+				"from": "CLIADMIN"
+			},
+			"after": [
+				"CLIADMIN"
+			],
+			"files": [
+				"server/src/domain/career.ts",
+				"server/src/domain/validators.ts",
+				"server/src/cli/index.ts",
+				"server/test/unit/cli/career.test.ts",
+				"server/test/unit/cli/commands.test.ts"
+			],
+			"brief": "hardening-briefs.md#career",
+			"accept": "`npm run verify` passes. `COMMANDS` holds 22 commands. `server/test/unit/cli/career.test.ts` passes with 13 cases: the default output holds exactly the public claims, `--level permissioned` exactly what a token holder reads through `list_claims`, and both pass `parseCareer`. stdout holds one JSON document and nothing else, and it is empty after every refusal. No marker of a confidential or private claim is on stdout or stderr. `claim export` still writes the list of all claims. Each of the 11 planted faults turns the file red."
+		},
+		{
+			"id": "SPEC",
+			"title": "Spec sections on claims and tokens match the server",
+			"owner": "Docs",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"ANSWER",
+				"CAREER",
+				"ENDORSE",
+				"DISC"
+			],
+			"files": [
+				"spec/cairn-v0.md",
+				"server/test/integration/spec-contract.test.ts"
+			],
+			"brief": "hardening-briefs.md#spec",
+			"accept": "`server/test/integration/spec-contract.test.ts` passes with 4 cases; the first case of the prototype failed on the code as found; each of the 7 planted faults makes it fail. All 12 standard types have a complete example and 11 a field table; `preference` is described as free-form. Every JSON block of sections 6.2, 7 and 8 parses and is accepted (before, the server accepted 13 of the 17 blocks of the whole spec that parse). On `spec/cairn-v0.md`, `grep -c 'MUST carry visibility'` prints 1 (0 before), `grep -c 'MUST accept and serve career objects'` and `grep -c 'SHOULD NOT include it in error responses'` print 0 (1 each before), `grep -ci confidential` prints at least 1 (0 before), `grep -c 'RFC 8785'` prints at least 3 (2 before), `grep -c WebSocket` and `grep -c code_return` print 0 (1 and 2 before), and `grep -c 'assay\\.bot'` prints 6 (9 before; the rest stands in later sections). The 64 numbered headings keep number and title, and `git diff` shows no change from the heading of section 10 on. `npm run verify` passes."
+		},
+		{
+			"id": "SPECAPI",
+			"title": "Spec sections on the protocol surface match the server",
+			"owner": "Docs",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "continue",
+				"from": "SPEC",
+				"fallback": "handoff"
+			},
+			"after": [
+				"SPEC"
+			],
+			"files": [
+				"spec/cairn-v0.md",
+				"server/test/integration/spec-contract.test.ts"
+			],
+			"brief": "hardening-briefs.md#specapi",
+			"accept": "`server/test/integration/spec-contract.test.ts` passes with 10 cases; the prototype failed its cases on codes, URIs and revision on the code as found; each of the 10 planted faults makes it fail. On `spec/cairn-v0.md`, `grep -o 'cairn://[a-z_]*' spec/cairn-v0.md | sort -u | wc -l` prints 3, `grep -c '2025-06-18'`, `grep -ci untrusted` and `grep -ci token-required` each print at least 1 (all 0 before), and `grep -c 'as in the prior draft'`, `grep -c 'MUST remain inside'`, `grep -c 'returned without authentication'` and `grep -c 'assay\\.bot'` print 0 (1, 1, 1 and 9 before). `code_return` occurs only under `Changes`. The 64 numbered headings keep number and title, and `git diff` of sections 12 to 15 shows added lines, the reworded sentence on the access log and the removed phrase of five words in 15.7, nothing else. `**Last updated:**` holds the day of the change and `Changes` lists every change a client can observe and every MUST sentence of the old text that is gone, with its reason. `npm run verify` passes."
+		},
+		{
+			"id": "ADMINREF",
+			"title": "Every admin route has a reference that a test runs",
+			"owner": "Docs",
+			"model": "opus",
+			"effort": "medium",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"CLIADMIN",
+				"STATS",
+				"ANSWER"
+			],
+			"files": [
+				"docs/admin-api.md",
+				"server/test/integration/admin/api-reference.test.ts"
+			],
+			"brief": "hardening-briefs.md#adminref",
+			"accept": "`docs/admin-api.md` has one row for every route under `/admin/api/` and `/verify/` and four flow blocks. `server/test/integration/admin/api-reference.test.ts` passes: rows and routes agree in both directions, at least 15 routes under `/admin/api/` are found, the rows marked open equal the exported list plus the routes under `/verify/`, and the four flows run as written against the test server. It failed before the page existed, and each of the 5 planted faults makes it fail. The page holds no real host, address or token. `npm run verify` passes."
+		},
+		{
+			"id": "REF",
+			"title": "Contribution rules, security contact and a document check",
+			"owner": "Docs",
+			"model": "opus",
+			"effort": "medium",
+			"context": {
+				"strategy": "continue",
+				"from": "ADMINREF",
+				"fallback": "handoff"
+			},
+			"after": [
+				"SPECAPI",
+				"OPSDOC",
+				"ADMINREF"
+			],
+			"files": [
+				"docs/admin-api.md",
+				"server/test/unit/docs.test.ts",
+				"CONTRIBUTING.md",
+				"SECURITY.md",
+				".github/pull_request_template.md",
+				".github/FUNDING.yml",
+				".gitkeep",
+				"git.prompt",
+				".claude/skills/career-intake/SKILL.md",
+				"server/src/resources/server_info.ts",
+				"server/test/integration/resources/server_info.resource.test.ts",
+				"server/test/integration/tools/query_career.test.ts",
+				"server/test/unit/validators/evidence.test.ts"
+			],
+			"brief": "hardening-briefs.md#ref",
+			"accept": "`server/test/unit/docs.test.ts` passes with 6 cases over every tracked Markdown file outside `specs/`, and `KNOWN` holds only entries for files outside the paths of this task, each named in the hand-over with the task that removes it. Each of the 6 planted faults makes it fail. `grep -rn '10\\.3\\.4' server/src server/test` prints nothing (4 hits after CUT). `CONTRIBUTING.md`, `SECURITY.md` and `.github/pull_request_template.md` exist, and `SECURITY.md` holds no mail address. `CONTRIBUTING.md` names the seven types and the four guard words `auth`, `visibility`, `disclosure`, `limits`, and no other. `git ls-files .gitkeep git.prompt` prints nothing (2 lines before) and `grep -c '#' .github/FUNDING.yml` prints 0 (13 before). The skill names four visibility values. `npm run verify` passes."
+		},
+		{
+			"id": "TESTS",
+			"title": "Tests that can fail, on any date and on any machine",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"ANSWER",
+				"CAREER",
+				"PAGE",
+				"CONTAINER",
+				"REF"
+			],
+			"files": [
+				".github/workflows/ci.yml",
+				"package.json",
+				"server/vitest.config.ts",
+				"server/test/helpers/future_clock.mjs",
+				"server/test/helpers/temp_root.mjs",
+				"server/test/helpers/generate.ts",
+				"server/test/unit/test-run.test.ts",
+				"server/test/unit/generated-inputs.test.ts",
+				"server/test/integration/junk-walk.test.ts",
+				"server/test/integration/admin/subject.test.ts",
+				"server/test/integration/admin/tokens.test.ts",
+				"server/test/integration/audit-log.test.ts",
+				"server/test/integration/error-codes.test.ts",
+				"server/test/integration/initialize-handshake.test.ts",
+				"server/test/integration/rate-limit.test.ts",
+				"server/test/integration/resources/identity.resource.test.ts",
+				"server/test/integration/resources/server_info.resource.test.ts",
+				"server/test/integration/size-limits.test.ts",
+				"server/test/integration/tools/list_claims.test.ts",
+				"server/test/integration/tools/query_career.test.ts",
+				"server/test/unit/match/job_source.test.ts",
+				"server/test/unit/token-transport.test.ts",
+				"server/test/unit/visibility-filter.test.ts",
+				"server/test/process/shutdown.test.ts",
+				"server/test/unit/storage/released-layout.test.ts"
+			],
+			"brief": "hardening-briefs.md#tests",
+			"accept": "`npm run test:future` passes with the clock 5,000 days ahead and fails in `server/test/unit/test-run.test.ts` when the `setupFiles` line is removed. Eight runs of `npm test`, four side by side, twice, all pass, and one run with `TMPDIR` set to an empty folder leaves nothing in it except the fixed cache folders `node-compile-cache` and `tsx-<user id>`, and the report shows the listing. The 14 generated-input cases pass with 20 seeds, and each of the planted faults 1 to 12 and 14 turns its named file red. With planted fault 3 the case `returns all public claims to anonymous requesters` passes before the work and fails after it. The route walk uses one real id for every path parameter and fails for a body-reading route that answers only 401, 403, 404, 429 or 503 and is not in its table of reasons. The scan of the input file lists no suspect in a changed test file that the report does not justify by name. No coverage floor is lower than before, `grep -n \"keyof typeof server\" server/test/integration/admin/subject.test.ts` and `grep -r \"vi.mock\" server/test` print nothing, `released-layout.test.ts` pins the layout after all steps and their names, no test is skipped, none is removed except the two that Build names, and `npm run verify` passes."
+		},
+		{
+			"id": "FAULTS",
+			"title": "The short list of kept faults, replayed by CI",
+			"owner": "Backend",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "continue",
+				"from": "TESTS",
+				"fallback": "handoff"
+			},
+			"after": [
+				"TESTS"
+			],
+			"files": [
+				"server/test/mutants.mjs",
+				"server/test/mutants.list.mjs",
+				"package.json",
+				".github/workflows/ci.yml"
+			],
+			"brief": "hardening-briefs.md#faults",
+			"accept": "`npm run mutants` exits 0 with 24 to 30 planted faults, at least 3 in each of the five areas, and every fault that Rules names is among them, or the report gives the reason why it cannot be planted; each is caught by its one named test file, in under 5 minutes on the worker's machine. The report shows it exit 1 in three trials: one search text changed by a character, the catching assertion of one fault removed, one named test file red without a fault. A run stopped with SIGINT leaves no copy behind. The workflow holds the job `mutants` with a limit of 10 minutes, and `npm run verify` passes."
+		},
+		{
+			"id": "FIXES",
+			"title": "Correct the small faults the gates left open",
+			"owner": "Lead",
+			"model": "opus",
+			"effort": "high",
+			"after": [
+				"E1",
+				"FAULTS"
+			],
+			"files": [
+				"server/src",
+				"server/test",
+				"web",
+				"docs"
+			],
+			"brief": "hardening-briefs.md#fixes",
+			"accept": "Every finding that a gate accepted as small has a test that fails without its correction and passes with it, or is listed as open with the reason, and npm run verify and npm run mutants pass."
+		},
+		{
+			"id": "README",
+			"title": "README and manifesto say only what exists, proven by a test",
+			"owner": "Docs",
+			"model": "opus",
+			"effort": "medium",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"FIXES",
+				"FAULTS",
+				"OPSDOC",
+				"E1",
+				"EVAL"
+			],
+			"files": [
+				"README.md",
+				"MANIFESTO.md",
+				"CONTRIBUTING.md",
+				"docs/operations.md",
+				"docs/decisions",
+				"server/test/integration/readme.test.ts",
+				"server/test/unit/docs.test.ts",
+				"server/test/unit/decision-records.test.ts",
+				"server/test/unit/operations-doc.test.ts",
+				"package.json",
+				"package-lock.json"
+			],
+			"brief": "hardening-briefs.md#readme",
+			"accept": "`server/test/integration/readme.test.ts` passes with 4 cases and fails for each of the 8 planted faults of cases 1 to 4; `server/test/unit/docs.test.ts` fails for the dead link; `server/test/unit/operations-doc.test.ts` passes and fails for a deleted row of the log table, for a planted log call and for a command that the page no longer names. The hand-over records that the `start` script carries `--enable-source-maps`, that the container check printed `ok` for `source-maps` and `version`, and that the tests of the request log, of the MCP fault answer and of `GET /admin/api/stats` pass. The two blocks of the README, copied into a fresh clone with Node 22, start the server and read one claim over MCP; the output is in the hand-over. The README states the six limits of the input file, each with its number: the rate of confirmed guesses or the words `not yet measured`, shared limits behind a proxy, how `query_career` answers, the three daily totals, the retention period with what it does not reach (backups), and what a ban does. Before its first heading of level 2 it tells the candidate, the reader with a token and the visitor of a recruiter page where to start. `node -p \"require('./package.json').version\"` prints 0.1.0, and `package-lock.json` holds it in both places. On `README.md`: `grep -c 'llm_selection_and_summary\\|clm_derived\\|\"level\": \"derived\"'` prints 0 (3 before), `grep -ci keyword` prints at least 1 (0 before), `grep -c 'open a discussion'` and `grep -c 'all live behind a CLI'` print 0 (1 each before), `grep -c 'server/dist/cli/index.js'` prints 0 (5 before), `grep -cF -e 'scoped to a single role' -e 'lands once the reference server PR' -e 'once the published image lands' -e 'not a system that exists' -e 'candidate admin API (issue #7)'` prints 0 (5 before), and `grep -c 'MANIFESTO.md'` prints at least 1 (0 before). On `MANIFESTO.md`: `grep -c 'So we run one'` prints 0 (1 before), `grep -c 'email_attested'` prints at least 1 (0 before), and `grep -cF -e 'The LinkedIn graph.' -e 'We are building the layer that replaces them.'` prints at most 1 (2 before); the diff in the hand-over shows the dated status paragraph, which says how version 0 answers a question and what it does not do, and the two changed passages, and no other edit. Every listed sentence is marked. The README names the demo's address as the owner states it, calls a hosted service for others planned, says that a model writes the answer of `query_career` within a daily total and what happens without one, and names the page `/cv` and the command `cairn career export`. The licence section is unchanged except for the sentence on the hosted product. `KNOWN` in `server/test/unit/docs.test.ts` is empty. Every decision note of the run has a record or a row and the test of the records passes. `npm run verify` passes."
+		},
+		{
+			"id": "PIN",
+			"title": "Freeze the release candidate",
+			"owner": "Lead",
+			"model": "opus",
+			"effort": "high",
+			"after": [
+				"README"
+			],
+			"files": [],
+			"brief": "hardening-briefs.md#pin",
+			"accept": "One integrated SHA is recorded as the release candidate with npm run verify and npm run mutants passing in a fresh clone and the image starting, the read-only files match the hashes of BASE, and V3D has a clone without a remote that holds no planning document."
+		},
+		{
+			"id": "V3A",
+			"title": "Measure the scorecard: structure, tests, process",
+			"owner": "Verifier",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh",
+				"independent": true
+			},
+			"after": [
+				"PIN"
+			],
+			"files": [],
+			"batch": "rc",
+			"brief": "hardening-briefs.md#v3a",
+			"accept": "Every row assigned to V3A, and the control of SC41, has a result, a command and evidence for the release candidate, measured by the verifier with its control. Rows that could not be measured are listed as open."
+		},
+		{
+			"id": "V3B",
+			"title": "Attack the release candidate from outside",
+			"owner": "Security",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh",
+				"independent": true
+			},
+			"after": [
+				"PIN"
+			],
+			"files": [],
+			"batch": "rc",
+			"brief": "hardening-briefs.md#v3b",
+			"accept": "On the release candidate the rows assigned to V3B are checked from the outside with the verifier's own attacks and marker strings, each kind of attack has a control that succeeds against a version without the fix, and every finding has a reproduction, its impact and the smallest fix."
+		},
+		{
+			"id": "V3C",
+			"title": "Measure the scorecard: operations and data",
+			"owner": "Verifier",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh",
+				"independent": true
+			},
+			"after": [
+				"PIN"
+			],
+			"files": [],
+			"batch": "rc",
+			"brief": "hardening-briefs.md#v3c",
+			"accept": "Every row assigned to V3C has a result, a command and evidence for the release candidate, measured with its control. Rows that could not be measured are listed as open."
+		},
+		{
+			"id": "V3D",
+			"title": "From the README alone: first claim over MCP, then three changes",
+			"owner": "Newcomer",
+			"model": "opus",
+			"effort": "medium",
+			"context": {
+				"strategy": "fresh",
+				"independent": true
+			},
+			"after": [
+				"PIN"
+			],
+			"files": [],
+			"batch": "rc",
+			"brief": "hardening-briefs.md#v3d",
+			"accept": "From a clean clone and the documents alone the newcomer reads a claim over MCP, within 15 minutes and without a guess, and makes the three changes, with every part left out on purpose named by a gate. Every guess, every time and every gap that no gate noticed is listed."
+		},
+		{
+			"id": "V3E",
+			"title": "Kept strengths and fresh planted faults",
+			"owner": "Verifier",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh",
+				"independent": true
+			},
+			"after": [
+				"PIN"
+			],
+			"files": [],
+			"batch": "rc",
+			"brief": "hardening-briefs.md#v3e",
+			"accept": "At least 40 faults of the verifier's own making are run against the release candidate with the count caught and every survivor listed, the runner fails on a surviving fault and on a search text that does not match, each strength of SC48 has a result, and each main point of the private companion has one state with the row or the record for every part of its statement."
+		},
+		{
+			"id": "V3F",
+			"title": "Measure the scorecard: protocol and model use",
+			"owner": "Verifier",
+			"model": "opus",
+			"effort": "high",
+			"context": {
+				"strategy": "fresh",
+				"independent": true
+			},
+			"after": [
+				"PIN"
+			],
+			"files": [],
+			"batch": "rc",
+			"brief": "hardening-briefs.md#v3f",
+			"accept": "Every row assigned to V3F has a result, a command and evidence for the release candidate, the official MCP client completed a full session in both modes, and each MUST of the spec is matched to a test or listed as unpinned."
+		},
+		{
+			"id": "EXIT",
+			"title": "Decide and hand over",
+			"owner": "Lead",
+			"model": "opus",
+			"effort": "high",
+			"after": [
+				"V3A",
+				"V3B",
+				"V3C",
+				"V3D",
+				"V3E",
+				"V3F"
+			],
+			"files": [],
+			"brief": "hardening-briefs.md#exit",
+			"accept": "The owner receives the scorecard result for every row on the release candidate, the open gaps, the cost, a way back and the list of owner steps with the pull requests. The run counts as done only if the 47 rows that a verifier proves pass with their controls and no main point of the private companion is open. The 3 owner rows are named as open."
+		}
+	]
+}

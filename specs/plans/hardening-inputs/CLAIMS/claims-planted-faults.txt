@@ -1,0 +1,230 @@
+Planted faults for the task CLAIMS, run one at a time against the prototype (input file claims-prototype.patch), before the CLI loses
+its own copy of the disclosure rule. All 31 were caught by the named test file. The search texts occur once in the prototype and fit only it:
+after your own change, plant the same fault in your code and report file, search text, replacement and failing test file again.
+\t and \n stand for tab and line break. An empty replacement deletes the text.
+
+1. insert stores its input without calling parseClaim
+   file:    server/src/storage/claims.repo.ts
+   search:  claim = parseClaim(input);
+   replace: claim = input;
+   must fail: server/test/integration/claim-write-paths.test.ts
+   seen: claim-list-parameters.test.ts 2 of 17; claim-write-paths.test.ts 38 of 100; claims-concurrent.test.ts 1 of 8
+
+2. the disclosure rule returns before it compares
+   file:    server/src/domain/validators.ts
+   search:  if (c.visibility !== "confidential" && c.visibility !== "permissioned") return;
+   replace: return;
+   must fail: server/test/integration/claim-write-paths.test.ts
+   seen: claim-write-paths.test.ts 10 of 100
+
+3. type lookup with the in operator
+   file:    server/src/domain/validators.ts
+   search:  Object.hasOwn(KNOWN_TYPE_VALUE, envelope.type)
+   replace: envelope.type in KNOWN_TYPE_VALUE
+   must fail: server/test/integration/claim-write-paths.test.ts
+   seen: claim-write-paths.test.ts 3 of 100
+
+4. created_at and updated_at stored as given
+   file:    server/src/domain/validators.ts
+   search:  const utcDatetimeZ = isoDatetimeZ.transform(toUtc);
+   replace: const utcDatetimeZ = isoDatetimeZ;
+   must fail: server/test/integration/claim-write-paths.test.ts, server/test/integration/claim-list-parameters.test.ts
+   seen: claim-list-parameters.test.ts 2 of 17; claim-write-paths.test.ts 1 of 100
+
+5. the size cap counts characters, not bytes
+   file:    server/src/storage/claims.repo.ts
+   search:  const bytes = Buffer.byteLength(body);
+   replace: const bytes = body.length;
+   must fail: server/test/integration/claim-write-paths.test.ts
+   seen: claim-write-paths.test.ts 6 of 100
+
+6. insert rethrows the error of the validator
+   file:    server/src/storage/claims.repo.ts
+   search:  throw new CairnError("malformed_input", `claim ${id}: ${err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
+   replace: throw err;
+   must fail: server/test/integration/claim-write-paths.test.ts
+   seen: claim-write-paths.test.ts 35 of 100
+
+7. a derived claim is stored
+   file:    server/src/storage/claims.repo.ts
+   search:  if (claim.attestation.level === "derived") {
+   replace: if (false) {
+   must fail: server/test/integration/claim-write-paths.test.ts
+   seen: claim-write-paths.test.ts 3 of 100
+
+8. PUT merges the body into a claim it read before the body arrived
+   file:    server/src/admin/claims.ts
+   search:  if (!deps.claims.get(id)) return notFound(c);
+   replace: const stale = deps.claims.get(id);\n\t\tif (!stale) return notFound(c);
+   file:    server/src/admin/claims.ts
+   search:  const updated = deps.claims.update(id, (existing) => {
+   replace: const updated = deps.claims.update(id, () => {\n\t\t\tconst existing = stale;
+   must fail: server/test/integration/admin/claims-concurrent.test.ts
+   seen: claims-concurrent.test.ts 2 of 8
+
+9. rewriteSelfAttestedSubject writes with its own UPDATE statement
+   file:    server/src/storage/claims.repo.ts
+   search:  for (const claim of own) this.insert({ ...claim, subject: newEmail });
+   replace: for (const claim of own) this.db.prepare(`UPDATE claims SET subject = ?, body = ? WHERE claim_id = ?`).run(newEmail, JSON.stringify({ ...claim, subject: newEmail }), claim.claim_id);
+   must fail: server/test/integration/claim-write-paths.test.ts
+   seen: claim-write-paths.test.ts 2 of 100
+
+10. since is passed to SQL unchecked
+   file:    server/src/storage/claims.repo.ts
+   search:  params.push(malformedUnlessValid(() => parseSince(opts.since), "since must be an ISO 8601 date or a datetime with Z or an offset"));
+   replace: params.push(opts.since);
+   must fail: server/test/integration/claim-list-parameters.test.ts
+   seen: claim-list-parameters.test.ts 9 of 17
+
+11. parseSince accepts a full datetime only
+   file:    server/src/domain/validators.ts
+   search:  const sinceZ = z.union([z.string().date(), isoDatetimeZ]).transform(toUtc);
+   replace: const sinceZ = isoDatetimeZ.transform(toUtc);
+   must fail: server/test/integration/claim-list-parameters.test.ts
+   seen: claim-list-parameters.test.ts 2 of 17
+
+12. limit is passed to SQL unchecked
+   file:    server/src/storage/claims.repo.ts
+   search:  if (!Number.isInteger(opts.limit) || opts.limit < 1) throw
+   replace: if (false) throw
+   must fail: server/test/integration/claim-list-parameters.test.ts
+   seen: claim-list-parameters.test.ts 4 of 17
+
+13. decodeCursor throws an untyped error
+   file:    server/src/storage/claims.repo.ts
+   search:  throw new CairnError("malformed_input", "invalid cursor");
+   replace: throw new Error("invalid cursor");
+   must fail: server/test/integration/claim-list-parameters.test.ts
+   seen: claim-list-parameters.test.ts 1 of 17
+
+14. an endorsement is accepted with any attestation level
+   file:    server/src/domain/validators.ts
+   search:  .refine((c) => c.type !== "endorsement" || c.attestation.level === "email_attested", {
+   replace: .refine(() => true, {
+   must fail: server/test/integration/claim-write-paths.test.ts
+   seen: claim-write-paths.test.ts 4 of 100
+
+15. document_url accepts any URL scheme
+   file:    server/src/domain/validators.ts
+   search:  document_url: httpUrlZ,
+   replace: document_url: z.string().url(),
+   must fail: server/test/integration/claim-write-paths.test.ts
+   seen: claim-write-paths.test.ts 3 of 100
+
+16. image_url of a screenshot accepts any URL scheme
+   file:    server/src/domain/validators.ts
+   search:  \ttype: z.literal("screenshot"),\n\timage_url: httpUrlZ,
+   replace: \ttype: z.literal("screenshot"),\n\timage_url: z.string().url(),
+   must fail: server/test/integration/claim-write-paths.test.ts
+   seen: claim-write-paths.test.ts 3 of 100
+
+17. update runs its transaction without .immediate()
+   file:    server/src/storage/claims.repo.ts
+   search:  \t\t\t.immediate();
+   replace: \t\t\t();
+   must fail: server/test/unit/storage/claims-update-two-connections.test.ts
+   seen: claims-update-two-connections.test.ts 1 of 1
+
+18. insert lets the value of a stored email_attested claim change
+   file:    server/src/storage/claims.repo.ts
+   search:  if (stored?.attestation.level === "email_attested" && !isDeepStrictEqual(input.value, stored.value)) {
+   replace: if (false) {
+   must fail: server/test/integration/claim-write-paths.test.ts, server/test/integration/admin/claims-concurrent.test.ts, server/test/integration/admin/claims.test.ts
+   seen: claim-write-paths.test.ts 1 of 100; claims-concurrent.test.ts 1 of 8; claims.test.ts 1 of 15
+
+19. POST drops body fields it does not take without an error
+   file:    server/src/admin/claims.ts
+   search:  const unknown = unknownKeys(body, ["type", "value", "visibility", "disclosure"]);\n\t\tif (unknown) return malformed(c, unknown);
+   replace: 
+   must fail: server/test/integration/claim-write-paths.test.ts
+   seen: claim-write-paths.test.ts 5 of 100
+
+20. PUT drops body fields it does not take without an error
+   file:    server/src/admin/claims.ts
+   search:  const unknown = unknownKeys(body, ["value", "visibility", "disclosure"]);\n\t\tif (unknown) return malformed(c, unknown);
+   replace: 
+   must fail: server/test/integration/claim-write-paths.test.ts
+   seen: claim-write-paths.test.ts 4 of 100
+
+21. PUT ignores disclosure: null
+   file:    server/src/admin/claims.ts
+   search:  if (body.disclosure === null) delete next.disclosure;
+   replace: 
+   must fail: server/test/integration/claim-write-paths.test.ts
+   seen: claim-write-paths.test.ts 3 of 100
+
+22. list lets the error of the validator escape for a bad since
+   file:    server/src/storage/claims.repo.ts
+   search:  params.push(malformedUnlessValid(() => parseSince(opts.since), "since must be an ISO 8601 date or a datetime with Z or an offset"));
+   replace: params.push(parseSince(opts.since));
+   must fail: server/test/integration/claim-list-parameters.test.ts
+   seen: claim-list-parameters.test.ts 3 of 17
+
+23. PUT reads the claim after the body and writes with insert, not with update
+   file:    server/src/admin/claims.ts
+   search:  \t\tconst updated = deps.claims.update(id, (existing) => {\n
+   replace: \t\tconst mutate = (existing: Claim) => {\n
+   file:    server/src/admin/claims.ts
+   search:  \t\t\treturn next;\n\t\t});\n\t\tif (!updated) return notFound(c);\n
+   replace: \t\t\treturn next;\n\t\t};\n\t\tconst current = deps.claims.get(id);\n\t\tif (!current) return notFound(c);\n\t\tif (valueTouched && current.attestation.level === "email_attested") {\n\t\t\treturn c.json({ error: new CairnError("immutable_field", "value is immutable", { claim_id: id, field: "value" }).toRpcError() }, 409);\n\t\t}\n\t\tconst updated = deps.claims.insert(mutate(current));\n
+   must fail: server/test/integration/admin/claims-concurrent.test.ts
+   seen: claims-concurrent.test.ts 1 of 8
+
+24. PUT reads the body before it looks for the claim
+   file:    server/src/admin/claims.ts
+   search:  \t\tif (!deps.claims.get(id)) return notFound(c);\n\n\t\tconst body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;\n\t\tif (!body || typeof body !== "object") return malformed(c, "missing body");\n\t\tconst unknown = unknownKeys(body, ["value", "visibility", "disclosure"]);\n\t\tif (unknown) return malformed(c, unknown);\n
+   replace: \t\tconst body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;\n\t\tif (!body || typeof body !== "object") return malformed(c, "missing body");\n\t\tconst unknown = unknownKeys(body, ["value", "visibility", "disclosure"]);\n\t\tif (unknown) return malformed(c, unknown);\n
+   must fail: server/test/integration/admin/claims-concurrent.test.ts
+   seen: claims-concurrent.test.ts 1 of 8
+
+25. the typed error of insert carries a fixed text
+   file:    server/src/storage/claims.repo.ts
+   search:  throw new CairnError("malformed_input", `claim ${id}: ${err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
+   replace: throw new CairnError("malformed_input", err.issues.some((i) => /unknown claim type/.test(i.message)) ? "unknown claim type" : "invalid claim");
+   must fail: server/test/integration/claim-write-paths.test.ts
+   seen: claim-write-paths.test.ts 1 of 100
+
+26. the disclosure rule compares runs of 6 words
+   file:    server/src/domain/validators.ts
+   search:  const DISCLOSURE_QUOTE_WORDS = 5;
+   replace: const DISCLOSURE_QUOTE_WORDS = 6;
+   must fail: server/test/integration/claim-write-paths.test.ts
+   seen: claim-write-paths.test.ts 10 of 100
+
+27. the disclosure rule compares runs of 4 words
+   file:    server/src/domain/validators.ts
+   search:  const DISCLOSURE_QUOTE_WORDS = 5;
+   replace: const DISCLOSURE_QUOTE_WORDS = 4;
+   must fail: server/test/integration/claim-write-paths.test.ts
+   seen: claim-write-paths.test.ts 2 of 100
+
+28. only update refuses another value for a stored email_attested claim, so an import still replaces it
+   file:    server/src/storage/claims.repo.ts
+   search:  if (stored?.attestation.level === "email_attested" && !isDeepStrictEqual(input.value, stored.value)) {
+   replace: if (false) {
+   file:    server/src/storage/claims.repo.ts
+   search:  return this.insert({ ...mutate(existing), claim_id });
+   replace: const next = { ...mutate(existing), claim_id };\n\t\t\t\tif (existing.attestation.level === "email_attested" && !isDeepStrictEqual(next.value, existing.value)) throw new CairnError("immutable_field", "value is immutable");\n\t\t\t\treturn this.insert(next);
+   must fail: server/test/integration/claim-write-paths.test.ts
+   seen: claim-write-paths.test.ts 1 of 100
+
+29. the url of a publication accepts any scheme
+   file:    server/src/domain/validators.ts
+   search:  url: httpUrlZ.optional(),
+   replace: url: z.string().optional(),
+   must fail: server/test/integration/claim-write-paths.test.ts
+   seen: claim-write-paths.test.ts 4 of 100
+
+30. the disclosure rule covers confidential claims only
+   file:    server/src/domain/validators.ts
+   search:  if (c.visibility !== "confidential" && c.visibility !== "permissioned") return;
+   replace: if (c.visibility !== "confidential") return;
+   must fail: server/test/integration/claim-write-paths.test.ts
+   seen: claim-write-paths.test.ts 6 of 100
+
+31. a permissioned claim must carry a disclosure
+   file:    server/src/domain/validators.ts
+   search:  .refine((c) => c.visibility !== "confidential" || c.disclosure !== undefined, {
+   replace: .refine((c) => !["confidential", "permissioned"].includes(c.visibility) || c.disclosure !== undefined, {
+   must fail: server/test/integration/claim-write-paths.test.ts
+   seen: claim-write-paths.test.ts 4 of 100; claims-concurrent.test.ts 1 of 8; claims.test.ts 7 of 15

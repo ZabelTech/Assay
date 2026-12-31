@@ -1,0 +1,46 @@
+FOR READING ONLY. What the prototype of EDGE1 added to the test harness so that the control could run:
+`app`, `logLines` (a collector passed as `log`) and the option `corsOrigins`.
+The real file server/test/helpers/server.ts is frozen after PLUMB. Do not edit it.
+
+--- server/test/helpers/server.ts
++++ server/test/helpers/server.ts
+@@ -74,9 +74,12 @@
+ 	ipLimits?: Partial<IpLimits>;
+ 	clientIpHeader?: string;
+ 	mcpPublic?: boolean; // default true
++	corsOrigins?: string[];
+ }
+ 
+ export interface TestServer {
++	app: ReturnType<typeof buildApp>;
++	logLines: Record<string, unknown>[];
+ 	db: ReturnType<typeof openDatabase>;
+ 	subject: string;
+ 	operatorUrl: string;
+@@ -219,6 +222,7 @@
+ 		claims.insert(claim);
+ 	}
+ 
++	const logLines: Record<string, unknown>[] = [];
+ 	const app = buildApp({
+ 		subject,
+ 		operatorUrl,
+@@ -244,7 +248,8 @@
+ 		conflicts: conflictsRepo,
+ 		pipeline,
+ 		rateLimit: opts.rateLimit ?? { window_ms: 60_000, max: 60 },
+-		corsOrigins: ["*"],
++		corsOrigins: opts.corsOrigins ?? ["*"],
++		log: (line) => logLines.push(line),
+ 		matches,
+ 		ipGuard,
+ 		clientIpHeader: opts.clientIpHeader,
+@@ -270,6 +275,8 @@
+ 	}
+ 
+ 	return {
++		app,
++		logLines,
+ 		db,
+ 		subject,
+ 		operatorUrl,

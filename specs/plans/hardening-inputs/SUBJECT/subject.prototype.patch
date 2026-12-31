@@ -1,0 +1,719 @@
+Prototype of the subject link, made during planning. It is a starting point, not the result.
+
+A unified diff against server/src of the tree of 2026-12-30 with the prototype of the address rule
+applied. It does not apply to your tree. Read it for the shape.
+
+What was run against it: the 24 tests of subject.controls.test.ts pass, `tsc --noEmit` passes, and
+each of the 29 faults in subject.faults.json makes a named test fail.
+
+What is wrong with it for your tree, on purpose:
+- `mailOff(c)` and `refuse(c, ...)` build their answers by hand. On your tree the handler throws a
+  CairnError and the one error handler answers.
+- ClaimsRepo.check is a STAND-IN for the checked write of your tree. Use what ClaimsRepo offers.
+- The mailer object in server/src/admin/routes.ts is a STAND-IN: your tree has the object MAIL_OFF.
+- Routes call Date.now() and read deps.defaultSubject. Take the clock from `deps.now` and the
+  address from `subjects.currentSubject()`.
+- Bodies are read with c.req.json(). Your tree has readJsonObject.
+- It writes no migration step, moves no class and ports no existing test.
+- The brief wins where the two differ.
+
+diff --git a/server/src/admin/routes.ts b/server/src/admin/routes.ts
+index 62e7633..d768624 100644
+--- a/server/src/admin/routes.ts
++++ b/server/src/admin/routes.ts
+@@ -47,7 +47,7 @@ export interface AdminRouteDeps {
+ 	audit: AuditRepo;
+ 	handles: HandlesRepo;
+ 	drafts: ClaimDraftsRepo;
+-	mailer: Mailer;
++	mailer: Mailer | undefined;
+ 	evidenceStore: EvidenceStore;
+ 	pipeline: ImportPipeline;
+ 	oauthProviders: Map<string, OAuthProvider>;
+@@ -74,6 +74,7 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
+ 		subjects: deps.subjects,
+ 		claims: deps.claims,
+ 		adminTokens: deps.adminTokens,
++		adminAudit: deps.adminAudit,
+ 		mailer: deps.mailer,
+ 		operatorUrl: deps.operatorUrl,
+ 		defaultSubject: deps.subject,
+@@ -97,7 +98,12 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
+ 		adminTokens: deps.adminTokens,
+ 		subjects: deps.subjects,
+ 		claims: deps.claims,
+-		mailer: deps.mailer,
++		// STAND-IN (what CONFIG leaves for routes that do not check yet). ENDORSE removes it.
++		mailer: deps.mailer ?? {
++			send: async () => {
++				throw new Error("mail is not configured");
++			},
++		},
+ 		operatorUrl: deps.operatorUrl,
+ 		defaultSubject: deps.subject,
+ 	});
+diff --git a/server/src/admin/subject.ts b/server/src/admin/subject.ts
+index 96ef436..1499906 100644
+--- a/server/src/admin/subject.ts
++++ b/server/src/admin/subject.ts
+@@ -1,139 +1,160 @@
+-// #7 admin subject lifecycle: start / resend / complete verification, GET current subject,
+-// and change-email with the §4 cascade (rewrite self_attested subjects, remove email_attested
+-// claims, remove pending endorsement solicitations).
+-import type { Hono } from "hono";
++// #7 admin subject lifecycle: start / resend verification, GET current subject, change-email,
++// and the public pair of routes a mailed link leads to (GET shows a page, POST completes).
++import type { Context, Hono } from "hono";
++import { bodyLimit } from "hono/body-limit";
+ import type { Database } from "better-sqlite3";
++import type { Mailer } from "../adapters/mailer.js";
++import { parseEmail } from "../domain/address.js";
++import { CairnError } from "../mcp/errors.js";
++import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
++import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
+ import type { ClaimsRepo } from "../storage/claims.repo.js";
+ import type { SubjectRepo } from "../storage/subject.repo.js";
+-import type { Mailer } from "../adapters/mailer.js";
+-import { handleSubjectVerifyStart, handleSubjectVerifyComplete } from "../verification/subject.js";
++import { CONFIRM_PAGE_HEADERS, type ConfirmPage, renderConfirmPage } from "../verification/confirm_page.js";
++import { completeSubjectLink, previewSubjectLink, sameAddress, sendSubjectLink } from "../verification/subject.js";
+ import { requireAdmin } from "./auth.js";
+-import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
+ 
+ export interface AdminSubjectDeps {
+ 	db: Database;
+ 	subjects: SubjectRepo;
+ 	claims: ClaimsRepo;
+ 	adminTokens: AdminTokensRepo;
+-	mailer: Mailer;
++	adminAudit: AdminAuditRepo;
++	// Undefined when the server has no mail settings. Routes that send mail answer 503 then.
++	mailer: Mailer | undefined;
+ 	operatorUrl: string;
+ 	// Default subject from config — used to seed the current_subject pointer the first time.
+ 	defaultSubject: string;
+ }
+ 
+-interface PendingTarget {
+-	email: string;
+-	method: "click_through_link" | "code_return";
++// A form with one challenge is far below this.
++export const CONFIRM_MAX_BODY_BYTES = 10_000;
++
++// STAND-IN: on your tree one function returns the mailer or throws CairnError("mail_unavailable"),
++// and the one error handler answers 503. The place of the check, first in the handler, stays.
++export function mailOff(c: Context): Response {
++	return c.json(
++		{ error: { code: -32013, message: "mail is not configured on this server", data: { symbol: "mail_unavailable" } } },
++		503,
++	);
++}
++
++export function confirmPage(c: Context, status: 200 | 400, page: ConfirmPage): Response {
++	return c.html(renderConfirmPage(page), status, CONFIRM_PAGE_HEADERS);
+ }
+ 
++// STAND-IN: on a tree with the one error handler, throw the CairnError and let the handler answer.
++const refuse = (c: Context, message: string): Response =>
++	c.json({ error: new CairnError("malformed_input", message).toRpcError() }, 400);
++
+ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void {
+ 	const admin = requireAdmin(deps.adminTokens);
+ 
+-	// Per-app pending-challenge registry. Used by /resend (which needs to repeat the most
+-	// recent start) and tracked when /change-email kicks off a fresh challenge. Single-tenant
+-	// v0; one app == one candidate, so a flat map keyed by current subject is enough.
+-	const pendingByCurrent = new Map<string, PendingTarget>();
+-
+ 	// Ensure the current_subject pointer is seeded — required for the rest of the flow to work.
+ 	// Idempotent.
+ 	deps.subjects.seedSubject(deps.defaultSubject);
++	deps.subjects.deleteOldLinkRows();
++	const currentSubject = (): string => deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
+ 
+ 	app.get("/admin/api/subject", admin, (c) => {
+-		const email = deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
+-		const verified = deps.subjects.isVerified(email);
+-		return c.json({ email, verified });
++		const email = currentSubject();
++		return c.json({ email, ...deps.subjects.verificationOf(email) });
+ 	});
+ 
+-	const currentKey = (): string => deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
+-
+-	const peekChallengeEmail = (body: { challenge?: string; email?: string; code?: string }): string | undefined => {
+-		if (body.challenge) {
+-			const row = deps.db
+-				.prepare(`SELECT email FROM subject_challenges WHERE challenge = ? AND consumed = 0`)
+-				.get(body.challenge) as { email: string } | undefined;
+-			return row?.email;
++	// Verifies the current subject and nothing else. Another address is a change of the subject
++	// and has its own route, so that only one route can start the removal of endorsements.
++	app.post("/admin/api/subject/verify/start", admin, async (c) => {
++		const mailer = deps.mailer;
++		if (!mailer) return mailOff(c);
++		const body = (await c.req.json().catch(() => ({}))) as { email?: unknown; method?: unknown };
++		if (body.method !== undefined && body.method !== "click_through_link") {
++			return refuse(c, "the only verification method is click_through_link");
+ 		}
+-		if (body.email && body.code) {
+-			const row = deps.db
+-				.prepare(
+-					`SELECT email FROM subject_challenges WHERE email = ? AND code = ? AND consumed = 0
+-					 ORDER BY rowid DESC LIMIT 1`,
+-				)
+-				.get(body.email, body.code) as { email: string } | undefined;
+-			return row?.email;
++		const current = currentSubject();
++		if (body.email !== undefined && (typeof body.email !== "string" || !sameAddress(body.email, current))) {
++			return refuse(c, "verify/start verifies the current subject only; use /admin/api/subject/change-email for another address");
+ 		}
+-		return undefined;
+-	};
+-
+-	const completeAndMaybeCascade = (body: { challenge?: string; email?: string; code?: string }): boolean => {
+-		const verifyingEmail = peekChallengeEmail(body);
+-		if (!verifyingEmail) return false;
+-		const ok = handleSubjectVerifyComplete(deps, body);
+-		if (!ok) return false;
+-
+-		const oldSubject = deps.subjects.getCurrentSubject();
+-		if (oldSubject && oldSubject !== verifyingEmail) {
+-			// #7 change-email cascade. Atomic across claim rewrites, claim deletions, pending
+-			// endorsement removal, and the current_subject pointer update.
+-			const cascade = deps.db.transaction(() => {
+-				deps.claims.rewriteSelfAttestedSubject(oldSubject, verifyingEmail);
+-				deps.claims.deleteByAttestationLevel("email_attested");
+-				deps.subjects.deleteAllPendingEndorsementChallenges();
+-				deps.subjects.setCurrentSubject(verifyingEmail);
+-			});
+-			cascade();
+-			pendingByCurrent.delete(oldSubject);
+-		} else if (!oldSubject) {
+-			deps.subjects.setCurrentSubject(verifyingEmail);
+-		}
+-		return true;
+-	};
+-
+-	app.post("/admin/api/subject/verify/start", admin, async (c) => {
+-		const body = (await c.req.json().catch(() => ({}))) as {
+-			email?: string;
+-			method?: "click_through_link" | "code_return";
+-		};
+-		const email = body.email ?? deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
+-		const method = body.method ?? "click_through_link";
+-		const result = await handleSubjectVerifyStart(deps, { email, method });
+-		pendingByCurrent.set(currentKey(), { email, method });
+-		return c.json(result, 202);
++		await sendSubjectLink({ ...deps, mailer }, current, Date.now());
++		return c.json({ ok: true }, 202);
+ 	});
+ 
+ 	app.post("/admin/api/subject/verify/resend", admin, async (c) => {
+-		const pending = pendingByCurrent.get(currentKey());
+-		if (!pending) {
+-			return c.json({ error: "no pending verification" }, 400);
+-		}
+-		const result = await handleSubjectVerifyStart(deps, pending);
+-		return c.json(result, 202);
++		const mailer = deps.mailer;
++		if (!mailer) return mailOff(c);
++		const pending = deps.subjects.newestOpenChallengeEmail();
++		if (!pending) return refuse(c, "no pending verification");
++		await sendSubjectLink({ ...deps, mailer }, pending, Date.now());
++		return c.json({ ok: true }, 202);
+ 	});
+ 
++	// The change takes effect only when the link mailed to the new address is confirmed.
+ 	app.post("/admin/api/subject/change-email", admin, async (c) => {
+-		const body = (await c.req.json().catch(() => ({}))) as { new_email?: string };
+-		if (!body.new_email || typeof body.new_email !== "string") {
+-			return c.json({ error: "new_email required" }, 400);
++		const mailer = deps.mailer;
++		if (!mailer) return mailOff(c);
++		const body = (await c.req.json().catch(() => ({}))) as { new_email?: unknown };
++		let asked: string;
++		try {
++			asked = parseEmail(body.new_email);
++		} catch {
++			return refuse(c, "new_email must be one plain email address");
+ 		}
+-		// Triggers a fresh challenge against the new address. Per #7 the change takes effect
+-		// only on successful verification — completion handler detects the email-mismatch and
+-		// runs the cascade.
+-		const method = "click_through_link" as const;
+-		const result = await handleSubjectVerifyStart(deps, { email: body.new_email, method });
+-		pendingByCurrent.set(currentKey(), { email: body.new_email, method });
+-		return c.json(result, 202);
++		const current = currentSubject();
++		// The same address in another spelling is not a change.
++		await sendSubjectLink({ ...deps, mailer }, sameAddress(asked, current) ? current : asked, Date.now());
++		return c.json({ ok: true }, 202);
+ 	});
+ 
+-	// Completion endpoints — intentionally unauthenticated: the challenge is the credential
+-	// (per §7.2.1's click-through-link pattern, the candidate clicks from email).
+-	app.get("/admin/api/subject/verify/complete", (c) => {
+-		const challenge = c.req.query("challenge");
+-		const ok = completeAndMaybeCascade({ challenge });
+-		return c.json({ ok }, ok ? 200 : 400);
++	// The mailed link. Public: the challenge is the credential. GET and HEAD change nothing.
++	app.get("/verify/subject", (c) => {
++		const challenge = c.req.query("challenge") ?? "";
++		const effect = previewSubjectLink(deps, challenge, Date.now());
++		if (!effect) {
++			return confirmPage(c, 400, {
++				title: "This link no longer works",
++				lines: ["It was used, replaced by a newer one, or is older than 24 hours. Request a new link."],
++			});
++		}
++		const form = { action: "/verify/subject", challenge, button: "Confirm" };
++		if (effect.kind === "verify") {
++			return confirmPage(c, 200, {
++				title: "Confirm your address",
++				lines: [`Press the button to confirm that you control ${effect.email}.`],
++				form,
++			});
++		}
++		return confirmPage(c, 200, {
++			title: "Confirm the change of address",
++			lines: [
++				`Press the button to change the address of this profile from ${effect.from} to ${effect.to}.`,
++				`This removes ${effect.claims_deleted} endorsements and ${effect.solicitations_deleted} pending endorsement requests. They were given for the old address.`,
++			],
++			form,
++		});
+ 	});
+-	app.post("/admin/api/subject/verify/complete", async (c) => {
+-		const body = (await c.req.json().catch(() => ({}))) as { email?: string; code?: string };
+-		const ok = completeAndMaybeCascade(body);
+-		return c.json({ ok }, ok ? 200 : 400);
++
++	app.post("/verify/subject", bodyLimit({ maxSize: CONFIRM_MAX_BODY_BYTES }), async (c) => {
++		const form = await c.req.parseBody();
++		const challenge = typeof form.challenge === "string" ? form.challenge : "";
++		let effect: ReturnType<typeof completeSubjectLink>;
++		try {
++			effect = completeSubjectLink(deps, challenge, Date.now());
++		} catch (err) {
++			// A stored claim that the checked write refuses. The message can quote the claim: never show it.
++			if (!(err instanceof CairnError) || err.symbol !== "malformed_input") throw err;
++			return confirmPage(c, 400, {
++				title: "The address could not be changed",
++				lines: ["Nothing was changed, because a stored claim must be repaired first. This link still works after that."],
++			});
++		}
++		if (!effect) {
++			return confirmPage(c, 400, {
++				title: "This link no longer works",
++				lines: ["Nothing was changed. Request a new link."],
++			});
++		}
++		return confirmPage(c, 200, {
++			title: effect.kind === "verify" ? "Address confirmed" : "Address changed",
++			lines: [effect.kind === "verify" ? `${effect.email} is confirmed.` : `The address of this profile is now ${effect.to}.`],
++		});
+ 	});
+ }
+diff --git a/server/src/storage/claims.repo.ts b/server/src/storage/claims.repo.ts
+index b99f266..73cc800 100644
+--- a/server/src/storage/claims.repo.ts
++++ b/server/src/storage/claims.repo.ts
+@@ -1,12 +1,33 @@
+ // Claims storage. Enforces the §12 64KB per-claim soft cap at insert.
+ import type { Database } from "better-sqlite3";
+ import type { Claim } from "../domain/types.js";
++import { parseClaim } from "../domain/validators.js";
++import { wordRuns } from "../match/disclosure.js";
++import { CairnError } from "../mcp/errors.js";
+ 
+ const MAX_CLAIM_BYTES = 64 * 1024;
+ 
+ export class ClaimsRepo {
+ 	constructor(private db: Database) {}
+ 
++	// STAND-IN for the checked write of your tree: the same checks, callable without writing.
++	check(claim: Claim): void {
++		try {
++			parseClaim(claim);
++			if (claim.visibility === "confidential" && claim.disclosure) {
++				const told = wordRuns(claim.disclosure, 5);
++				const quoted = [...wordRuns(claim.value, 5)].find((run) => told.has(run));
++				if (quoted) throw new Error(`disclosure repeats the confidential text: ${quoted}`);
++			}
++		} catch (err) {
++			throw new CairnError("malformed_input", err instanceof Error ? err.message.slice(0, 300) : "invalid claim");
++		}
++		const bytes = Buffer.byteLength(JSON.stringify(claim));
++		if (bytes > MAX_CLAIM_BYTES) {
++			throw new CairnError("malformed_input", `claim ${claim.claim_id} exceeds size limit (${bytes} > ${MAX_CLAIM_BYTES} bytes)`);
++		}
++	}
++
+ 	insert(claim: Claim): void {
+ 		const body = JSON.stringify(claim);
+ 		if (body.length > MAX_CLAIM_BYTES) {
+@@ -32,7 +53,7 @@ export class ClaimsRepo {
+ 		return info.changes > 0;
+ 	}
+ 
+-	rewriteSelfAttestedSubject(oldEmail: string, newEmail: string): number {
++	rewriteSelfAttestedSubject(oldEmail: string, newEmail: string, now: string): number {
+ 		// #7 change-email cascade: `self_attested` claim subjects are rewritten atomically.
+ 		// Returns the number of claims rewritten.
+ 		// `email_attested` claims are bound to the subject at endorsement time (§4) and
+@@ -46,10 +67,12 @@ export class ClaimsRepo {
+ 				const claim = JSON.parse(row.body) as Claim;
+ 				if (claim.attestation.level !== "self_attested") continue;
+ 				claim.subject = newEmail;
++				claim.updated_at = now;
++				this.check(claim);
+ 				const body = JSON.stringify(claim);
+ 				this.db
+-					.prepare(`UPDATE claims SET subject = ?, body = ? WHERE claim_id = ?`)
+-					.run(newEmail, body, row.claim_id);
++					.prepare(`UPDATE claims SET subject = ?, updated_at = ?, body = ? WHERE claim_id = ?`)
++					.run(newEmail, now, body, row.claim_id);
+ 				count++;
+ 			}
+ 		});
+@@ -57,6 +80,12 @@ export class ClaimsRepo {
+ 		return count;
+ 	}
+ 
++	// How many claims a change of the subject address would remove. Read only.
++	countByAttestationLevel(level: "self_attested" | "email_attested" | "derived"): number {
++		const rows = this.db.prepare(`SELECT body FROM claims`).all() as { body: string }[];
++		return rows.filter((row) => (JSON.parse(row.body) as Claim).attestation.level === level).length;
++	}
++
+ 	deleteByAttestationLevel(level: "self_attested" | "email_attested" | "derived"): number {
+ 		// #7 change-email cascade: remove every claim whose attestation level matches.
+ 		// Walks all rows because attestation is stored only inside `body` JSON.
+diff --git a/server/src/storage/subject.repo.ts b/server/src/storage/subject.repo.ts
+index 68664d0..c44cce3 100644
+--- a/server/src/storage/subject.repo.ts
++++ b/server/src/storage/subject.repo.ts
+@@ -2,6 +2,11 @@
+ import { randomBytes } from "node:crypto";
+ import type { Database } from "better-sqlite3";
+ 
++// How long a mailed subject link can be used.
++export const SUBJECT_LINK_HOURS = 24;
++// How long the row of a link stays after the link has stopped working. It names a person.
++export const LINK_ROW_KEPT_DAYS = 30;
++
+ export class SubjectRepo {
+ 	constructor(private db: Database) {}
+ 
+@@ -46,10 +51,10 @@ export class SubjectRepo {
+ 		return row.n;
+ 	}
+ 
+-	deleteAllPendingEndorsementChallenges(): void {
++	deleteAllPendingEndorsementChallenges(): number {
+ 		// #7 change-email cascade: pending solicitations were initiated under the old subject
+ 		// context and are no longer meaningful.
+-		this.db.prepare(`DELETE FROM endorsement_challenges WHERE consumed = 0`).run();
++		return this.db.prepare(`DELETE FROM endorsement_challenges WHERE consumed = 0`).run().changes;
+ 	}
+ 
+ 	isVerified(email: string): boolean {
+@@ -69,51 +74,72 @@ export class SubjectRepo {
+ 			.run(email, new Date().toISOString(), opts.challenge_method);
+ 	}
+ 
+-	createChallenge(email: string, method: "click_through_link" | "code_return"): { challenge: string; code?: string } {
++	// What GET /admin/api/subject shows about the verification of one address.
++	verificationOf(email: string): { verified: boolean; verified_at: string | null; challenge_method: string | null } {
++		const row = this.db
++			.prepare(`SELECT verified, verified_at, challenge_method FROM subjects WHERE email = ?`)
++			.get(email) as { verified: number; verified_at: string | null; challenge_method: string | null } | undefined;
++		if (!row || row.verified !== 1) return { verified: false, verified_at: null, challenge_method: null };
++		return { verified: true, verified_at: row.verified_at, challenge_method: row.challenge_method };
++	}
++
++	// At most one open challenge exists: a newer link replaces every older one.
++	createChallenge(email: string, now = Date.now()): string {
+ 		const challenge = randomBytes(16).toString("base64url");
+-		const code = method === "code_return" ? randomBytes(4).toString("hex").toUpperCase() : undefined;
++		this.db.transaction(() => {
++			this.db.prepare(`UPDATE subject_challenges SET consumed = 1 WHERE consumed = 0`).run();
++			this.db
++				.prepare(
++					`INSERT INTO subject_challenges (challenge, email, method, code, created_at, consumed)
++					 VALUES (?, ?, 'click_through_link', NULL, ?, 0)`,
++				)
++				.run(challenge, email, new Date(now).toISOString());
++			this.deleteOldLinkRows(now);
++		})();
++		return challenge;
++	}
++
++	// The row of a link holds an address. It goes 30 days after the link stopped working. Runs with
++	// every new link and at the start of the server.
++	deleteOldLinkRows(now = Date.now()): void {
+ 		this.db
+-			.prepare(
+-				`INSERT INTO subject_challenges (challenge, email, method, code, created_at, consumed)
+-				 VALUES (?, ?, ?, ?, ?, 0)`,
+-			)
+-			.run(challenge, email, method, code ?? null, new Date().toISOString());
+-		return { challenge, code };
++			.prepare(`DELETE FROM subject_challenges WHERE created_at <= ?`)
++			.run(SubjectRepo.oldestValid(now, SUBJECT_LINK_HOURS + LINK_ROW_KEPT_DAYS * 24));
+ 	}
+ 
+-	consumeChallenge(opts: { challenge?: string; email?: string; code?: string }):
+-		| { email: string; method: string }
+-		| undefined {
++	// The address an open, unexpired challenge was mailed to. Changes nothing.
++	peekChallenge(challenge: string, now: number): string | undefined {
++		const row = this.db
++			.prepare(`SELECT email FROM subject_challenges WHERE challenge = ? AND consumed = 0 AND created_at > ?`)
++			.get(challenge, SubjectRepo.oldestValid(now, SUBJECT_LINK_HOURS)) as { email: string } | undefined;
++		return row?.email;
++	}
++
++	// The address of the newest open challenge, whatever its age. /resend sends a new link to it.
++	newestOpenChallengeEmail(): string | undefined {
++		const row = this.db
++			.prepare(`SELECT email FROM subject_challenges WHERE consumed = 0 ORDER BY rowid DESC LIMIT 1`)
++			.get() as { email: string } | undefined;
++		return row?.email;
++	}
++
++	consumeChallenge(challenge: string, now = Date.now()): { email: string } | undefined {
+ 		// Atomic compare-and-swap via UPDATE ... WHERE consumed = 0 RETURNING. Two
+ 		// concurrent callers can both observe `consumed = 0` in a separate SELECT,
+ 		// then both flip the flag and both believe they consumed the challenge —
+-		// the single-statement form has SQLite serialize the write.
+-		let row: { email: string; method: string } | undefined;
+-		if (opts.challenge) {
+-			row = this.db
+-				.prepare(
+-					`UPDATE subject_challenges SET consumed = 1
+-					 WHERE challenge = ? AND consumed = 0
+-					 RETURNING email, method`,
+-				)
+-				.get(opts.challenge) as typeof row;
+-		} else if (opts.email && opts.code) {
+-			// Pick the newest matching unconsumed challenge and flip it in one shot. SQLite
+-			// doesn't accept ORDER BY/LIMIT directly in UPDATE, so we scope by a subquery on
+-			// rowid. The unique rowid selection plus the consumed-0 guard keeps it atomic.
+-			row = this.db
+-				.prepare(
+-					`UPDATE subject_challenges SET consumed = 1
+-					 WHERE rowid = (
+-						SELECT rowid FROM subject_challenges
+-						WHERE email = ? AND code = ? AND consumed = 0
+-						ORDER BY rowid DESC LIMIT 1
+-					 )
+-					 RETURNING email, method`,
+-				)
+-				.get(opts.email, opts.code) as typeof row;
+-		}
+-		return row;
++		// the single-statement form has SQLite serialize the write. The age limit sits in
++		// the same statement, so no caller can use an aged link between a read and the write.
++		return this.db
++			.prepare(
++				`UPDATE subject_challenges SET consumed = 1
++				 WHERE challenge = ? AND consumed = 0 AND created_at > ?
++				 RETURNING email`,
++			)
++			.get(challenge, SubjectRepo.oldestValid(now, SUBJECT_LINK_HOURS)) as { email: string } | undefined;
++	}
++
++	private static oldestValid(now: number, hours: number): string {
++		return new Date(now - hours * 3_600_000).toISOString();
+ 	}
+ 
+ 	createEndorsementChallenge(opts: {
+diff --git a/server/src/verification/confirm_page.ts b/server/src/verification/confirm_page.ts
+new file mode 100644
+index 0000000..b35a99e
+--- /dev/null
++++ b/server/src/verification/confirm_page.ts
+@@ -0,0 +1,47 @@
++// The page a mailed link opens. GET shows what will happen and a button; only the POST of the
++// button acts, so a mail scanner or a link preview that fetches the address changes nothing.
++// No script, no stylesheet, no outside resource: the policy below allows none.
++
++export const CONFIRM_PAGE_HEADERS: Record<string, string> = {
++	"content-security-policy": "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
++	"x-content-type-options": "nosniff",
++	// The address of the page holds the challenge.
++	"referrer-policy": "no-referrer",
++	"cache-control": "no-store",
++};
++
++export function escapeHtml(text: string): string {
++	return text
++		.replaceAll("&", "&amp;")
++		.replaceAll("<", "&lt;")
++		.replaceAll(">", "&gt;")
++		.replaceAll('"', "&quot;")
++		.replaceAll("'", "&#39;");
++}
++
++export interface ConfirmPage {
++	title: string;
++	// Plain text. Every string is escaped here, in one place.
++	lines?: string[];
++	form?: { action: string; challenge: string; button: string };
++}
++
++export function renderConfirmPage(page: ConfirmPage): string {
++	const lines = (page.lines ?? []).map((l) => `<p>${escapeHtml(l)}</p>`).join("\n");
++	const form = page.form
++		? `<form method="post" action="${escapeHtml(page.form.action)}">
++<input type="hidden" name="challenge" value="${escapeHtml(page.form.challenge)}">
++<button type="submit">${escapeHtml(page.form.button)}</button>
++</form>`
++		: "";
++	return `<!doctype html>
++<html lang="en">
++<head><meta charset="utf-8"><title>${escapeHtml(page.title)}</title></head>
++<body>
++<h1>${escapeHtml(page.title)}</h1>
++${lines}
++${form}
++</body>
++</html>
++`;
++}
+diff --git a/server/src/verification/subject.ts b/server/src/verification/subject.ts
+index 57c5055..5cec6b3 100644
+--- a/server/src/verification/subject.ts
++++ b/server/src/verification/subject.ts
+@@ -1,43 +1,101 @@
+-// §4.1 — Subject email verification. Challenge → email → response → marked verified.
++// §4.1 — Subject email verification. Challenge → mail → page → button → marked verified.
++import type { Database } from "better-sqlite3";
+ import type { Mailer } from "../adapters/mailer.js";
++import { parseEmail } from "../domain/address.js";
++import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
++import type { ClaimsRepo } from "../storage/claims.repo.js";
+ import type { SubjectRepo } from "../storage/subject.repo.js";
+ 
+-// Structural shape — accepts both the full BuildAppDeps (transport) and the focused
+-// AdminSubjectDeps (admin layer). Keeps the verification primitives reusable.
+-interface SubjectVerifyDeps {
++// The mailer is required here on purpose: a route that did not check for a missing mailer
++// cannot call this function.
++interface SendDeps {
+ 	subjects: SubjectRepo;
+ 	mailer: Mailer;
+ 	operatorUrl: string;
+ }
+ 
+-export async function handleSubjectVerifyStart(
+-	deps: SubjectVerifyDeps,
+-	body: { email?: string; method?: string },
+-): Promise<{ ok: boolean }> {
+-	const email = body.email;
+-	const method = body.method;
+-	if (!email || (method !== "click_through_link" && method !== "code_return")) {
+-		return { ok: false };
+-	}
+-	const { challenge, code } = deps.subjects.createChallenge(email, method);
+-	const linkBody =
+-		method === "click_through_link"
+-			? `Confirm control of ${email}:\n${deps.operatorUrl}/admin/api/subject/verify/complete?challenge=${challenge}\n`
+-			: `Your verification code: ${code}\nEnter at: ${deps.operatorUrl}/admin\n`;
++interface CompleteDeps {
++	db: Database;
++	subjects: SubjectRepo;
++	claims: ClaimsRepo;
++	adminAudit: AdminAuditRepo;
++}
++
++export function sameAddress(a: string, b: string): boolean {
++	return a.toLowerCase() === b.toLowerCase();
++}
++
++export async function sendSubjectLink(deps: SendDeps, email: string, now: number): Promise<void> {
++	const challenge = deps.subjects.createChallenge(email, now);
++	const link = new URL(`${deps.operatorUrl.replace(/\/+$/, "")}/verify/subject`);
++	link.searchParams.set("challenge", challenge);
+ 	await deps.mailer.send({
+ 		to: email,
+ 		subject: "Verify your Cairn endpoint",
+-		body: linkBody,
++		body: `Confirm control of ${email}:\n${link.href}\n`,
+ 	});
+-	return { ok: true };
+ }
+ 
+-export function handleSubjectVerifyComplete(
+-	deps: SubjectVerifyDeps,
+-	input: { challenge?: string; email?: string; code?: string },
+-): boolean {
+-	const consumed = deps.subjects.consumeChallenge(input);
+-	if (!consumed) return false;
+-	deps.subjects.markVerified(consumed.email, { challenge_method: consumed.method });
+-	return true;
++export type SubjectLinkEffect =
++	| { kind: "verify"; email: string }
++	| { kind: "change"; from: string; to: string; claims_deleted: number; solicitations_deleted: number };
++
++// What pressing the button of an open link would do. Changes nothing.
++export function previewSubjectLink(deps: CompleteDeps, challenge: string, now: number): SubjectLinkEffect | undefined {
++	const email = deps.subjects.peekChallenge(challenge, now);
++	if (!email) return undefined;
++	const current = deps.subjects.getCurrentSubject();
++	if (!current || sameAddress(current, email)) return { kind: "verify", email: current ?? email };
++	return {
++		kind: "change",
++		from: current,
++		to: email,
++		claims_deleted: deps.claims.countByAttestationLevel("email_attested"),
++		solicitations_deleted: deps.subjects.countPendingEndorsementChallenges(),
++	};
++}
++
++// One transaction: the link is used, the address is verified, a change of address is carried out
++// and the audit row is written, or nothing of it happens and the link works again.
++export function completeSubjectLink(deps: CompleteDeps, challenge: string, now: number): SubjectLinkEffect | undefined {
++	return deps.db.transaction((): SubjectLinkEffect | undefined => {
++		const consumed = deps.subjects.consumeChallenge(challenge, now);
++		if (!consumed) return undefined;
++		const current = deps.subjects.getCurrentSubject();
++		if (!current || sameAddress(current, consumed.email)) {
++			const email = current ?? consumed.email;
++			if (!current) deps.subjects.setCurrentSubject(email);
++			deps.subjects.markVerified(email, { challenge_method: "click_through_link" });
++			deps.adminAudit.record({ action: "subject.verify", target: email, details: {} });
++			return { kind: "verify", email };
++		}
++		const claims_rewritten = deps.claims.rewriteSelfAttestedSubject(current, consumed.email, new Date(now).toISOString());
++		const claims_deleted = deps.claims.deleteByAttestationLevel("email_attested");
++		const solicitations_deleted = deps.subjects.deleteAllPendingEndorsementChallenges();
++		deps.subjects.markVerified(consumed.email, { challenge_method: "click_through_link" });
++		deps.subjects.setCurrentSubject(consumed.email);
++		deps.adminAudit.record({
++			action: "subject.change",
++			target: consumed.email,
++			details: { old: current, claims_rewritten, claims_deleted, solicitations_deleted },
++		});
++		return { kind: "change", from: current, to: consumed.email, claims_deleted, solicitations_deleted };
++	})();
++}
++
++// The bootstrap shortcut behind `cairn subject verify`: no mail challenge takes place. A subject that
++// is already verified keeps its record, so the shortcut never hides how it was verified.
++export function verifySubjectManually(
++	deps: { subjects: SubjectRepo },
++	input: unknown,
++): { email: string; verified_now: boolean; verified_at: string | null; challenge_method: string | null } {
++	const asked = parseEmail(input);
++	const current = deps.subjects.getCurrentSubject();
++	if (!current || !sameAddress(current, asked)) {
++		throw new Error(`the subject of this server is ${current ?? "not set"}, not ${asked}`);
++	}
++	const verified_now = !deps.subjects.isVerified(current);
++	if (verified_now) deps.subjects.markVerified(current, { challenge_method: "x:manual_cli" });
++	const { verified_at, challenge_method } = deps.subjects.verificationOf(current);
++	return { email: current, verified_now, verified_at, challenge_method };
+ }

@@ -1,0 +1,596 @@
+# Prototype for the task CLAIMS. Written on the tree as it is after the cut, before PLUMB, CONFIG, ADMIN, AUDIT and DEPS.
+# It is a starting point, not the change: it uses zod 3, the error class in server/src/mcp/errors.ts, and handlers that
+# still call adminAudit.record and requireAdmin. It ran with a stand-in for the last-resort error handler (not in this patch):
+# typed error malformed_input -> 400, immutable_field -> 409, anything else -> 500.
+# With it and the four control files (126 tests): 50 test files, 452 tests, all pass; type check including tests: 0 errors.
+--- a/server/src/admin/claims.ts
++++ b/server/src/admin/claims.ts
+@@ -11,7 +11,6 @@
+ import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
+ import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
+ import type { Claim, Visibility } from "../domain/types.js";
+-import { parseClaim } from "../domain/validators.js";
+ import { CairnError } from "../mcp/errors.js";
+ import { requireAdmin } from "./auth.js";
+ 
+@@ -43,9 +42,11 @@
+ 			// #7: direct creation of email_attested is forbidden; use the solicit flow.
+ 			return malformed(c, "email_attested claims are created via the endorsement solicitation flow only");
+ 		}
++		const unknown = unknownKeys(body, ["type", "value", "visibility", "disclosure"]);
++		if (unknown) return malformed(c, unknown);
+ 		const visibility = (body.visibility as Visibility | undefined) ?? defaultVisibility(type);
+ 		const now = new Date().toISOString();
+-		const claim: Claim = {
++		const claim = deps.claims.insert({
+ 			claim_id: `clm_${randomBytes(8).toString("hex")}`,
+ 			subject: currentSubject(),
+ 			type,
+@@ -55,13 +56,7 @@
+ 			disclosure: body.disclosure as string | undefined,
+ 			created_at: now,
+ 			updated_at: now,
+-		};
+-		try {
+-			parseClaim(claim); // Reject custom (x:) types and shape errors.
+-		} catch (err) {
+-			return malformed(c, err instanceof Error ? err.message : String(err));
+-		}
+-		deps.claims.insert(claim);
++		});
+ 		deps.adminAudit.record({
+ 			action: "claim.create",
+ 			target: claim.claim_id,
+@@ -86,41 +81,27 @@
+ 
+ 	app.put("/admin/api/claims/:claim_id", admin, async (c) => {
+ 		const id = c.req.param("claim_id");
+-		const existing = deps.claims.get(id);
+-		if (!existing) return notFound(c);
++		// Answer 404 before the body is read. The claim that is changed is read again inside update().
++		if (!deps.claims.get(id)) return notFound(c);
+ 
+ 		const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+ 		if (!body || typeof body !== "object") return malformed(c, "missing body");
++		const unknown = unknownKeys(body, ["value", "visibility", "disclosure"]);
++		if (unknown) return malformed(c, unknown);
+ 
+-		const valueTouched = Object.prototype.hasOwnProperty.call(body, "value");
+-		if (valueTouched && existing.attestation.level === "email_attested") {
+-			// #7 immutability: value MUST NOT change on email_attested claims. Force
+-			// delete-and-re-solicit if the candidate wants different endorsement text.
+-			const err = new CairnError(
+-				"immutable_field",
+-				"value is immutable on email_attested claims; delete and re-solicit to change",
+-				{ claim_id: id, field: "value" },
+-			);
+-			return c.json({ error: err.toRpcError() }, 409);
+-		}
+-
+-		const updated: Claim = {
+-			...existing,
+-			value: valueTouched ? (body.value as Claim["value"]) : existing.value,
+-			visibility: (body.visibility as Visibility | undefined) ?? existing.visibility,
+-			disclosure: (body.disclosure as string | undefined) ?? existing.disclosure,
+-			updated_at: new Date().toISOString(),
+-		};
+-		// Re-validate the (potentially new) value against the type schema. Skip for
+-		// email_attested where value didn't change.
+-		if (valueTouched || updated.visibility === "confidential") {
+-			try {
+-				parseClaim(updated);
+-			} catch (err) {
+-				return malformed(c, err instanceof Error ? err.message : String(err));
+-			}
+-		}
+-		deps.claims.insert(updated); // insert is upsert (INSERT OR REPLACE).
++		const valueTouched = Object.hasOwn(body, "value");
++		const updated = deps.claims.update(id, (existing) => {
++			const next: Claim = {
++				...existing,
++				value: valueTouched ? (body.value as Claim["value"]) : existing.value,
++				visibility: (body.visibility as Visibility | undefined) ?? existing.visibility,
++				disclosure: (body.disclosure as string | undefined) ?? existing.disclosure,
++				updated_at: new Date().toISOString(),
++			};
++			if (body.disclosure === null) delete next.disclosure;
++			return next;
++		});
++		if (!updated) return notFound(c);
+ 		deps.adminAudit.record({
+ 			action: "claim.update",
+ 			target: updated.claim_id,
+@@ -143,6 +124,11 @@
+ 	return type === "compensation" ? "private" : "permissioned";
+ }
+ 
++function unknownKeys(body: Record<string, unknown>, known: string[]): string | undefined {
++	const extra = Object.keys(body).filter((k) => !known.includes(k));
++	return extra.length ? `unknown field: ${extra.join(", ")}` : undefined;
++}
++
+ function malformed(c: Context, message: string) {
+ 	const err = new CairnError("malformed_input", message);
+ 	return c.json({ error: err.toRpcError() }, 400);
+--- a/server/src/domain/validators.ts
++++ b/server/src/domain/validators.ts
+@@ -2,6 +2,7 @@
+ // Spec sections cited per schema.
+ import { z } from "zod";
+ import type { Attestation, Career, Claim, Evidence } from "./types.js";
++import { wordRuns } from "./word_runs.js";
+ 
+ // §4 — subject identifier MUST be an email.
+ const emailZ = z
+@@ -22,18 +23,33 @@
+ // etc.) stay as plain strings — the spec lets them be year- or year-month-only.
+ const isoDatetimeZ = z.string().datetime({ offset: true });
+ 
++// Storage orders and compares created_at and updated_at as text, so they are kept in one form:
++// UTC with milliseconds. Offsets stay valid input.
++const toUtc = (input: string): string => new Date(input).toISOString();
++const utcDatetimeZ = isoDatetimeZ.transform(toUtc);
++
++// A point in time given by a reader: a date (midnight UTC) or a datetime with Z or an offset.
++const sinceZ = z.union([z.string().date(), isoDatetimeZ]).transform(toUtc);
++
++export function parseSince(input: unknown): string {
++	return sinceZ.parse(input);
++}
++
++// One rule for every URL an evidence entry may carry: readers get these as links.
++const httpUrlZ = z
++	.string()
++	.url()
++	.refine((u) => /^https?:\/\//i.test(u), { message: "URLs must be http(s)" });
++
+ const urlEvidenceZ = z.object({
+ 	type: z.literal("url"),
+-	url: z
+-		.string()
+-		.url()
+-		.refine((u) => /^https?:\/\//.test(u), { message: "url evidence must be http(s)" }),
++	url: httpUrlZ,
+ 	label: z.string().optional(),
+ });
+ 
+ const documentEvidenceZ = z.object({
+ 	type: z.literal("document"),
+-	document_url: z.string().url(),
++	document_url: httpUrlZ,
+ 	content_hash: sha256Z,
+ 	media_type: z.string().min(1),
+ 	label: z.string().optional(),
+@@ -54,7 +70,7 @@
+ 
+ const imageEvidenceZ = z.object({
+ 	type: z.literal("image"),
+-	image_url: z.string().url(),
++	image_url: httpUrlZ,
+ 	content_hash: sha256Z,
+ 	media_type: z.string().min(1),
+ 	label: z.string().optional(),
+@@ -64,7 +80,7 @@
+ 
+ const screenshotEvidenceZ = z.object({
+ 	type: z.literal("screenshot"),
+-	image_url: z.string().url(),
++	image_url: httpUrlZ,
+ 	content_hash: sha256Z,
+ 	media_type: z.string().min(1),
+ 	label: z.string().optional(),
+@@ -175,7 +191,7 @@
+ const publicationValueZ = z.object({
+ 	title: z.string().min(1),
+ 	venue: z.string().optional(),
+-	url: z.string().optional(),
++	url: httpUrlZ.optional(),
+ 	year: z.number().optional(),
+ });
+ 
+@@ -264,21 +280,40 @@
+ 
+ const visibilityZ = z.enum(["public", "permissioned", "confidential", "private"]);
+ 
+-const claimEnvelopeZ = z.object({
+-	claim_id: z.string().min(1),
+-	subject: emailZ,
+-	type: z.string().min(1),
+-	value: z.record(z.string(), z.unknown()),
+-	evidence: z.array(evidenceZ).optional(),
+-	attestation: attestationZ,
+-	visibility: visibilityZ,
+-	disclosure: z.string().trim().min(1).optional(),
+-	created_at: isoDatetimeZ,
+-	updated_at: isoDatetimeZ,
+-}).refine((c) => c.visibility !== "confidential" || c.disclosure !== undefined, {
+-	message: "confidential claims need a disclosure: the vague wording that may be shared instead",
+-	path: ["disclosure"],
+-});
++const DISCLOSURE_QUOTE_WORDS = 5;
++
++const claimEnvelopeZ = z
++	.object({
++		claim_id: z.string().min(1),
++		subject: emailZ,
++		type: z.string().min(1),
++		value: z.record(z.string(), z.unknown()),
++		evidence: z.array(evidenceZ).optional(),
++		attestation: attestationZ,
++		visibility: visibilityZ,
++		disclosure: z.string().trim().min(1).optional(),
++		created_at: utcDatetimeZ,
++		updated_at: utcDatetimeZ,
++	})
++	.refine((c) => c.visibility !== "confidential" || c.disclosure !== undefined, {
++		message: "confidential claims need a disclosure: the vague wording that may be shared instead",
++		path: ["disclosure"],
++	})
++	// The disclosure is what recruiters get to read instead of a permissioned or confidential claim, so
++	// it must not repeat it.
++	.superRefine((c, ctx) => {
++		if (c.visibility !== "confidential" && c.visibility !== "permissioned") return;
++		const secret = wordRuns(c.value, DISCLOSURE_QUOTE_WORDS);
++		const quoted = [...wordRuns(c.disclosure, DISCLOSURE_QUOTE_WORDS)].find((run) => secret.has(run));
++		if (quoted) {
++			ctx.addIssue({ code: "custom", path: ["disclosure"], message: `disclosure repeats the confidential text: "${quoted}"` });
++		}
++	})
++	// Spec 6.2: an endorsement is always email_attested.
++	.refine((c) => c.type !== "endorsement" || c.attestation.level === "email_attested", {
++		message: "an endorsement is created by the endorser confirming it, never written directly",
++		path: ["attestation"],
++	});
+ 
+ export function parseAttestation(input: unknown): Attestation {
+ 	return attestationZ.parse(input);
+@@ -291,7 +326,7 @@
+ export function parseClaim(input: unknown): Claim {
+ 	const envelope = claimEnvelopeZ.parse(input);
+ 	// Per-type value validation. Unknown types must be x:-namespaced (§6.3).
+-	if (envelope.type in KNOWN_TYPE_VALUE) {
++	if (Object.hasOwn(KNOWN_TYPE_VALUE, envelope.type)) {
+ 		KNOWN_TYPE_VALUE[envelope.type]!.parse(envelope.value);
+ 	} else if (!envelope.type.startsWith("x:")) {
+ 		throw new z.ZodError([
+--- a/server/src/domain/word_runs.ts
++++ b/server/src/domain/word_runs.ts
+@@ -0,0 +1,11 @@
++// Every run of `n` consecutive words inside any single string of `value`.
++export function wordRuns(value: unknown, n: number): Set<string> {
++	if (typeof value === "string") {
++		const words = value.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
++		const runs = new Set<string>();
++		for (let i = 0; i + n <= words.length; i++) runs.add(words.slice(i, i + n).join(" "));
++		return runs;
++	}
++	if (value === null || typeof value !== "object") return new Set();
++	return new Set(Object.values(value).flatMap((v) => [...wordRuns(v, n)]));
++}
+--- a/server/src/match/disclosure.ts
++++ b/server/src/match/disclosure.ts
+@@ -12,6 +12,9 @@
+ // have the guess confirmed by a "met". The scoring prompt tells the model to ignore confidential
+ // entries for such requirements. That is an instruction, not a guarantee.
+ import type { Claim } from "../domain/types.js";
++import { wordRuns } from "../domain/word_runs.js";
++
++export { wordRuns };
+ 
+ export function scoringEvidence(claims: Claim[]): string {
+ 	return claims
+@@ -62,15 +65,3 @@
+ 	const said = wordRuns(text, QUOTE_WORDS);
+ 	return [...wordRuns(of("permissioned"), QUOTE_WORDS)].some((run) => said.has(run) && !open.has(run));
+ }
+-
+-// Every run of `n` consecutive words inside any single string of `value`.
+-export function wordRuns(value: unknown, n: number): Set<string> {
+-	if (typeof value === "string") {
+-		const words = value.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+-		const runs = new Set<string>();
+-		for (let i = 0; i + n <= words.length; i++) runs.add(words.slice(i, i + n).join(" "));
+-		return runs;
+-	}
+-	if (value === null || typeof value !== "object") return new Set();
+-	return new Set(Object.values(value).flatMap((v) => [...wordRuns(v, n)]));
+-}
+--- a/server/src/storage/claims.repo.ts
++++ b/server/src/storage/claims.repo.ts
+@@ -1,16 +1,44 @@
+-// Claims storage. Enforces the §12 64KB per-claim soft cap at insert.
++// Claims storage. The one place a claim is written: every rule of parseClaim, the rule that a
++// derived claim is never stored (spec 7.3) and the 64 KB cap (spec 12) are checked here.
++import { isDeepStrictEqual } from "node:util";
+ import type { Database } from "better-sqlite3";
++import { z } from "zod";
+ import type { Claim } from "../domain/types.js";
++import { parseClaim, parseSince } from "../domain/validators.js";
++import { CairnError } from "../mcp/errors.js";
+ 
+ const MAX_CLAIM_BYTES = 64 * 1024;
+ 
+ export class ClaimsRepo {
+ 	constructor(private db: Database) {}
+ 
+-	insert(claim: Claim): void {
++	// Returns the claim as stored: unknown fields dropped, times in UTC.
++	insert(input: Claim): Claim {
++		// An endorser attested the stored value (payload_hash covers it), so no write may put another one
++		// under the same id: not PUT or `claim update`, and not an import of an edited export either.
++		const stored = typeof input?.claim_id === "string" ? this.get(input.claim_id) : undefined;
++		if (stored?.attestation.level === "email_attested" && !isDeepStrictEqual(input.value, stored.value)) {
++			throw new CairnError("immutable_field", `claim ${stored.claim_id}: value is immutable on email_attested claims; delete and re-solicit to change`, {
++				claim_id: stored.claim_id,
++				field: "value",
++			});
++		}
++		let claim: Claim;
++		try {
++			claim = parseClaim(input);
++		} catch (err) {
++			if (!(err instanceof z.ZodError)) throw err;
++			// Names the claim, the field and the rule, so that an import of many claims says which one to repair.
++			const id = typeof input?.claim_id === "string" ? input.claim_id : "(no claim_id)";
++			throw new CairnError("malformed_input", `claim ${id}: ${err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
++		}
++		if (claim.attestation.level === "derived") {
++			throw new CairnError("malformed_input", "a derived claim is never stored");
++		}
+ 		const body = JSON.stringify(claim);
+-		if (body.length > MAX_CLAIM_BYTES) {
+-			throw new Error(`claim ${claim.claim_id} exceeds size limit (${body.length} > ${MAX_CLAIM_BYTES})`);
++		const bytes = Buffer.byteLength(body);
++		if (bytes > MAX_CLAIM_BYTES) {
++			throw new CairnError("malformed_input", `claim ${claim.claim_id} exceeds size limit (${bytes} > ${MAX_CLAIM_BYTES} bytes)`);
+ 		}
+ 		this.db
+ 			.prepare(
+@@ -18,6 +46,21 @@
+ 				 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+ 			)
+ 			.run(claim.claim_id, claim.subject, claim.type, claim.visibility, claim.created_at, claim.updated_at, body);
++		return claim;
++	}
++
++	// Read, change and write in one step. `mutate` gets the claim as it is stored now and must not wait
++	// for anything, so no caller can write back a claim it read before an await or in another process.
++	// The transaction takes the write lock before the read (immediate), because the CLI is a second
++	// process on the same file.
++	update(claim_id: string, mutate: (existing: Claim) => Claim): Claim | undefined {
++		return this.db
++			.transaction(() => {
++				const existing = this.get(claim_id);
++				if (!existing) return undefined;
++				return this.insert({ ...mutate(existing), claim_id });
++			})
++			.immediate();
+ 	}
+ 
+ 	get(claim_id: string): Claim | undefined {
+@@ -37,24 +80,13 @@
+ 		// Returns the number of claims rewritten.
+ 		// `email_attested` claims are bound to the subject at endorsement time (§4) and
+ 		// must be removed via deleteByAttestationLevel("email_attested") instead.
+-		const rows = this.db
+-			.prepare(`SELECT claim_id, body FROM claims WHERE subject = ?`)
+-			.all(oldEmail) as { claim_id: string; body: string }[];
+-		let count = 0;
+-		const tx = this.db.transaction((items: typeof rows) => {
+-			for (const row of items) {
+-				const claim = JSON.parse(row.body) as Claim;
+-				if (claim.attestation.level !== "self_attested") continue;
+-				claim.subject = newEmail;
+-				const body = JSON.stringify(claim);
+-				this.db
+-					.prepare(`UPDATE claims SET subject = ?, body = ? WHERE claim_id = ?`)
+-					.run(newEmail, body, row.claim_id);
+-				count++;
+-			}
+-		});
+-		tx(rows);
+-		return count;
++		// Written through insert, so a claim that breaks a rule stops the cascade instead of being copied.
++		return this.db.transaction(() => {
++			const rows = this.db.prepare(`SELECT body FROM claims WHERE subject = ?`).all(oldEmail) as { body: string }[];
++			const own = rows.map((r) => JSON.parse(r.body) as Claim).filter((c) => c.attestation.level === "self_attested");
++			for (const claim of own) this.insert({ ...claim, subject: newEmail });
++			return own.length;
++		})();
+ 	}
+ 
+ 	deleteByAttestationLevel(level: "self_attested" | "email_attested" | "derived"): number {
+@@ -84,9 +116,9 @@
+ 			clauses.push("type = ?");
+ 			params.push(opts.type);
+ 		}
+-		if (opts.since) {
++		if (opts.since !== undefined) {
+ 			clauses.push("updated_at >= ?");
+-			params.push(opts.since);
++			params.push(malformedUnlessValid(() => parseSince(opts.since), "since must be an ISO 8601 date or a datetime with Z or an offset"));
+ 		}
+ 		if (opts.cursor) {
+ 			const decoded = decodeCursor(opts.cursor);
+@@ -99,7 +131,12 @@
+ 			params.push(...opts.visibility);
+ 		}
+ 		const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+-		const limitClause = opts.limit ? `LIMIT ${Number(opts.limit)}` : "";
++		let limitClause = "";
++		if (opts.limit !== undefined) {
++			if (!Number.isInteger(opts.limit) || opts.limit < 1) throw new CairnError("malformed_input", "limit must be a whole number of at least 1");
++			limitClause = "LIMIT ?";
++			params.push(opts.limit);
++		}
+ 		const rows = this.db
+ 			.prepare(`SELECT body FROM claims ${where} ORDER BY created_at, claim_id ${limitClause}`)
+ 			.all(...params) as { body: string }[];
+@@ -107,6 +144,15 @@
+ 	}
+ }
+ 
++function malformedUnlessValid<T>(parse: () => T, message: string): T {
++	try {
++		return parse();
++	} catch (err) {
++		if (err instanceof z.ZodError) throw new CairnError("malformed_input", message);
++		throw err;
++	}
++}
++
+ export function encodeCursor(claim: Claim): string {
+ 	return Buffer.from(`${claim.created_at}|${claim.claim_id}`).toString("base64url");
+ }
+@@ -114,6 +160,6 @@
+ export function decodeCursor(cursor: string): { created_at: string; claim_id: string } {
+ 	const decoded = Buffer.from(cursor, "base64url").toString("utf8");
+ 	const idx = decoded.indexOf("|");
+-	if (idx === -1) throw new Error("invalid cursor");
++	if (idx === -1) throw new CairnError("malformed_input", "invalid cursor");
+ 	return { created_at: decoded.slice(0, idx), claim_id: decoded.slice(idx + 1) };
+ }
+--- a/server/test/integration/admin/claims.test.ts
++++ b/server/test/integration/admin/claims.test.ts
+@@ -5,29 +5,10 @@
+ import { afterEach, beforeEach, describe, expect, it } from "vitest";
+ import { buildTestServer, type TestServer } from "../../helpers/server.js";
+ import type { Claim } from "../../../src/domain/types.js";
++import { emailAttestedEndorsement } from "../../fixtures/claims.js";
+ 
+ function emailAttestedClaim(claim_id: string, subject: string): Claim {
+-	return {
+-		claim_id,
+-		subject,
+-		type: "endorsement",
+-		value: { endorser_name: "Bob", text: "great" },
+-		attestation: {
+-			level: "email_attested",
+-			endorser_email_domain: "acme.com",
+-			verification: {
+-				verification_id: "vfy_1",
+-				verified_at: "2026-01-01T00:00:00Z",
+-				verifier_url: "https://test.invalid",
+-				verifier_is_subject_host: true,
+-				challenge_method: "click_through_link",
+-				payload_hash: "sha256:deadbeef",
+-			},
+-		},
+-		visibility: "permissioned",
+-		created_at: "2026-01-01T00:00:00Z",
+-		updated_at: "2026-01-01T00:00:00Z",
+-	} as Claim;
++	return { ...emailAttestedEndorsement, claim_id, subject };
+ }
+ 
+ describe("#7 admin claim CRUD", () => {
+@@ -216,7 +197,7 @@
+ 			const after = server.claims.get("clm_email_2");
+ 			expect(after?.visibility).toBe("public");
+ 			// Integrity invariant: value untouched.
+-			expect((after?.value as { text: string }).text).toBe("great");
++			expect(after?.value).toEqual(claim.value);
+ 		});
+ 
+ 		it("returns 404 for unknown claim_id", async () => {
+--- a/server/test/integration/admin/endorsement.test.ts
++++ b/server/test/integration/admin/endorsement.test.ts
+@@ -82,7 +82,7 @@
+ 				headers: { "content-type": "application/json" },
+ 				body: JSON.stringify({
+ 					endorser_email: "bob@acme.com",
+-					value: { summary: "great" },
++					value: { endorser_name: "Bob", summary: "great" },
+ 				}),
+ 			});
+ 			const challenge = extractChallenge(server.outbox()[0]!.body)!;
+--- a/server/test/integration/admin/subject.test.ts
++++ b/server/test/integration/admin/subject.test.ts
+@@ -10,6 +10,7 @@
+ import { afterEach, beforeEach, describe, expect, it } from "vitest";
+ import { buildTestServer, type TestServer } from "../../helpers/server.js";
+ import type { Claim } from "../../../src/domain/types.js";
++import { emailAttestedEndorsement } from "../../fixtures/claims.js";
+ 
+ function extractChallenge(body: string): string | undefined {
+ 	return body.match(/challenge=([a-z0-9_-]+)/i)?.[1];
+@@ -29,27 +30,7 @@
+ }
+ 
+ function emailAttestedClaim(claim_id: string, subject: string): Claim {
+-	return {
+-		claim_id,
+-		subject,
+-		type: "endorsement",
+-		value: { endorser_name: "Bob", text: "great" },
+-		attestation: {
+-			level: "email_attested",
+-			endorser_email_domain: "acme.com",
+-			verification: {
+-				verification_id: "vfy_test",
+-				verified_at: "2026-01-01T00:00:00Z",
+-				verifier_url: "https://test.invalid",
+-				verifier_is_subject_host: true,
+-				challenge_method: "click_through_link",
+-				payload_hash: "sha256:deadbeef",
+-			},
+-		},
+-		visibility: "permissioned",
+-		created_at: "2026-01-01T00:00:00Z",
+-		updated_at: "2026-01-01T00:00:00Z",
+-	} as Claim;
++	return { ...emailAttestedEndorsement, claim_id, subject };
+ }
+ 
+ describe("#7 admin subject lifecycle", () => {
+@@ -148,7 +129,7 @@
+ 
+ 			// Seed a few claims of each attestation level + a pending endorsement.
+ 			server.claims.insert(selfAttestedClaim("clm_self_1", oldEmail, "skill"));
+-			server.claims.insert(selfAttestedClaim("clm_self_2", oldEmail, "employment"));
++			server.claims.insert(selfAttestedClaim("clm_self_2", oldEmail, "project"));
+ 			server.claims.insert(emailAttestedClaim("clm_email_1", oldEmail));
+ 			server.subjects.createEndorsementChallenge({
+ 				endorser_email: "bob@acme.com",
+--- a/server/test/unit/validators/claim-types.test.ts
++++ b/server/test/unit/validators/claim-types.test.ts
+@@ -1,6 +1,7 @@
+ // §6.2 — Per-type value shape validation. One describe block per standard type.
+ import { describe, expect, it } from "vitest";
+ import { parseClaim } from "../../../src/domain/validators.js";
++import { emailAttestedEndorsement } from "../../fixtures/claims.js";
+ 
+ function withValue(type: string, value: unknown) {
+ 	return {
+@@ -88,12 +89,15 @@
+ 	});
+ });
+ 
++// Spec 6.2: an endorsement is always email_attested, so these cases carry that attestation.
++const endorsed = (value: unknown) => ({ ...withValue("endorsement", value), attestation: emailAttestedEndorsement.attestation });
++
+ describe("§6.2 endorsement", () => {
+ 	it("accepts endorsement with optional relationship + worked_together_*", () => {
+ 		// WHY: relationship + dates let agents reason about endorsement weight (current peer vs old manager).
+ 		expect(() =>
+ 			parseClaim(
+-				withValue("endorsement", {
++				endorsed({
+ 					endorser_name: "Bob",
+ 					summary: "Solid engineer.",
+ 					relationship: "manager",
+@@ -106,12 +110,12 @@
+ 	it("rejects an unknown relationship value (must use x: namespace for custom)", () => {
+ 		// WHY: §6.2 — relationship is an enum with explicit `x:` extension namespace.
+ 		expect(() =>
+-			parseClaim(withValue("endorsement", { endorser_name: "Bob", summary: "Y", relationship: "boss" })),
++			parseClaim(endorsed({ endorser_name: "Bob", summary: "Y", relationship: "boss" })),
+ 		).toThrow();
+ 	});
+ 	it("accepts x:-namespaced relationship", () => {
+ 		expect(() =>
+-			parseClaim(withValue("endorsement", { endorser_name: "Bob", summary: "Y", relationship: "x:advisor" })),
++			parseClaim(endorsed({ endorser_name: "Bob", summary: "Y", relationship: "x:advisor" })),
+ 		).not.toThrow();
+ 	});
+ });

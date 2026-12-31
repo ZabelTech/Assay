@@ -1,0 +1,451 @@
+{
+ "what": "Planning evidence: 35 planted faults, each planted alone in the prototype (the patch file next to this one, on the tree of 2026-12-30) before the control files were run. All 35 were caught. The search text occurs once in its file in the prototype. On your tree the code differs: plant the same fault in your code, run the test file named here, and report file, exact search text of your code (it must occur once in the file), replacement and test file in your hand-over. Do not commit this file or any other list of faults.",
+ "faults": [
+  {
+   "id": "E01",
+   "fault": "mail and page show the summary only",
+   "file": "server/src/verification/endorser.ts",
+   "search_text_in_the_prototype": "\tif (value === null || typeof value !== \"object\") return [[path || \"value\", String(value)]];\n\tconst entries",
+   "replacement": "\tif (path === \"\") return [[\"summary\", String((value as { summary?: unknown })?.summary ?? \"\")]];\n\tif (value === null || typeof value !== \"object\") return [[path || \"value\", String(value)]];\n\tconst entries",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "HEAD and GET of the mailed link create no claim; the page shows all that is attested; the button creates one claim",
+    "the first mail and the reminder show every leaf of the stored value, the name and the domain",
+    "the page escapes markup in the summary and in the name"
+   ]
+  },
+  {
+   "id": "E02",
+   "fault": "GET completes",
+   "file": "server/src/admin/endorsement.ts",
+   "search_text_in_the_prototype": "const pending = previewEndorsement(completeDeps, challenge, Date.now());",
+   "replacement": "const pending = previewEndorsement(completeDeps, challenge, Date.now());\n\t\tcompleteEndorsement(completeDeps, { challenge, discloseLocal: false }, Date.now());",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "HEAD and GET of the mailed link create no claim; the page shows all that is attested; the button creates one claim",
+    "a completion whose claim cannot be written leaves the solicitation pending and stores nothing",
+    "a form body over 10,000 bytes is refused with 413 and creates nothing; the same link completes afterwards",
+    "a link of 29 days still completes, and the list names the end of the link: 30 days after the mail",
+    "a link older than 30 days is refused; re-solicit sends a new link; the first is refused and the second completes",
+    "a row goes 30 days after its request was completed or its link expired; the claim stays",
+    "a stored address with two @ signs cannot complete; no claim publishes a wrong domain",
+    "an open link still shows its page and creates its claim on a server without a mailer",
+    "the endorser ticks the box to publish the local part; the default leaves it out",
+    "the page escapes markup in the summary and in the name"
+   ]
+  },
+  {
+   "id": "E03",
+   "fault": "completion without the transaction",
+   "file": "server/src/verification/endorser.ts",
+   "search_text_in_the_prototype": "return deps.db.transaction((): \"done\" | \"dead\" => {",
+   "replacement": "return ((): \"done\" | \"dead\" => {",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a completion whose claim cannot be written leaves the solicitation pending and stores nothing"
+   ]
+  },
+  {
+   "id": "E04",
+   "fault": "age limit removed from the consume statement",
+   "file": "server/src/storage/subject.repo.ts",
+   "search_text_in_the_prototype": " WHERE challenge = ? AND consumed = 0 AND created_at > ?\n\t\t\t\t RETURNING endorser_email, value_json`",
+   "replacement": " WHERE challenge = ? AND consumed = 0 AND ? IS NOT NULL\n\t\t\t\t RETURNING endorser_email, value_json`",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a link older than 30 days is refused; re-solicit sends a new link; the first is refused and the second completes"
+   ]
+  },
+  {
+   "id": "E05",
+   "fault": "re-solicit mails the stored link again",
+   "file": "server/src/verification/endorser.ts",
+   "search_text_in_the_prototype": "const challenge = deps.subjects.replaceEndorsementChallenge(pending.solicitation_id, now);",
+   "replacement": "const challenge = (pending as unknown as { challenge: string }).challenge;",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a link older than 30 days is refused; re-solicit sends a new link; the first is refused and the second completes",
+    "re-solicit keeps the day of the first request and moves the end of the link"
+   ]
+  },
+  {
+   "id": "E06",
+   "fault": "two different names are accepted",
+   "file": "server/src/verification/endorser.ts",
+   "search_text_in_the_prototype": "if (body.endorser_name !== undefined && body.endorser_name !== value.endorser_name) {",
+   "replacement": "if (false) {",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "solicit refuses a value that fails the endorsement schema and two different names, and leaves no row"
+   ]
+  },
+  {
+   "id": "E07",
+   "fault": "solicit does not parse the address",
+   "file": "server/src/verification/endorser.ts",
+   "search_text_in_the_prototype": "try {\n\t\taddress = parseEmail(body.endorser_email);\n\t} catch {\n\t\tthrow refused(\"endorser_email must be one plain email address\");\n\t}",
+   "replacement": "address = String(body.endorser_email);",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "solicit refuses every string that is not one plain address and leaves no row"
+   ]
+  },
+  {
+   "id": "E08",
+   "fault": "solicit does not check for a missing mailer",
+   "file": "server/src/admin/endorsement.ts",
+   "search_text_in_the_prototype": "if (!mailer) return mailOff(c);\n\t\tconst gate = requireVerifiedSubject(c);",
+   "replacement": "const gate = requireVerifiedSubject(c);",
+   "test_file_that_must_fail": "server/test/integration/admin/mail-off.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "without mail settings solicit and re-solicit answer 503 and change no row"
+   ]
+  },
+  {
+   "id": "E09",
+   "fault": "the list returns the challenge",
+   "file": "server/src/admin/endorsement.ts",
+   "search_text_in_the_prototype": "\t\t\t\tsolicitation_id: r.solicitation_id,\n",
+   "replacement": "\t\t\t\tsolicitation_id: r.solicitation_id,\n\t\t\t\tchallenge: r.challenge,\n",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "the list of solicitations never returns a challenge"
+   ]
+  },
+  {
+   "id": "E10",
+   "fault": "the box is ticked by default",
+   "file": "server/src/verification/confirm_page.ts",
+   "search_text_in_the_prototype": "value=\"1\"> ",
+   "replacement": "value=\"1\" checked> ",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "the endorser ticks the box to publish the local part; the default leaves it out"
+   ]
+  },
+  {
+   "id": "E11",
+   "fault": "the old hash function",
+   "file": "server/src/verification/endorser.ts",
+   "search_text_in_the_prototype": "return createHash(\"sha256\").update(canonicalJson(value), \"utf8\").digest(\"hex\");",
+   "replacement": "return createHash(\"sha256\").update(JSON.stringify(value, (_k, v) => (v && typeof v === \"object\" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v))).digest(\"hex\");",
+   "test_file_that_must_fail": "server/test/unit/payload-hash.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "the payload hash follows RFC 8785 for keys that look like integers, and keeps ordinary hashes"
+   ]
+  },
+  {
+   "id": "E12",
+   "fault": "the mailed link points to a path that answers 404",
+   "file": "server/src/verification/endorser.ts",
+   "search_text_in_the_prototype": "}/verify/endorsement`);",
+   "replacement": "}/verify/endorsment`);",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "HEAD and GET of the mailed link create no claim; the page shows all that is attested; the button creates one claim",
+    "a completion whose claim cannot be written leaves the solicitation pending and stores nothing",
+    "a failed reminder leaves the request pending, and the next re-solicit sends a working link",
+    "a form body over 10,000 bytes is refused with 413 and creates nothing; the same link completes afterwards",
+    "a link of 29 days still completes, and the list names the end of the link: 30 days after the mail",
+    "a link older than 30 days is refused; re-solicit sends a new link; the first is refused and the second completes",
+    "a row goes 30 days after its request was completed or its link expired; the claim stays",
+    "a stored address with two @ signs cannot complete; no claim publishes a wrong domain",
+    "the endorser ticks the box to publish the local part; the default leaves it out",
+    "the page escapes markup in the summary and in the name"
+   ]
+  },
+  {
+   "id": "E13",
+   "fault": "the domain is cut at the first @ of the stored string",
+   "file": "server/src/verification/endorser.ts",
+   "search_text_in_the_prototype": "const address = parseEmail(input.endorser_email);\n\tconst at = address.indexOf(\"@\");",
+   "replacement": "const address = input.endorser_email;\n\tconst at = address.indexOf(\"@\");",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a stored address with two @ signs cannot complete; no claim publishes a wrong domain",
+    "re-solicit refuses a request that can no longer be completed, before the link is replaced"
+   ]
+  },
+  {
+   "id": "E14",
+   "fault": "a failed first mail leaves its row",
+   "file": "server/src/verification/endorser.ts",
+   "search_text_in_the_prototype": "\t\tdeps.subjects.deletePendingEndorsementSolicitation(solicitation_id);\n",
+   "replacement": "",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a failed send of the first mail answers an error and leaves no solicitation"
+   ]
+  },
+  {
+   "id": "E15",
+   "fault": "solicit skips the dry run of the claim",
+   "file": "server/src/verification/endorser.ts",
+   "search_text_in_the_prototype": "\tdryRun(deps, { subject, endorser_email: address, value, now });\n",
+   "replacement": "\tvoid dryRun;\n",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "solicit refuses a value that fails the endorsement schema and two different names, and leaves no row"
+   ]
+  },
+  {
+   "id": "E16",
+   "fault": "no body limit on POST /verify/endorsement",
+   "file": "server/src/admin/endorsement.ts",
+   "search_text_in_the_prototype": "app.post(\"/verify/endorsement\", bodyLimit({ maxSize: CONFIRM_MAX_BODY_BYTES }), async (c) => {",
+   "replacement": "app.post(\"/verify/endorsement\", async (c) => {",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a form body over 10,000 bytes is refused with 413 and creates nothing; the same link completes afterwards"
+   ]
+  },
+  {
+   "id": "E17",
+   "fault": "the attestation carries no name",
+   "file": "server/src/verification/endorser.ts",
+   "search_text_in_the_prototype": "endorser_name: typeof value?.endorser_name === \"string\" ? value.endorser_name : undefined,",
+   "replacement": "endorser_name: undefined,",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "HEAD and GET of the mailed link create no claim; the page shows all that is attested; the button creates one claim"
+   ]
+  },
+  {
+   "id": "E18",
+   "fault": "no audit row for a confirmation",
+   "file": "server/src/verification/endorser.ts",
+   "search_text_in_the_prototype": "\t\t\tdeps.adminAudit.record({ action: \"endorsement.complete\", target: claim.claim_id, details: {} });\n",
+   "replacement": "",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a confirmation writes one audit row that names the claim and never the challenge"
+   ]
+  },
+  {
+   "id": "E19",
+   "fault": "the local part is always published",
+   "file": "server/src/admin/endorsement.ts",
+   "search_text_in_the_prototype": "discloseLocal: form.disclose_local === \"1\"",
+   "replacement": "discloseLocal: true",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "HEAD and GET of the mailed link create no claim; the page shows all that is attested; the button creates one claim"
+   ]
+  },
+  {
+   "id": "E20",
+   "fault": "the reminder quotes nothing",
+   "file": "server/src/verification/endorser.ts",
+   "search_text_in_the_prototype": "const text = endorsementLines(input.value)",
+   "replacement": "const text = (input.reminder ? [] : endorsementLines(input.value))",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "the first mail and the reminder show every leaf of the stored value, the name and the domain"
+   ]
+  },
+  {
+   "id": "E21",
+   "fault": "re-solicit does not check for a missing mailer",
+   "file": "server/src/admin/endorsement.ts",
+   "search_text_in_the_prototype": "if (!mailer) return mailOff(c);\n\t\tconst id = c.req.param(\"solicitation_id\");",
+   "replacement": "const id = c.req.param(\"solicitation_id\");",
+   "test_file_that_must_fail": "server/test/integration/admin/mail-off.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "without mail settings solicit and re-solicit answer 503 and change no row"
+   ]
+  },
+  {
+   "id": "E22",
+   "fault": "the age limit removed from the read for the page",
+   "file": "server/src/storage/subject.repo.ts",
+   "search_text_in_the_prototype": "`SELECT endorser_email, value_json FROM endorsement_challenges\n\t\t\t\t WHERE challenge = ? AND consumed = 0 AND created_at > ?`",
+   "replacement": "`SELECT endorser_email, value_json FROM endorsement_challenges\n\t\t\t\t WHERE challenge = ? AND consumed = 0 AND ? IS NOT NULL`",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a link older than 30 days is refused; re-solicit sends a new link; the first is refused and the second completes"
+   ]
+  },
+  {
+   "id": "E23",
+   "fault": "the page does not escape",
+   "file": "server/src/verification/confirm_page.ts",
+   "search_text_in_the_prototype": "\t\t.replaceAll(\"<\", \"&lt;\")\n",
+   "replacement": "",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "the page escapes markup in the summary and in the name"
+   ]
+  },
+  {
+   "id": "E24",
+   "fault": "re-solicit overwrites the day of the first request",
+   "file": "server/src/storage/subject.repo.ts",
+   "search_text_in_the_prototype": "SET challenge = ?, solicited_at = COALESCE(solicited_at, created_at), created_at = ?",
+   "replacement": "SET challenge = ?, created_at = ?",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "re-solicit keeps the day of the first request and moves the end of the link"
+   ]
+  },
+  {
+   "id": "E25",
+   "fault": "no line for an empty object or list",
+   "file": "server/src/verification/endorser.ts",
+   "search_text_in_the_prototype": "return [[path || \"value\", Array.isArray(value) ? \"[]\" : \"{}\"]];",
+   "replacement": "return [];",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "HEAD and GET of the mailed link create no claim; the page shows all that is attested; the button creates one claim",
+    "the first mail and the reminder show every leaf of the stored value, the name and the domain"
+   ]
+  },
+  {
+   "id": "E26",
+   "fault": "the row is rendered without its label",
+   "file": "server/src/verification/confirm_page.ts",
+   "search_text_in_the_prototype": "<dt>${escapeHtml(label)}</dt>",
+   "replacement": "<dt></dt>",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "HEAD and GET of the mailed link create no claim; the page shows all that is attested; the button creates one claim"
+   ]
+  },
+  {
+   "id": "E27",
+   "fault": "30 is passed as hours",
+   "file": "server/src/storage/subject.repo.ts",
+   "search_text_in_the_prototype": ".get(new Date(now).toISOString(), challenge, SubjectRepo.oldestValid(now, ENDORSEMENT_LINK_DAYS * 24))",
+   "replacement": ".get(new Date(now).toISOString(), challenge, SubjectRepo.oldestValid(now, ENDORSEMENT_LINK_DAYS))",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a link of 29 days still completes, and the list names the end of the link: 30 days after the mail"
+   ]
+  },
+  {
+   "id": "E28",
+   "fault": "re-solicit skips the dry run",
+   "file": "server/src/verification/endorser.ts",
+   "search_text_in_the_prototype": "\t\tdryRun(deps, { subject, endorser_email: pending.endorser_email, value: pending.value, now });\n",
+   "replacement": "",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "re-solicit refuses a request that can no longer be completed, before the link is replaced"
+   ]
+  },
+  {
+   "id": "E29",
+   "fault": "the POST handler also refuses without a mailer",
+   "file": "server/src/admin/endorsement.ts",
+   "search_text_in_the_prototype": "\t\tconst form = await c.req.parseBody();",
+   "replacement": "\t\tif (!deps.mailer) return mailOff(c);\n\t\tconst form = await c.req.parseBody();",
+   "test_file_that_must_fail": "server/test/integration/admin/mail-off.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "an open link still shows its page and creates its claim on a server without a mailer"
+   ]
+  },
+  {
+   "id": "E30",
+   "fault": "completed rows are never deleted",
+   "file": "server/src/storage/subject.repo.ts",
+   "search_text_in_the_prototype": "WHERE completed_at <= ? OR created_at <= ?",
+   "replacement": "WHERE ? IS NULL OR created_at <= ?",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a row goes 30 days after its request was completed or its link expired; the claim stays"
+   ]
+  },
+  {
+   "id": "E31",
+   "fault": "rows with an expired link are never deleted",
+   "file": "server/src/storage/subject.repo.ts",
+   "search_text_in_the_prototype": "WHERE completed_at <= ? OR created_at <= ?",
+   "replacement": "WHERE completed_at <= ? OR ? IS NULL",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a row goes 30 days after its request was completed or its link expired; the claim stays",
+    "the start of the server deletes the old rows, also when no new request is ever made"
+   ]
+  },
+  {
+   "id": "E32",
+   "fault": "a row is deleted as soon as its link expires",
+   "file": "server/src/storage/subject.repo.ts",
+   "search_text_in_the_prototype": "(ENDORSEMENT_LINK_DAYS + LINK_ROW_KEPT_DAYS) * 24",
+   "replacement": "ENDORSEMENT_LINK_DAYS * 24",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a row goes 30 days after its request was completed or its link expired; the claim stays",
+    "the start of the server deletes the old rows, also when no new request is ever made"
+   ]
+  },
+  {
+   "id": "E33",
+   "fault": "a completion writes no time",
+   "file": "server/src/storage/subject.repo.ts",
+   "search_text_in_the_prototype": "SET consumed = 1, completed_at = ?",
+   "replacement": "SET consumed = 1, completed_at = CASE WHEN ? IS NULL THEN '' END",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a row goes 30 days after its request was completed or its link expired; the claim stays"
+   ]
+  },
+  {
+   "id": "E34",
+   "fault": "solicit deletes no old rows",
+   "file": "server/src/storage/subject.repo.ts",
+   "search_text_in_the_prototype": "\t\t\t);\n\t\tthis.deleteOldLinkRows(now);\n\t\treturn { challenge, solicitation_id };",
+   "replacement": "\t\t\t);\n\t\treturn { challenge, solicitation_id };",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a row goes 30 days after its request was completed or its link expired; the claim stays"
+   ]
+  },
+  {
+   "id": "E35",
+   "fault": "mail and page do not say who may see the endorsement",
+   "file": "server/src/verification/endorser.ts",
+   "search_text_in_the_prototype": "\treturn `${subject} may show this endorsement, with your name and mail domain, to people who hold an access token, or publicly to everyone. An AI service may read it to compare the profile with a job.`;",
+   "replacement": "\treturn `${subject} asked for it.`;",
+   "test_file_that_must_fail": "server/test/integration/verification/endorsement-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "HEAD and GET of the mailed link create no claim; the page shows all that is attested; the button creates one claim",
+    "the first mail and the reminder show every leaf of the stored value, the name and the domain"
+   ]
+  }
+ ]
+}

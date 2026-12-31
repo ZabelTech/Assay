@@ -1,0 +1,97 @@
+Prototypes of five small files, one after the other. Each starts at a line "===== FILE <path> =====".
+The prototypes passed 31 tests on a trial copy of the tree after the scope cut. Check each against the code you find.
+
+===== FILE server/src/storage/migrations/baseline.ts =====
+// The schema as it stood when migrations were introduced, and the step that brings every older
+// database to it. Frozen: a change to a table is a new step in admin.ts or match.ts.
+import type { Step } from "./index.js";
+
+const SCHEMA = `
+-- Put the schema text of server/src/storage/db.ts here as you found it, byte for byte.
+`;
+
+// The script above only creates what is missing. One earlier version changed a table in place: it
+// added two columns to endorsement_challenges by editing CREATE TABLE, and an index on one of
+// them. A database from before that version gets the two columns here, before the script runs.
+// Nothing is dropped: tables of removed features stay, with their rows.
+export const baseline: Step = {
+	name: "baseline",
+	up(db) {
+		const columns = (db.pragma("table_info(endorsement_challenges)") as { name: string }[]).map(
+			(c) => c.name,
+		);
+		const exists = columns.length > 0;
+		if (exists && !columns.includes("solicitation_id")) {
+			db.exec("ALTER TABLE endorsement_challenges ADD COLUMN solicitation_id TEXT");
+		}
+		if (exists && !columns.includes("solicited_at")) {
+			db.exec("ALTER TABLE endorsement_challenges ADD COLUMN solicited_at TEXT");
+		}
+		db.exec(SCHEMA);
+	},
+};
+
+===== FILE server/src/storage/migrations/query_indexes.ts =====
+// Three reads had no index they could use. Frozen, like the baseline.
+//  - The delete of ip_events rows older than a day scanned the table: the only index leads with ip.
+//  - The list of claims is read in the order (created_at, claim_id). With a filter on visibility or
+//    type the planner took the index on that one column and sorted the result in a temporary
+//    B-tree. Without the index on visibility it walks the keyset index. The index on type now
+//    carries the keyset columns.
+//  - The read of audit_log for one token scanned the table.
+// The statements say exactly what they expect: no IF EXISTS, no IF NOT EXISTS. After the baseline
+// every database has the same kept tables and indexes, so a statement that fails means the
+// database is not what the code thinks. The step is rolled back and the open is refused.
+import type { Step } from "./index.js";
+
+export const queryIndexes: Step = {
+	name: "query-indexes",
+	up(db) {
+		db.exec(`
+			CREATE INDEX idx_ip_events_at ON ip_events (at);
+			CREATE INDEX idx_audit_log_token ON audit_log (token_id);
+			DROP INDEX idx_claims_visibility;
+			DROP INDEX idx_claims_type;
+			CREATE INDEX idx_claims_type_created ON claims (type, created_at, claim_id);
+		`);
+	},
+};
+
+===== FILE server/src/storage/migrations/admin.ts =====
+// Steps for the tables of claims, tokens, subject verification, endorsements and both audit logs.
+// Append only. Never edit a step that has been released. Names start with "admin-".
+// query_indexes.ts shows the shape of a step.
+import type { Step } from "./index.js";
+
+export const adminSteps: Step[] = [];
+
+===== FILE server/src/storage/migrations/match.ts =====
+// Steps for the tables of the recruiter page: matches, match_sources, ip_events, ip_bans.
+// Append only. Never edit a step that has been released. Names start with "match-".
+// query_indexes.ts shows the shape of a step.
+import type { Step } from "./index.js";
+
+export const matchSteps: Step[] = [];
+
+===== FILE server/src/storage/db.ts =====
+// Opens the SQLite database and brings its schema up to date.
+// The schema lives in ./migrations: a change to a table is a new step there, never an edit here.
+import Database from "better-sqlite3";
+import type { Database as DB } from "better-sqlite3";
+import { STEPS, migrate } from "./migrations/index.js";
+
+// `log` gets one line for the backup and one for each step applied to a database that already
+// existed. The default is standard error, so that a CLI command that prints JSON stays parseable.
+export function openDatabase(path: string, log: (line: string) => void = console.error): DB {
+	const db = new Database(path);
+	db.pragma("journal_mode = WAL");
+	db.pragma("foreign_keys = ON");
+	try {
+		migrate(db, STEPS, log);
+	} catch (err) {
+		db.close();
+		throw err;
+	}
+	return db;
+}
+

@@ -1,0 +1,80 @@
+Prototype on the tree of the planning day. The seven cases of old-hosts.test.ts pass with it.
+On your tree `buildApp` stands in `server/src/app.ts`, and the setting comes through `server/src/config.ts`.
+
+===== The link of the chain =====
+--- server/src/mcp/transport.ts
++++ server/src/mcp/transport.ts
+@@ -1,7 +1,7 @@
+ // MCP transport: Hono routes for /mcp with three token forms; JSON-RPC dispatch;
+ // CORS, rate-limit, size-limit middleware.
+ 
+-import { Hono } from "hono";
++import { Hono, type MiddlewareHandler } from "hono";
+ import { cors } from "hono/cors";
+ import { randomBytes } from "node:crypto";
+ import type { Database } from "better-sqlite3";
+@@ -124,6 +124,7 @@
+ 	ipGuard: IpGuardRepo;
+ 	clientIpHeader?: string;
+ 	mcpPublic: boolean;
++	oldHosts?: string[];
+ 	llm: Llm | undefined;
+ 	publicFetch: PublicFetch;
+ }
+@@ -155,6 +156,19 @@
+ 	}
+ }
+ 
++// An address the server had before keeps working: same path, same method, new host.
++// It stands behind /healthz, which the platform asks under any host name, and in front of every
++// check that reads a credential or a body, so an old address never does work.
++export function forwardOldHosts(oldHosts: string[], operatorUrl: string): MiddlewareHandler {
++	return async (c, next) => {
++		const { hostname, pathname, search } = new URL(c.req.url);
++		if (!oldHosts.includes(hostname)) return next();
++		// Glued to the origin, never resolved against it: resolving the path "//evil.example"
++		// would send the visitor to that host.
++		return c.redirect(`${operatorUrl}${pathname}${search}`, 308);
++	};
++}
++
+ export function buildApp(depsIn: BuildAppDeps) {
+ 	const deps: BuildAppDeps = { ...depsIn, operatorType: depsIn.operatorType ?? "self_hosted" };
+ 	const limiter = new RateLimiter(deps.rateLimit.window_ms, deps.rateLimit.max);
+@@ -172,6 +186,8 @@
+ 
+ 	app.get("/healthz", (c) => c.text("ok"));
+ 
++	app.use("*", forwardOldHosts(deps.oldHosts ?? [], deps.operatorUrl));
++
+ 	app.use("*", async (c, next) => {
+ 		if (deps.ipGuard.activeBan(clientIp(c, deps.clientIpHeader))) {
+ 			return c.json({ error: "Your address is temporarily blocked." }, 403);
+
+===== The builder of the setting in server/src/config.ts =====
+// Tried alone: it refuses "https://old.example", "old.example/", "old.example:8080", "Old.example",
+// "*", "*.old.example", "a@old.example", "old.example?x", "old example" and "old.example;b",
+// takes "a.example, b.example,," as two names, and an unset or empty value as none.
+function hostNames() {
+	return z
+		.string()
+		.optional()
+		.transform((raw: Raw, ctx) => {
+			const list = (raw ?? "")
+				.split(",")
+				.map((entry) => entry.trim())
+				.filter((entry) => entry.length > 0);
+			for (const entry of list) {
+				const url = URL.canParse(`https://${entry}`) ? new URL(`https://${entry}`) : undefined;
+				if (!/^[a-z0-9.-]+$/.test(entry) || url?.hostname !== entry) {
+					ctx.issues.push({
+						code: "custom",
+						message: "must be a comma-separated list of host names such as old.example.com",
+						input: raw,
+					});
+					return z.NEVER;
+				}
+			}
+			return list;
+		});
+}

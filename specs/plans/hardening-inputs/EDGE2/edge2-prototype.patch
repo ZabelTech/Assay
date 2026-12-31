@@ -1,0 +1,180 @@
+PROTOTYPE for the task EDGE2. Not a patch to apply: read it, then build the same on the real code.
+Made on the tree before the cut, before COMPOSE and WITHOUT the chain of EDGE1.
+Ran on Node 22: the 11 control tests pass. Of the 513 tests of the tree exactly 4 fail, and all 4 pin the old rule:
+- server/test/integration/audit-log.test.ts: "logs requests against permissioned claims even when no token was provided"
+- server/test/integration/match/match.test.ts: "limits per address, bans after repeated violations, and blocks every route then"
+  (EDGE1 moves this test to server/test/integration/bans.test.ts)
+- server/test/unit/match/ip_guard.test.ts: "lifts a ban when it runs out" and "does not re-ban on the first violation after a manual unban"
+What differs from the brief:
+- The ban check for MCP sits inside the handler here. On the chain of EDGE1 it is the function banCheck: see the second patch.
+- The server-made request id in callTool is EDGE1's work; ignore that hunk.
+- The log line for dropped audit rows is not in the prototype.
+- Date.now() is used where the brief wants the injected clock.
+
+diff -ru pristine_src/mcp/transport.ts w/server/src/mcp/transport.ts
+--- server/src/mcp/transport.ts
++++ server/src/mcp/transport.ts
+@@ -135,13 +135,32 @@
+ 	purpose?: string;
+ }
+ 
+-// Simple in-memory token bucket per source (IP for unauth; token_id for auth).
+-class RateLimiter {
++// A fixed window per key: the token id, or the address for a caller without a token. Kept in
++// memory on purpose: a restart hands out one fresh window at most, while the daily limits and the
++// bans in ip_guard.repo.ts span a machine stop and are stored.
++export class RateLimiter {
+ 	private buckets = new Map<string, { count: number; reset_at: number }>();
+-	constructor(private window_ms: number, private max: number) {}
++	private next_sweep = 0;
+ 
+-	check(key: string): { ok: boolean; retry_after_seconds: number } {
+-		const now = Date.now();
++	constructor(private window_ms: number, private max: number) {
++		// Anything but a whole number of at least 1 would switch the limit off or block for ever.
++		for (const [name, value] of [["window_ms", window_ms], ["max", max]] as const) {
++			if (!Number.isInteger(value) || value < 1) {
++				throw new Error(`rate limit ${name} must be a whole number of at least 1`);
++			}
++		}
++	}
++
++	get size(): number {
++		return this.buckets.size;
++	}
++
++	check(key: string, now = Date.now()): { ok: boolean; retry_after_seconds: number } {
++		// At most one pass per window, so the map holds the keys of two windows at most.
++		if (now >= this.next_sweep) {
++			for (const [k, bucket] of this.buckets) if (bucket.reset_at <= now) this.buckets.delete(k);
++			this.next_sweep = now + this.window_ms;
++		}
+ 		const b = this.buckets.get(key);
+ 		if (!b || b.reset_at <= now) {
+ 			this.buckets.set(key, { count: 1, reset_at: now + this.window_ms });
+@@ -172,8 +191,9 @@
+ 
+ 	app.get("/healthz", (c) => c.text("ok"));
+ 
+-	app.use("*", async (c, next) => {
+-		if (deps.ipGuard.activeBan(clientIp(c, deps.clientIpHeader))) {
++	// A ban set by hand blocks what a stranger can post, nothing else.
++	app.use("/api/*", async (c, next) => {
++		if (c.req.method === "POST" && deps.ipGuard.activeBan(clientIp(c, deps.clientIpHeader))) {
+ 			return c.json({ error: "Your address is temporarily blocked." }, 403);
+ 		}
+ 		await next();
+@@ -235,6 +255,13 @@
+ 					: new CairnError("token_invalid", "this server requires a token");
+ 			return c.json(rpcError(null, err), 401);
+ 		}
++		if (authResult instanceof CairnError || !authResult.authenticated) {
++			const ban = deps.ipGuard.activeBan(clientIp(c, deps.clientIpHeader));
++			if (ban) {
++				const retry_after_seconds = Math.ceil((ban.until - Date.now()) / 1000);
++				return c.json(rpcError(null, new CairnError("rate_limited", "this address is blocked", { retry_after_seconds })), 403);
++			}
++		}
+ 
+ 		let payload: any;
+ 		try {
+@@ -259,7 +286,6 @@
+ 		if (isRateLimited(payload)) {
+ 			const check = limiter.check(rateKey);
+ 			if (!check.ok) {
+-				if (!auth.token_id) deps.ipGuard.recordViolation(ip);
+ 				return c.json(
+ 					rpcError(payload?.id ?? null, new CairnError("rate_limited", "rate limit exceeded", {
+ 						retry_after_seconds: check.retry_after_seconds,
+@@ -365,7 +391,8 @@
+ 	auth: AuthState,
+ 	requestId: string | number,
+ ): Promise<{ content: any[]; structuredContent: unknown; isError?: boolean }> {
+-	const ctx = { deps, auth, requestId: typeof requestId === "string" ? requestId : String(requestId) };
++	const audit = auth.token_id ? deps.audit : ({ record() {} } as unknown as typeof deps.audit);
++	const ctx = { deps: { ...deps, audit }, auth, requestId: makeRequestId() };
+ 	switch (name) {
+ 		case "query_career": {
+ 			const out = await handleQueryCareer(ctx, args);
+@@ -392,10 +419,7 @@
+ }
+ 
+ function isRateLimited(payload: any): boolean {
+-	return (
+-		payload?.method === "tools/call" &&
+-		payload?.params?.name === "query_career"
+-	);
++	return payload?.method === "tools/call";
+ }
+ 
+ function isAuthSensitive(payload: any): boolean {
+diff -ru pristine_src/storage/audit.repo.ts w/server/src/storage/audit.repo.ts
+--- server/src/storage/audit.repo.ts
++++ server/src/storage/audit.repo.ts
+@@ -2,10 +2,19 @@
+ import type { Database } from "better-sqlite3";
+ import type { AuditEntry } from "../domain/types.js";
+ 
++// The log keeps the newest rows only. A row with a few claim ids takes about 0.3 KB, so 100,000
++// rows are about 30 MB. A list_claims row can name 500 ids (11 to 23 KB): 100,000 of those would
++// be 1.1 to 2.3 GB.
++export const AUDIT_MAX_ROWS = 100_000;
++
+ export class AuditRepo {
+-	constructor(private db: Database) {}
++	constructor(
++		private db: Database,
++		private maxRows = AUDIT_MAX_ROWS,
++	) {}
+ 
+-	record(entry: AuditEntry): void {
++	// Returns how many old rows it removed to stay within the bound.
++	record(entry: AuditEntry): number {
+ 		this.db
+ 			.prepare(
+ 				`INSERT INTO audit_log (request_id, token_id, audience_hint, purpose, timestamp, tool, claim_ids_returned, claim_ids_consulted)
+@@ -21,6 +30,9 @@
+ 				JSON.stringify(entry.claim_ids_returned),
+ 				entry.claim_ids_consulted ? JSON.stringify(entry.claim_ids_consulted) : null,
+ 			);
++		return this.db
++			.prepare(`DELETE FROM audit_log WHERE rowid <= (SELECT MAX(rowid) FROM audit_log) - ?`)
++			.run(this.maxRows).changes;
+ 	}
+ 
+ 	list(opts: { token_id?: string; since?: string; tool?: string } = {}): AuditEntry[] {
+diff -ru pristine_src/storage/ip_guard.repo.ts w/server/src/storage/ip_guard.repo.ts
+--- server/src/storage/ip_guard.repo.ts
++++ server/src/storage/ip_guard.repo.ts
+@@ -35,22 +35,11 @@
+ 	// Counts one use. Returns false, and records a violation, once the daily limit is spent.
+ 	take(ip: string, action: LimitedAction, now = Date.now()): boolean {
+ 		const max = action === "match" ? this.limits.matches_per_day : this.limits.questions_per_day;
+-		if (this.count(ip, action, now) >= max) {
+-			this.recordViolation(ip, now);
+-			return false;
+-		}
++		if (this.count(ip, action, now) >= max) return false;
+ 		this.record(ip, action, now);
+ 		return true;
+ 	}
+ 
+-	recordViolation(ip: string, now = Date.now()): void {
+-		this.record(ip, "violation", now);
+-		const violations = this.count(ip, "violation", now);
+-		if (violations >= this.limits.ban_after_violations) {
+-			this.ban(ip, this.limits.ban_hours, `${violations} limit violations in 24h`, now);
+-		}
+-	}
+-
+ 	ban(ip: string, hours: number, reason: string, now = Date.now()): void {
+ 		this.db
+ 			.prepare(`INSERT OR REPLACE INTO ip_bans (ip, until, reason) VALUES (?, ?, ?)`)
+@@ -59,7 +48,6 @@
+ 
+ 	// Also clears the counted violations; otherwise the next one would ban the address again.
+ 	unban(ip: string): boolean {
+-		this.db.prepare(`DELETE FROM ip_events WHERE ip = ? AND kind = 'violation'`).run(ip);
+ 		return this.db.prepare(`DELETE FROM ip_bans WHERE ip = ?`).run(ip).changes > 0;
+ 	}
+ 

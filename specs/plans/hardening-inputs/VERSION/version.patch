@@ -1,0 +1,154 @@
+# Prototype patch for the reported version, made on the tree of 30 December 2026. Read it, do not apply it.
+# Yours: server/src/version.ts, the listening line and the rule for the setting. The three reads of
+# deps.version (transport.ts, server_info.ts) already exist in the tree you find, and the setting goes
+# into the configuration schema, not into a helper function.
+# With this patch and its three test files the suite passed (74 files, 522 tests); the built server answered
+# GET /healthz with 'ok 0.0.0+0123456789ab' for GIT_SHA=0123456789abcdef0123456789abcdef01234567.
+
+--- a/server/src/mcp/transport.ts
++++ b/server/src/mcp/transport.ts
+@@ -95,6 +95,7 @@
+ ];
+ 
+ export interface BuildAppDeps {
++	version: string;
+ 	subject: string;
+ 	operatorUrl: string;
+ 	operatorType?: "hosted" | "self_hosted" | "experimental";
+@@ -170,7 +171,7 @@
+ 		}),
+ 	);
+ 
+-	app.get("/healthz", (c) => c.text("ok"));
++	app.get("/healthz", (c) => c.text(`ok ${deps.version}`));
+ 
+ 	app.use("*", async (c, next) => {
+ 		if (deps.ipGuard.activeBan(clientIp(c, deps.clientIpHeader))) {
+@@ -316,7 +317,7 @@
+ 		return {
+ 			protocolVersion: PROTOCOL_VERSION,
+ 			capabilities: { tools: {}, resources: {} },
+-			serverInfo: { name: "cairn-server", version: "0.0.0" },
++			serverInfo: { name: "cairn-server", version: deps.version },
+ 		};
+ 	}
+ 	if (method === "tools/list") {
+@@ -342,7 +343,7 @@
+ 		// (these are bootstrap metadata), but identity DOES.
+ 		const uri = payload.params?.uri as string | undefined;
+ 		if (uri === "cairn://server_info") {
+-			return readServerInfoResource({ operatorUrl: deps.operatorUrl, operatorType: deps.operatorType! });
++			return readServerInfoResource({ version: deps.version, operatorUrl: deps.operatorUrl, operatorType: deps.operatorType! });
+ 		}
+ 		if (uri === "cairn://schema") {
+ 			return readSchemaResource();
+--- a/server/src/resources/server_info.ts
++++ b/server/src/resources/server_info.ts
+@@ -1,6 +1,7 @@
+ // §10.3 — server_info. Factual structured metadata only; no prose or scalar trust signals (§10.3.4).
+ 
+ export interface ServerInfoOpts {
++	version: string;
+ 	operatorUrl: string;
+ 	operatorType: "hosted" | "self_hosted" | "experimental";
+ }
+@@ -11,7 +12,7 @@
+ 		extensions: [],
+ 		implementation: {
+ 			name: "Cairn Reference Server",
+-			version: "0.0.0",
++			version: opts.version,
+ 			vendor: "ZabelTech",
+ 			vendor_url: "https://assay.bot",
+ 			source_url: "https://github.com/ZabelTech/Assay",
+--- a/server/src/index.ts
++++ b/server/src/index.ts
+@@ -24,6 +24,7 @@
+ import { loadConfig } from "./config.js";
+ import { CorpusStore } from "./corpus/store.js";
+ import { buildApp } from "./mcp/transport.js";
++import { serverVersion } from "./version.js";
+ import { ImportPipeline } from "./pipeline/import_pipeline.js";
+ import { AdminAuditRepo } from "./storage/admin_audit.repo.js";
+ import { AdminTokensRepo } from "./storage/admin_tokens.repo.js";
+@@ -130,7 +131,9 @@
+ const llm = selectLlm(process.env);
+ if (!llm) console.warn("Assessments are off: set ANTHROPIC_API_KEY and LLM_MODEL to turn them on.");
+ 
++const version = serverVersion(cfg.buildCommit);
+ const app = buildApp({
++	version,
+ 	subject: cfg.subject,
+ 	operatorUrl: cfg.operatorUrl,
+ 	operatorType: cfg.operatorType,
+@@ -174,5 +177,5 @@
+ }
+ 
+ serve({ fetch: app.fetch, port: cfg.port }, (info) => {
+-	console.log(`Cairn server listening on http://localhost:${info.port}`);
++	console.log(`Cairn server listening on http://localhost:${info.port}, version ${version}`);
+ });
+--- a/server/src/config.ts
++++ b/server/src/config.ts
+@@ -29,6 +29,8 @@
+ 	ipLimits: IpLimits;
+ 	// False = MCP answers token holders only. The protocol default is public.
+ 	mcpPublic: boolean;
++	// Commit the build was made from. The image build passes it in as GIT_SHA.
++	buildCommit: string | undefined;
+ }
+ 
+ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+@@ -69,6 +71,7 @@
+ 		},
+ 		// Anything but "true" closes it, so a typo cannot leave it open.
+ 		mcpPublic: (env.MCP_PUBLIC ?? "true") === "true",
++		buildCommit: buildCommit(env),
+ 	};
+ }
+ 
+@@ -80,3 +83,11 @@
+ 	if (!/^\d+$/.test(raw.trim())) throw new Error(`${name} must be a whole number, got "${raw}"`);
+ 	return Number(raw);
+ }
++
++// Empty means unset: the image sets GIT_SHA to an empty string when the build passed no commit.
++function buildCommit(env: NodeJS.ProcessEnv): string | undefined {
++	const raw = env.GIT_SHA ?? "";
++	if (raw === "") return undefined;
++	if (!/^[0-9a-f]{7,40}$/.test(raw)) throw new Error("GIT_SHA must be 7 to 40 lowercase hex characters, or unset");
++	return raw;
++}
+--- a/server/test/helpers/server.ts
++++ b/server/test/helpers/server.ts
+@@ -12,6 +12,7 @@
+ import type { Claim } from "../../src/domain/types.js";
+ import type { CapturedEmail } from "../../src/adapters/mailer.js";
+ import { buildApp } from "../../src/mcp/transport.js";
++import { serverVersion } from "../../src/version.js";
+ import { CaptureMailer } from "../../src/adapters/mailer.js";
+ import { StubSynthesizer } from "../../src/adapters/synthesizer.js";
+ import { MemoryEvidenceStore } from "../../src/adapters/evidence_store.js";
+@@ -220,6 +221,7 @@
+ 	}
+ 
+ 	const app = buildApp({
++		version: serverVersion((opts as { buildCommit?: string }).buildCommit),
+ 		subject,
+ 		operatorUrl,
+ 		operatorType: opts.operatorType,
+--- /dev/null
++++ b/server/src/version.ts
+@@ -0,0 +1,12 @@
++// The one place that says which build this is. Every report of a version (server_info, the
++// initialize answer, /healthz, the start line) takes its string from here.
++import { createRequire } from "node:module";
++
++// ../../package.json is the repository root from server/src and from server/dist alike.
++const pkg = createRequire(import.meta.url)("../../package.json") as { version: string };
++
++// `buildCommit` is the setting GIT_SHA, which the image build passes in. Without it the build
++// came from a working tree and must never look like a release.
++export function serverVersion(buildCommit: string | undefined): string {
++	return `${pkg.version}+${buildCommit ? buildCommit.slice(0, 12) : "unknown"}`;
++}

@@ -1,0 +1,383 @@
+{
+ "what": "Planning evidence: 29 planted faults, each planted alone in the prototype (the patch file next to this one, on the tree of 2026-12-30) before the control files were run. All 29 were caught. The search text occurs once in its file in the prototype. On your tree the code differs: plant the same fault in your code, run the test file named here, and report file, exact search text of your code (it must occur once in the file), replacement and test file in your hand-over. Do not commit this file or any other list of faults.",
+ "faults": [
+  {
+   "id": "S01",
+   "fault": "age limit removed from the consume statement",
+   "file": "server/src/storage/subject.repo.ts",
+   "search_text_in_the_prototype": " AND consumed = 0 AND created_at > ?\n\t\t\t\t RETURNING email`",
+   "replacement": " AND consumed = 0 AND ? IS NOT NULL\n\t\t\t\t RETURNING email`",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a link older than 24 hours is refused, and a fresh link completes"
+   ]
+  },
+  {
+   "id": "S02",
+   "fault": "age limit removed from the read for the page",
+   "file": "server/src/storage/subject.repo.ts",
+   "search_text_in_the_prototype": "`SELECT email FROM subject_challenges WHERE challenge = ? AND consumed = 0 AND created_at > ?`",
+   "replacement": "`SELECT email FROM subject_challenges WHERE challenge = ? AND consumed = 0 AND ? IS NOT NULL`",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a link older than 24 hours is refused, and a fresh link completes"
+   ]
+  },
+  {
+   "id": "S03",
+   "fault": "a new challenge does not close the older ones",
+   "file": "server/src/storage/subject.repo.ts",
+   "search_text_in_the_prototype": "this.db.prepare(`UPDATE subject_challenges SET consumed = 1 WHERE consumed = 0`).run();",
+   "replacement": "",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a newer link replaces the older one, and the newer one completes"
+   ]
+  },
+  {
+   "id": "S04",
+   "fault": "GET completes",
+   "file": "server/src/admin/subject.ts",
+   "search_text_in_the_prototype": "const effect = previewSubjectLink(deps, challenge, Date.now());",
+   "replacement": "const effect = completeSubjectLink(deps, challenge, Date.now());",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "HEAD and GET of the mailed link change nothing; pressing the button verifies the subject",
+    "a completed change writes one audit row with both addresses and the counts, and sets updated_at twice",
+    "a failed send answers an error, and resend recovers without server memory",
+    "a failing last step of a change leaves everything as it was, and the same link completes afterwards",
+    "a form body over 10,000 bytes is refused with 413 and changes nothing; the same link completes afterwards",
+    "a link of 23 hours still shows its page and completes",
+    "a link older than 24 hours is refused, and a fresh link completes",
+    "a newer link replaces the older one, and the newer one completes",
+    "a stored claim that the checked write refuses stops the change; after its repair the same link completes",
+    "an open link still shows its page and completes on a server without a mailer",
+    "the page escapes the address it shows",
+    "the subject written in another letter case is the same subject: nothing is removed"
+   ]
+  },
+  {
+   "id": "S05",
+   "fault": "no audit row for a change",
+   "file": "server/src/verification/subject.ts",
+   "search_text_in_the_prototype": "deps.adminAudit.record({\n\t\t\taction: \"subject.change\",",
+   "replacement": "void ({\n\t\t\taction: \"subject.change\",",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a completed change writes one audit row with both addresses and the counts, and sets updated_at twice",
+    "a failing last step of a change leaves everything as it was, and the same link completes afterwards"
+   ]
+  },
+  {
+   "id": "S06",
+   "fault": "verify/start accepts another address",
+   "file": "server/src/admin/subject.ts",
+   "search_text_in_the_prototype": " || !sameAddress(body.email, current))) {",
+   "replacement": ")) {",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "verify/start with another address answers 400 and sends no mail; without an address it sends one"
+   ]
+  },
+  {
+   "id": "S09",
+   "fault": "change-email does not check for a missing mailer",
+   "file": "server/src/admin/subject.ts",
+   "search_text_in_the_prototype": "if (!mailer) return mailOff(c);\n\t\tconst body = (await c.req.json().catch(() => ({}))) as { new_email?: unknown };",
+   "replacement": "const body = (await c.req.json().catch(() => ({}))) as { new_email?: unknown };",
+   "test_file_that_must_fail": "server/test/integration/admin/mail-off.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "answers 503 on the three routes that send mail, before any row is written or closed"
+   ]
+  },
+  {
+   "id": "S10",
+   "fault": "completion without the transaction",
+   "file": "server/src/verification/subject.ts",
+   "search_text_in_the_prototype": "return deps.db.transaction((): SubjectLinkEffect | undefined => {",
+   "replacement": "return ((): SubjectLinkEffect | undefined => {",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a failing last step of a change leaves everything as it was, and the same link completes afterwards",
+    "a stored claim that the checked write refuses stops the change; after its repair the same link completes"
+   ]
+  },
+  {
+   "id": "S11",
+   "fault": "the mailed link points to a path that answers 404",
+   "file": "server/src/verification/subject.ts",
+   "search_text_in_the_prototype": "}/verify/subject`);",
+   "replacement": "}/verify/subjekt`);",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "HEAD and GET of the mailed link change nothing; pressing the button verifies the subject",
+    "a completed change writes one audit row with both addresses and the counts, and sets updated_at twice",
+    "a failed send answers an error, and resend recovers without server memory",
+    "a failing last step of a change leaves everything as it was, and the same link completes afterwards",
+    "a form body over 10,000 bytes is refused with 413 and changes nothing; the same link completes afterwards",
+    "a link of 23 hours still shows its page and completes",
+    "a link older than 24 hours is refused, and a fresh link completes",
+    "a newer link replaces the older one, and the newer one completes",
+    "a stored claim that the checked write refuses stops the change; after its repair the same link completes",
+    "the confirm page cannot be framed, cached or scripted, and sends no referrer",
+    "the page escapes the address it shows",
+    "the subject written in another letter case is the same subject: nothing is removed"
+   ]
+  },
+  {
+   "id": "S12",
+   "fault": "the bootstrap marks its argument",
+   "file": "server/src/verification/subject.ts",
+   "search_text_in_the_prototype": "deps.subjects.markVerified(current, { challenge_method: \"x:manual_cli\" });",
+   "replacement": "deps.subjects.markVerified(asked, { challenge_method: \"x:manual_cli\" });",
+   "test_file_that_must_fail": "server/test/integration/admin/subject.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a different letter case verifies the server's subject, and the admin API shows the label"
+   ]
+  },
+  {
+   "id": "S13",
+   "fault": "GET /admin/api/subject drops the method",
+   "file": "server/src/admin/subject.ts",
+   "search_text_in_the_prototype": "return c.json({ email, ...deps.subjects.verificationOf(email) });",
+   "replacement": "return c.json({ email, verified: deps.subjects.verificationOf(email).verified });",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "GET /admin/api/subject shows when and how the subject was verified",
+    "a different letter case verifies the server's subject, and the admin API shows the label",
+    "keeps the record of a subject that was verified by link"
+   ]
+  },
+  {
+   "id": "S14",
+   "fault": "the page may be framed",
+   "file": "server/src/verification/confirm_page.ts",
+   "search_text_in_the_prototype": "; frame-ancestors 'none'\"",
+   "replacement": "\"",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "the confirm page cannot be framed, cached or scripted, and sends no referrer"
+   ]
+  },
+  {
+   "id": "S15",
+   "fault": "the rewrite keeps the old updated_at in the body",
+   "file": "server/src/storage/claims.repo.ts",
+   "search_text_in_the_prototype": "\t\t\t\tclaim.updated_at = now;\n",
+   "replacement": "",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a completed change writes one audit row with both addresses and the counts, and sets updated_at twice"
+   ]
+  },
+  {
+   "id": "S16",
+   "fault": "verify/start accepts code_return",
+   "file": "server/src/admin/subject.ts",
+   "search_text_in_the_prototype": "if (body.method !== undefined && body.method !== \"click_through_link\") {",
+   "replacement": "if (body.method !== undefined && body.method !== \"click_through_link\" && body.method !== \"code_return\") {",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "verify/start refuses the typed-code method and unknown methods and sends no mail"
+   ]
+  },
+  {
+   "id": "S17",
+   "fault": "the page does not escape the ampersand",
+   "file": "server/src/verification/confirm_page.ts",
+   "search_text_in_the_prototype": "\t\t.replaceAll(\"&\", \"&amp;\")\n",
+   "replacement": "",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "the page escapes the address it shows"
+   ]
+  },
+  {
+   "id": "S18",
+   "fault": "no body limit on POST /verify/subject",
+   "file": "server/src/admin/subject.ts",
+   "search_text_in_the_prototype": "app.post(\"/verify/subject\", bodyLimit({ maxSize: CONFIRM_MAX_BODY_BYTES }), async (c) => {",
+   "replacement": "app.post(\"/verify/subject\", async (c) => {",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a form body over 10,000 bytes is refused with 413 and changes nothing; the same link completes afterwards"
+   ]
+  },
+  {
+   "id": "S19",
+   "fault": "change-email does not parse the address",
+   "file": "server/src/admin/subject.ts",
+   "search_text_in_the_prototype": "try {\n\t\t\tasked = parseEmail(body.new_email);\n\t\t} catch {\n\t\t\treturn refuse(c, \"new_email must be one plain email address\");\n\t\t}",
+   "replacement": "asked = String(body.new_email);",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "change-email refuses every string that is not one plain address, and accepts a plain one"
+   ]
+  },
+  {
+   "id": "S20",
+   "fault": "verify/start compares the address exactly",
+   "file": "server/src/admin/subject.ts",
+   "search_text_in_the_prototype": "!sameAddress(body.email, current)",
+   "replacement": "body.email !== current",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "the subject written in another letter case is the same subject: nothing is removed"
+   ]
+  },
+  {
+   "id": "S21",
+   "fault": "change-email treats another spelling as a change",
+   "file": "server/src/admin/subject.ts",
+   "search_text_in_the_prototype": "sameAddress(asked, current) ? current : asked",
+   "replacement": "asked",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "the subject written in another letter case is the same subject: nothing is removed"
+   ]
+  },
+  {
+   "id": "S24",
+   "fault": "the page may be cached",
+   "file": "server/src/verification/confirm_page.ts",
+   "search_text_in_the_prototype": "\t\"cache-control\": \"no-store\",\n",
+   "replacement": "",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "the confirm page cannot be framed, cached or scripted, and sends no referrer"
+   ]
+  },
+  {
+   "id": "S25",
+   "fault": "the lifetime is counted in minutes",
+   "file": "server/src/storage/subject.repo.ts",
+   "search_text_in_the_prototype": "hours * 3_600_000",
+   "replacement": "hours * 60_000",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a link of 23 hours still shows its page and completes",
+    "a new link deletes the rows of links that stopped working more than 30 days ago, and no younger row",
+    "the start of the server deletes the old rows, also when no new link is ever made"
+   ]
+  },
+  {
+   "id": "S26",
+   "fault": "a refused claim is not caught in the POST handler",
+   "file": "server/src/admin/subject.ts",
+   "search_text_in_the_prototype": "if (!(err instanceof CairnError) || err.symbol !== \"malformed_input\") throw err;",
+   "replacement": "if (err) throw err;",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a stored claim that the checked write refuses stops the change; after its repair the same link completes"
+   ]
+  },
+  {
+   "id": "S27",
+   "fault": "the page of a change leaves out the counts",
+   "file": "server/src/admin/subject.ts",
+   "search_text_in_the_prototype": "`This removes ${effect.claims_deleted} endorsements and ${effect.solicitations_deleted} pending endorsement requests. They were given for the old address.`,",
+   "replacement": "",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a failing last step of a change leaves everything as it was, and the same link completes afterwards"
+   ]
+  },
+  {
+   "id": "S28",
+   "fault": "the POST handler also refuses without a mailer",
+   "file": "server/src/admin/subject.ts",
+   "search_text_in_the_prototype": "\t\tconst form = await c.req.parseBody();",
+   "replacement": "\t\tif (!deps.mailer) return mailOff(c);\n\t\tconst form = await c.req.parseBody();",
+   "test_file_that_must_fail": "server/test/integration/admin/mail-off.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "an open link still shows its page and completes on a server without a mailer"
+   ]
+  },
+  {
+   "id": "S29",
+   "fault": "the shortcut overwrites the record of a link",
+   "file": "server/src/verification/subject.ts",
+   "search_text_in_the_prototype": "const verified_now = !deps.subjects.isVerified(current);",
+   "replacement": "const verified_now = true;",
+   "test_file_that_must_fail": "server/test/integration/admin/subject.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "keeps the record of a subject that was verified by link"
+   ]
+  },
+  {
+   "id": "S30",
+   "fault": "old rows are never deleted",
+   "file": "server/src/storage/subject.repo.ts",
+   "search_text_in_the_prototype": "DELETE FROM subject_challenges WHERE created_at <= ?",
+   "replacement": "DELETE FROM subject_challenges WHERE ? IS NULL",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a new link deletes the rows of links that stopped working more than 30 days ago, and no younger row",
+    "the start of the server deletes the old rows, also when no new link is ever made"
+   ]
+  },
+  {
+   "id": "S31",
+   "fault": "a row is deleted as soon as its link expires",
+   "file": "server/src/storage/subject.repo.ts",
+   "search_text_in_the_prototype": "SUBJECT_LINK_HOURS + LINK_ROW_KEPT_DAYS * 24",
+   "replacement": "SUBJECT_LINK_HOURS",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a new link deletes the rows of links that stopped working more than 30 days ago, and no younger row",
+    "the start of the server deletes the old rows, also when no new link is ever made"
+   ]
+  },
+  {
+   "id": "S32",
+   "fault": "the audit row swaps the two counts",
+   "file": "server/src/verification/subject.ts",
+   "search_text_in_the_prototype": "claims_rewritten, claims_deleted, solicitations_deleted },",
+   "replacement": "claims_rewritten, claims_deleted: solicitations_deleted, solicitations_deleted: claims_deleted },",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "a failing last step of a change leaves everything as it was, and the same link completes afterwards"
+   ]
+  },
+  {
+   "id": "S33",
+   "fault": "the start of the server deletes no old rows",
+   "file": "server/src/admin/subject.ts",
+   "search_text_in_the_prototype": "\tdeps.subjects.deleteOldLinkRows();\n",
+   "replacement": "",
+   "test_file_that_must_fail": "server/test/integration/verification/subject-link.test.ts",
+   "result": "caught",
+   "control_tests_that_failed": [
+    "the start of the server deletes the old rows, also when no new link is ever made"
+   ]
+  }
+ ]
+}

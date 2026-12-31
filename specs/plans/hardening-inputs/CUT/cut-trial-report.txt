@@ -1,0 +1,317 @@
+Measured removal for the task CUT
+=================================
+
+Run on 2026-12-31 on a private copy of the working tree, Node 22. The copy held the seven fixes
+that the task BASE commits and the result of the task CV, and no specs folder.
+Nothing in the repository was changed. Every number below was measured in that copy.
+The copy did not hold the test of the record task ADR, which adds 1 test file with 3 tests.
+"Before" means: after CV and before the removal.
+Use this file as a starting point. Check each step yourself; the brief is the rule, not this file.
+
+1. Delete list: 41 entries = 62 tracked files (31 source files, 26 test files, 5 wiki files)
+------------------------------------------------------------------------------------------
+
+Folders (everything below them):
+  server/src/pipeline
+  server/src/corpus
+  server/src/wiki
+  wiki
+  server/test/integration/pipeline
+  server/test/unit/pipeline
+  server/test/unit/corpus
+  server/test/unit/wiki
+
+Source files:
+  server/src/adapters/source_normalizer.ts
+  server/src/adapters/structurer.ts
+  server/src/adapters/verifier.ts
+  server/src/adapters/url_snapshot.ts
+  server/src/adapters/oauth.ts
+  server/src/adapters/web_search.ts
+  server/src/adapters/evidence_store.ts
+  server/src/adapters/codex_cli_structurer.ts
+  server/src/adapters/codex_cli_synthesizer.ts
+  server/src/adapters/codex_process.ts
+  server/src/admin/imports.ts
+  server/src/admin/conflicts.ts
+  server/src/admin/extract.ts
+  server/src/admin/evidence.ts
+  server/src/admin/handle.ts
+  server/src/admin/wiki_proposals.ts
+  server/src/storage/claim_drafts.repo.ts
+  server/src/storage/conflicts.repo.ts
+  server/src/storage/corpus_metadata.repo.ts
+  server/src/storage/handles.repo.ts
+  server/src/storage/pending_wiki_proposals.repo.ts
+  server/src/storage/wiki_page_uses.repo.ts
+
+Test files:
+  server/test/unit/adapters/url-snapshot.test.ts
+  server/test/unit/adapters/web-search.test.ts
+  server/test/unit/adapters/codex_cli_structurer.test.ts
+  server/test/unit/adapters/codex_cli_synthesizer.test.ts
+  server/test/unit/adapters/codex_process.test.ts
+  server/test/integration/admin/imports.test.ts
+  server/test/integration/admin/conflicts.test.ts
+  server/test/integration/admin/evidence.test.ts
+  server/test/integration/admin/extract.test.ts
+  server/test/integration/admin/handle.test.ts
+  server/test/integration/admin/wiki-proposals.test.ts
+
+The 26 deleted test files hold 186 of the 525 tests. The 31 deleted source files hold 4,759 lines.
+
+NOT on the list, because the CV page stays: server/src/admin/cv.ts, server/src/domain/cv.ts,
+server/src/domain/word_runs.ts, web/cv.html, web/cv.js, server/test/integration/admin/cv.test.ts
+and server/test/unit/domain/cv.test.ts.
+
+2. Edited files: 15 (lines added, lines removed)
+------------------------------------------------
+
+  server/src/index.ts                                (+2, -97)
+      Gone: every import, construction and buildApp argument of the removed modules: evidence
+      store, OAuth providers, source normalizers, structurer, verifier, web search, corpus store,
+      import pipeline, the six removed repositories, wiki repo and reader, and the node:path and
+      node:url imports that only the wiki used. selectSynthesizer() became new StubSynthesizer().
+      Kept: config, database, mailer, pdf parser, synthesizer, matches, llm, buildApp, the bypass
+      warning, serve.
+  server/src/mcp/transport.ts                        (+0, -31)
+      Gone from BuildAppDeps and from the call of mountAdminRoutes: handles, drafts,
+      evidenceStore, structurer, oauthProviders, pipeline, wikiProposals, wikiReader, wikiRepo,
+      conflicts, and the operatorType and synthesizer arguments of mountAdminRoutes.
+      Kept in BuildAppDeps: operatorType (server_info reads it), synthesizer (query_career),
+      pdfParser (recruiter page).
+  server/src/admin/routes.ts                         (+0, -69)
+      Gone: six mount calls (evidence, handle, imports, extract, wiki proposals, conflicts),
+      their imports, and the AdminRouteDeps fields only they used (operatorType, handles, drafts,
+      evidenceStore, pipeline, oauthProviders, synthesizer, wikiReader, wikiProposals, wikiRepo,
+      conflicts).
+      Kept: the mount call of cv.ts. It reads adminTokens and claims and nothing else.
+  server/src/adapters/synthesizer.ts                 (+3, -148)
+      Kept without any change: SynthesisRequest, SynthesisResult, StubSynthesizer.select and
+      its helpers tokenize, summarize, cryptoIsh. The Synthesizer interface keeps select only.
+      Gone: composeCv (no caller since CV), CvComposeRequest, CvComposeResult, WikiExcerpt, stringField,
+      selectSynthesizer, the imports of the wiki reader type and of the Codex synthesizer.
+      The file has 104 lines afterwards (249 before).
+  server/src/storage/db.ts                           (+2, -72)
+      Gone from SCHEMA: CREATE TABLE for handles, claim_drafts, pending_wiki_proposals,
+      corpus_metadata, conflicts, wiki_page_uses; CREATE INDEX for
+      idx_pending_wiki_proposals_slug, idx_corpus_metadata_source_type, idx_wiki_page_uses_slug.
+      No DROP statement was added. The comment above admin_audit no longer names handle change
+      and wiki promote. 13 tables and 6 indexes remain.
+  server/src/storage/tokens.repo.ts                  (+0, -7)
+      Gone: TokensRepo.revokeAll. The handle route was its only caller.
+      (AdminTokensRepo.revokeAll is another class and stays.)
+  server/test/helpers/server.ts                      (+2, -133)
+      Gone: everything of the removed modules, the two temporary directories for corpus and
+      wiki, the options verifier and wikiReader, and the TestServer fields drafts, structurer,
+      web, oauthProviders, wikiProposals, wikiRepo, wikiRepoDir, conflicts, corpusMetadata,
+      corpusStore, corpusDir, pipeline, evidenceStore.
+      Added: the field app (the Hono app) on TestServer, because the route walk reads app.routes.
+  server/test/integration/admin/end-to-end.test.ts   (+16, -154)
+      See the input file end-to-end.test.ts. Kept: refusal before verification, verification,
+      a directly written claim, endorsement, token issue and list, a read over MCP with the
+      token, revoke, audit. Gone: the handle step, the import, draft and publish steps, the
+      evidence step. New: the claim written in step 3 must be in the list_claims answer.
+      The two invented mail addresses now end in example.com.
+  server/test/integration/admin/admin_audit.test.ts  (+0, -17)
+      Gone: the test "records handle changes (hosted)". The other four tests are unchanged.
+  server/test/integration/admin/auth.test.ts         (+19, -0)
+      Added: a describe block DEV_BYPASS_ADMIN_AUTH with one test. It sets the variable to "1"
+      before each test, restores the old value after each test (delete when it was unset), and
+      expects GET /admin/api/whoami without an Authorization header to answer 200.
+  package.json                                       (+1, -4)
+      Gone: the script wiki:check, the dependency js-yaml, the devDependency @types/js-yaml.
+  package-lock.json                                  (+0, -37)
+      Three packages leave: js-yaml, @types/js-yaml, argparse (only js-yaml used it).
+      Made with: npm install --package-lock-only
+  .github/workflows/ci.yml                           (+0, -2)
+      Gone: the step "Wiki lint".
+  Dockerfile                                         (+0, -4)
+      Gone: the comment and the RUN line that install git, and "COPY wiki ./wiki".
+  README.md                                          (+2, -10)
+      Gone: the section "Using your ChatGPT subscription for imports".
+      Added as the last paragraph of the section "Repository layout": "The server-side import
+      pipeline, the Codex CLI engines, the page `/app`, the wiki and the handle routes were
+      removed. The tag `full-scope-2026-12` keeps the code as it was before the removal."
+
+3. New files: 3
+---------------
+
+  server/test/integration/removed-surface.test.ts   (input file removed-surface.test.ts, 5 tests)
+  server/test/integration/html-headers.test.ts      (input file html-headers.test.ts, 1 test)
+  server/test/unit/storage/removed-tables.test.ts   (input file removed-tables.test.ts, 2 tests)
+
+  The eight planted faults are in the input file cut-faults.mjs. It is a scratch list and is not
+  committed. No file under server/test/mutants is created.
+
+4. Measured before and after
+----------------------------
+
+  Without the test of ADR. On the real branch expect 1 test file and 3 tests more on both sides:
+  73 files and 528 tests before, 50 files and 350 tests after.
+
+                                         before        after
+  source files under server/src          78            47
+  source lines under server/src          9,971       4,795
+  test files                             72            49
+  tests                                  525 passed    347 passed, 0 failed, 0 skipped
+  build (tsc -p server/tsconfig.json)    passes        passes
+  type check with tests
+    (npx tsc --noEmit -p tsconfig.json)  1 error       0 errors
+  lint (npm run lint, summary line)      452 errors,   237 errors,
+                                         6 warnings    2 warnings
+                                         (162 files)   (108 files)
+  coverage, lines / branches / functions not measured  96.13 / 89.22 / 95.00
+  method and path pairs under
+    /admin/api/                          43            22 (19 closed, 3 open: the two subject
+                                                       completion routes and the endorsement
+                                                       completion route)
+  files that call requireAdmin           12            7
+  route registrations with a literal
+    path, counted with grep              54            32
+  tables in a new database               19            13
+  packages in package-lock.json          3 fewer (js-yaml, @types/js-yaml, argparse)
+
+  Test count: 525 - 186 (26 deleted files) - 1 (handle test in admin_audit.test.ts)
+              + 1 (bypass test) + 5 (removed-surface) + 1 (html-headers) + 2 (removed-tables) = 347.
+  The three new test files report 0 lint errors. No edited file gained a lint error, except
+  auth.test.ts: +1 (noDelete on "delete process.env.DEV_BYPASS_ADMIN_AUTH", moved with the test).
+  Tried and reverted, as a number for the task LINT: two passes of "npx biome check --write ."
+  on the tree after the cut change 77 files and leave 139 errors and 2 warnings.
+  With DEV_BYPASS_ADMIN_AUTH=1 set in the shell, 11 tests fail, in 8 test files.
+  Run the suite with that variable unset.
+  The built server started on a local port with an empty temporary database: /healthz, /,
+  /app.js, /cv and /cv.js 200, /app 404, GET /admin/api/whoami and POST /admin/api/cv/compose
+  without a token 401, /admin/api/drafts, /admin/api/handle, /admin/api/wiki/proposals and
+  POST /admin/api/import/paste 404. It needed no git and no wiki directory. It was stopped
+  afterwards. /cv carries the same policy, nosniff and referrer policy as /.
+  With the clock 400 days and 4,000 days ahead all 347 tests pass.
+  Not run: a container build. Docker would have pulled images from outside.
+
+5. What the control showed
+--------------------------
+
+  The rewritten end-to-end.test.ts and auth.test.ts with the moved bypass test pass before the
+  removal (6 tests). So coverage can be carried over before anything is deleted.
+  Before the removal (with the field app added to the helper), the three new test files give
+  4 failed and 4 passed:
+    - registers no route under a removed prefix: 22 method-and-path pairs listed
+    - GET /app answers 404: got 200
+    - every HTML answer has a script policy and nosniff: /app listed with two faults
+    - a new database gets none of them: 6 tables listed
+  After the removal all 8 pass.
+  Each of the 8 planted faults in cut-faults.mjs turned its listed test red, with the intended
+  assertion (checked with the input file prove-mutants.mjs):
+    - /app mounted again: route walk lists "GET /app"; GET /app gives 200, expected 404
+    - /new added as an HTML page without headers: html-headers.test.ts lists it twice
+    - the mount call of cv.ts deleted: the route walk misses POST /admin/api/cv/compose
+    - import route mounted again: route walk lists "POST /admin/api/import/paste"
+    - evidence route mounted again: route walk lists it
+    - claim_drafts created in a new database: expected no table, got claim_drafts
+    - claim_drafts dropped: "no such table: claim_drafts"
+    - token issued before verification: end-to-end test, expected 201 to be 412
+  Two more faults were proven by hand and are deliberately not in cut-faults.mjs:
+    - server/src/admin/auth.ts: replace "if (isAdminAuthBypassed()) {" by "if (false) {".
+      auth.test.ts fails: expected 401 to be 200. Not listed, because CONFIG removes the bypass
+      and this test with it.
+    - server/src/adapters/synthesizer.ts: return an empty selected_claim_ids list.
+      server/test/integration/tools/query_career.test.ts fails. Not listed: QUERY owns select.
+
+6. Leftovers for other tasks
+----------------------------
+
+  server/src/config.ts          the settings evidenceDir, wikiRepoDir, wikiSeedDir, corpusDir
+                                (EVIDENCE_DIR, WIKI_REPO_DIR, WIKI_SEED_DIR, CORPUS_DIR) have no
+                                reader any more. No test reads them.
+  server/src/domain/validators.ts
+                                parseDnsLabel (with DNS_LABEL) has no caller any more; it can go.
+                                getValueValidator has no caller either but stays, because a later
+                                test of the specification uses it; only its comment, which names
+                                the import pipeline, must change.
+  server/src/admin/auth.ts      the comment above isAdminAuthBypassed names the page /app.
+  server/src/index.ts           still constructs StubSynthesizer and CaptureMailer.
+  server/src/adapters/pdf_parser.ts
+                                still holds the class MockPdfParser, used by tests only.
+  server/src/mcp/transport.ts   makeRequestId had no caller before the cut and has none after.
+  server/src/mcp/auth.ts        refererTokenIsIgnored: the same.
+  All 47 source files that remain can be reached by imports from server/src/index.ts or
+  server/src/cli/index.ts. Before the cut 3 of 78 could not: url_snapshot.ts and the two files
+  of the wiki linter.
+
+7. Notes for later tasks
+------------------------
+
+  Correct each note to what you measure. A note names its receiver by task id.
+
+  X0, E0     The numbers of section 4 and the delete list of section 1.
+  LINT       After the cut "npm run lint" reports 237 errors and 2 warnings in 108 files.
+             "delete process.env.DEV_BYPASS_ADMIN_AUTH" in auth.test.ts trips the rule noDelete.
+             Assigning undefined instead would store the text "undefined". CONFIG deletes
+             that test together with the bypass.
+  GATES      Coverage after the cut: 96.13% lines, 89.22% branches, 95.00% functions.
+             Type check including tests: 0 errors. The image was not built: build it and start
+             it. The runtime stage no longer has an apt-get layer.
+  DEPS       8 runtime dependencies remain: @anthropic-ai/sdk, @hono/node-server,
+             @modelcontextprotocol/sdk, better-sqlite3, hono, nodemailer, unpdf, zod.
+             @modelcontextprotocol/sdk has no import in server/src or server/test.
+  COMPOSE    index.ts still constructs "new StubSynthesizer()" and "new CaptureMailer()".
+             The class MockPdfParser lives in server/src/adapters/pdf_parser.ts and only tests
+             use it. The helper exposes app; removed-surface.test.ts reads server.app.routes,
+             so keep the field when the helper is rebuilt.
+             Stop injecting the synthesizer; query_career.ts builds it until QUERY deletes it.
+  ERRORS     The admin route files that remain are audit.ts, claims.ts, endorsement.ts, subject.ts,
+             tokens.ts, cv.ts and routes.ts. cv.ts has one helper of its own, malformed, for its two
+             refusals with 400. The import, evidence, handle and wiki routes, which had error
+             answers of their own, are gone.
+  PLUMB      Exports without a caller: parseDnsLabel and DNS_LABEL in
+             server/src/domain/validators.ts (new through the cut) can go. getValueValidator there
+             has no caller either but stays for SPEC; correct its comment. Older: makeRequestId in
+             server/src/mcp/transport.ts, refererTokenIsIgnored in server/src/mcp/auth.ts and
+             SubjectRepo.countPendingEndorsementChallenges. parseCareer stays: CAREER uses it.
+             "getCurrentSubject() ??" occurs at 12 places after the cut, 15 before.
+  CONFIG     Settings without a reader: evidenceDir (EVIDENCE_DIR), wikiRepoDir (WIKI_REPO_DIR),
+             wikiSeedDir (WIKI_SEED_DIR), corpusDir (CORPUS_DIR) in server/src/config.ts.
+             CODEX_CLI, CODEX_MODEL and CODEX_CLI_DEBUG are read by no code any more.
+             The comment above isAdminAuthBypassed names the page /app. The only test of the
+             bypass is the block DEV_BYPASS_ADMIN_AUTH in auth.test.ts. process.env is read in
+             config.ts, index.ts, adapters/llm.ts and admin/auth.ts.
+  MIG        The schema after the cut is the baseline: 13 tables, 6 indexes. A database from
+             before the cut has 6 more tables and 3 more indexes; removed-tables.test.ts holds
+             their statements. A comparison of a fresh database with an upgraded one must
+             allow exactly these nine. removed-tables.test.ts must stay green.
+  ADMIN,     22 route registrations under /admin/api/: claims 5, subject 6, tokens 3, whoami 1,
+  AUDIT,     audit 2, endorsement 4, cv 1. 19 use the admin gate. Open are GET and POST
+  ADMINREF   /admin/api/subject/verify/complete and GET /admin/api/endorsement/complete.
+             POST /admin/api/cv/compose is closed and changes nothing; the other 10 closed
+             routes that are not a GET change data.
+  EDGE1      "/" and "/cv" serve HTML after the cut, both with the policy of the page files. html-headers.test.ts
+             demands a script policy and nosniff on every HTML answer to a GET; keep it green. Do not demand elsewhere that
+             other HTML pages have no policy.
+  PAGETEST   No test checks yet that web/app.js and web/cv.js hold no HTML sink such as innerHTML.
+  CLAIMS     The admin API has no route that sets evidence any more. "cairn claim add" and
+             "cairn claim update" accept evidence. The claim validator still accepts an address
+             that starts with cairn://evidence/, which nothing can serve.
+  SUBJECT,   end-to-end.test.ts completes the subject link and the endorsement link with GET.
+  ENDORSE    DEC11 changes that. html-headers.test.ts demands a script policy and nosniff on every
+             HTML answer, also on a refusal; a page may have its own, stricter policy.
+  QUERY      synthesizer.ts holds only the select half (104 lines). selectSynthesizer is gone.
+  FAULTS     The eight planted faults. Later tasks move or change their search texts: take them
+             from the code as it stands.
+  TESTS      Left of the timing finding: the PDF limit test in
+             server/test/unit/match/job_source.test.ts, the temporary directory in
+             server/test/unit/cli/claims-and-bans.test.ts, and the clock reads in
+             TokensRepo.check and RateLimiter.check.
+  README,    /cv and POST /admin/api/cv/compose stay and no document names them yet. The old pages
+  ADMINREF,  /app and /cv kept the admin token in the browser storage under assay_admin_token.
+  OPSDOC     Whoever used them should clear the site data and replace the token.
+  OPSDOC,    The directories /data/evidence, /data/candidate-corpus and /data/wiki-repo are no
+  README     longer read. The six tables stay and are no longer read. The image holds no git.
+             The README names the tag full-scope-2026-12, which is pushed with the
+             branch when the start request allows it.
+  Decision   Tables of removed features stay unread (DEC23). The admin API lost evidence
+  notes      upload; evidence by address goes through the CLI. TokensRepo.revokeAll was deleted
+             with its only caller.
+  Owner      Text of one comment for pull request 20: the evidence store and url_snapshot.ts
+             were removed in <commit>; no path traversal was found in the source normalizers.
+             Issue 21 (progress stream for imports) and issue 22 (admin frontend on the import
+             routes) lost their backend: close them or give them a new scope.

@@ -1,0 +1,252 @@
+diff -ru a/server/src/admin/auth.ts b/server/src/admin/auth.ts
+--- a/server/src/admin/auth.ts
++++ b/server/src/admin/auth.ts
+@@ -23,7 +23,7 @@
+ 		const header = c.req.header("authorization") ?? "";
+ 		const match = /^Bearer\s+(.+)$/i.exec(header);
+ 		if (!match) return unauthorized(c, "missing admin bearer");
+-		const token = match[1]!.trim();
++		const token = (match[1] ?? "").trim();
+ 		const status = adminTokens.check(token);
+ 		if (status !== "valid") return unauthorized(c, "admin token not accepted");
+ 		await next();
+diff -ru a/server/src/cli/index.ts b/server/src/cli/index.ts
+--- a/server/src/cli/index.ts
++++ b/server/src/cli/index.ts
+@@ -24,7 +24,7 @@
+ 
+ const defaultIO: CliIO = {
+ 	stdout(line) {
+-		console.log(line);
++		process.stdout.write(`${line}\n`);
+ 	},
+ 	stderr(line) {
+ 		console.error(line);
+@@ -214,7 +214,8 @@
+ function parseArgs(argv: string[]): Record<string, string> {
+ 	const out: Record<string, string> = {};
+ 	for (let i = 0; i < argv.length; i++) {
+-		const a = argv[i]!;
++		const a = argv[i];
++		if (a === undefined) continue;
+ 		if (a.startsWith("--")) {
+ 			const key = a.slice(2);
+ 			out[key] = argv[i + 1] ?? "";
+diff -ru a/server/src/domain/validators.ts b/server/src/domain/validators.ts
+--- a/server/src/domain/validators.ts
++++ b/server/src/domain/validators.ts
+@@ -289,8 +289,9 @@
+ export function parseClaim(input: unknown): Claim {
+ 	const envelope = claimEnvelopeZ.parse(input);
+ 	// Per-type value validation. Unknown types must be x:-namespaced (§6.3).
+-	if (envelope.type in KNOWN_TYPE_VALUE) {
+-		KNOWN_TYPE_VALUE[envelope.type]!.parse(envelope.value);
++	const valueSchema = KNOWN_TYPE_VALUE[envelope.type];
++	if (envelope.type in KNOWN_TYPE_VALUE && valueSchema) {
++		valueSchema.parse(envelope.value);
+ 	} else if (!envelope.type.startsWith("x:")) {
+ 		throw new z.ZodError([
+ 			{
+diff -ru a/server/src/index.ts b/server/src/index.ts
+--- a/server/src/index.ts
++++ b/server/src/index.ts
+@@ -79,5 +79,5 @@
+ }
+ 
+ serve({ fetch: app.fetch, port: cfg.port }, (info) => {
+-	console.log(`Cairn server listening on http://localhost:${info.port}`);
++	process.stdout.write(`Cairn server listening on http://localhost:${info.port}\n`);
+ });
+diff -ru a/server/src/mcp/auth.ts b/server/src/mcp/auth.ts
+--- a/server/src/mcp/auth.ts
++++ b/server/src/mcp/auth.ts
+@@ -11,9 +11,8 @@
+ 	const fromPath = readPathToken(req);
+ 
+ 	const presented = [fromHeader, fromQuery, fromPath].filter((t): t is string => Boolean(t));
+-	if (presented.length === 0) return { mismatch: false };
+-
+-	const first = presented[0]!;
++	const [first] = presented;
++	if (first === undefined) return { mismatch: false };
+ 	if (presented.some((t) => t !== first)) return { mismatch: true };
+ 
+ 	return { token: first, mismatch: false };
+diff -ru a/server/src/mcp/transport.ts b/server/src/mcp/transport.ts
+--- a/server/src/mcp/transport.ts
++++ b/server/src/mcp/transport.ts
+@@ -3,7 +3,7 @@
+ 
+ import { randomBytes } from "node:crypto";
+ import type { Database } from "better-sqlite3";
+-import { Hono } from "hono";
++import { type Context, Hono } from "hono";
+ import { cors } from "hono/cors";
+ import type { Llm } from "../adapters/llm.js";
+ import type { Mailer } from "../adapters/mailer.js";
+@@ -30,6 +30,13 @@
+ import { clientIp } from "./client_ip.js";
+ import { CairnError } from "./errors.js";
+ 
++// The JSON-RPC request as the dispatcher reads it. Nothing here is validated.
++interface RpcPayload {
++	id?: string | number;
++	method?: string;
++	params?: { name?: string; arguments?: unknown; uri?: string };
++}
++
+ const MAX_REQUEST_BYTES = 5 * 1024 * 1024; // §12 — career objects under 5MB.
+ const PROTOCOL_VERSION = "2025-06-18";
+ 
+@@ -186,7 +193,7 @@
+ 	});
+ 
+ 	// MCP transport: POST to /mcp, /mcp?t=, or /mcp/t/<token>
+-	const mcpHandler = async (c: any) => {
++	const mcpHandler = async (c: Context) => {
+ 		const raw = await c.req.raw.clone().text();
+ 		if (raw.length > MAX_REQUEST_BYTES) {
+ 			return c.json(
+@@ -213,9 +220,9 @@
+ 			return c.json(rpcError(null, err), 401);
+ 		}
+ 
+-		let payload: any;
++		let payload: RpcPayload;
+ 		try {
+-			payload = JSON.parse(raw);
++			payload = JSON.parse(raw) as RpcPayload;
+ 		} catch {
+ 			return c.json(rpcError(null, new CairnError("malformed_input", "invalid JSON")), 200);
+ 		}
+@@ -292,8 +299,12 @@
+ 	}
+ }
+ 
+-async function dispatch(deps: BuildAppDeps, payload: any, auth: AuthState): Promise<unknown> {
+-	const method = payload.method as string;
++async function dispatch(
++	deps: BuildAppDeps,
++	payload: RpcPayload,
++	auth: AuthState,
++): Promise<unknown> {
++	const method = payload.method;
+ 
+ 	if (method === "initialize") {
+ 		return {
+@@ -323,11 +334,11 @@
+ 	if (method === "resources/read") {
+ 		// Resources read does NOT require subject verification for server_info / schema
+ 		// (these are bootstrap metadata), but identity DOES.
+-		const uri = payload.params?.uri as string | undefined;
++		const uri = payload.params?.uri;
+ 		if (uri === "cairn://server_info") {
+ 			return readServerInfoResource({
+ 				operatorUrl: deps.operatorUrl,
+-				operatorType: deps.operatorType!,
++				operatorType: deps.operatorType ?? "self_hosted",
+ 			});
+ 		}
+ 		if (uri === "cairn://schema") {
+@@ -346,11 +357,15 @@
+ 
+ async function callTool(
+ 	deps: BuildAppDeps,
+-	name: string,
+-	args: any,
++	name: string | undefined,
++	args: unknown,
+ 	auth: AuthState,
+-	requestId: string | number,
+-): Promise<{ content: any[]; structuredContent: unknown; isError?: boolean }> {
++	requestId: string | number | undefined,
++): Promise<{
++	content: { type: string; text: string }[];
++	structuredContent: unknown;
++	isError?: boolean;
++}> {
+ 	const ctx = {
+ 		deps,
+ 		auth,
+@@ -381,11 +396,11 @@
+ 	};
+ }
+ 
+-function isRateLimited(payload: any): boolean {
++function isRateLimited(payload: RpcPayload): boolean {
+ 	return payload?.method === "tools/call" && payload?.params?.name === "query_career";
+ }
+ 
+-function isAuthSensitive(payload: any): boolean {
++function isAuthSensitive(payload: RpcPayload): boolean {
+ 	if (payload?.method === "tools/call") return true;
+ 	if (payload?.method === "resources/read") {
+ 		const uri = payload?.params?.uri;
+diff -ru a/server/src/tools/list_claims.ts b/server/src/tools/list_claims.ts
+--- a/server/src/tools/list_claims.ts
++++ b/server/src/tools/list_claims.ts
+@@ -39,8 +39,8 @@
+ 	const filtered = filterByVisibility(fetched, { authenticated: ctx.auth.authenticated });
+ 	const window = filtered.slice(0, limit);
+ 	const hasMore = filtered.length > limit;
+-	const next_cursor =
+-		hasMore && window.length > 0 ? encodeCursor(window[window.length - 1]!) : undefined;
++	const last = window.at(-1);
++	const next_cursor = hasMore && last ? encodeCursor(last) : undefined;
+ 
+ 	ctx.deps.audit.record({
+ 		request_id: ctx.requestId,
+diff -ru a/server/test/unit/adapters/llm.test.ts b/server/test/unit/adapters/llm.test.ts
+--- a/server/test/unit/adapters/llm.test.ts
++++ b/server/test/unit/adapters/llm.test.ts
+@@ -38,7 +38,7 @@
+ 	process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
+ });
+ afterAll(async () => {
+-	if (previous === undefined) delete process.env.ANTHROPIC_BASE_URL;
++	if (previous === undefined) Reflect.deleteProperty(process.env, "ANTHROPIC_BASE_URL");
+ 	else process.env.ANTHROPIC_BASE_URL = previous;
+ 	await new Promise((r) => api.close(r));
+ });
+diff -ru a/server/test/unit/validators/attestation.test.ts b/server/test/unit/validators/attestation.test.ts
+--- a/server/test/unit/validators/attestation.test.ts
++++ b/server/test/unit/validators/attestation.test.ts
+@@ -19,7 +19,7 @@
+ 			verifier_url: "https://assay.bot",
+ 			verifier_is_subject_host: true,
+ 			challenge_method: "click_through_link",
+-			payload_hash: "sha256:" + "a".repeat(64),
++			payload_hash: `sha256:${"a".repeat(64)}`,
+ 		},
+ 	};
+ 	it("accepts a complete email_attested attestation", () => {
+diff -ru a/server/test/unit/validators/timestamp-format.test.ts b/server/test/unit/validators/timestamp-format.test.ts
+--- a/server/test/unit/validators/timestamp-format.test.ts
++++ b/server/test/unit/validators/timestamp-format.test.ts
+@@ -52,7 +52,7 @@
+ 					verifier_url: "https://example.com",
+ 					verifier_is_subject_host: true,
+ 					challenge_method: "click_through_link",
+-					payload_hash: "sha256:" + "0".repeat(64),
++					payload_hash: `sha256:${"0".repeat(64)}`,
+ 				},
+ 			}),
+ 		).toThrow();
+@@ -63,7 +63,7 @@
+ 			parseEvidence({
+ 				type: "document",
+ 				document_url: "https://example.com/doc.pdf",
+-				content_hash: "sha256:" + "0".repeat(64),
++				content_hash: `sha256:${"0".repeat(64)}`,
+ 				media_type: "application/pdf",
+ 				uploaded_at: "not-a-timestamp",
+ 			}),
+diff -ru a/server/test/integration/admin/auth.test.ts b/server/test/integration/admin/auth.test.ts
+--- a/server/test/integration/admin/auth.test.ts
++++ b/server/test/integration/admin/auth.test.ts
+@@ -1,4 +1,4 @@
+ 	afterEach(() => {
+-		if (ORIGINAL === undefined) delete process.env.DEV_BYPASS_ADMIN_AUTH;
++		if (ORIGINAL === undefined) Reflect.deleteProperty(process.env, "DEV_BYPASS_ADMIN_AUTH");
+ 		else process.env.DEV_BYPASS_ADMIN_AUTH = ORIGINAL;
+ 	});

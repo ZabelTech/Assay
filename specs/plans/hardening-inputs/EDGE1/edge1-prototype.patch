@@ -1,0 +1,309 @@
+PROTOTYPE for the task EDGE1. Not a patch to apply: read it, then build the same on the real code.
+Made on the tree before the cut and before COMPOSE (buildApp still lives in server/src/mcp/transport.ts).
+Ran on Node 22: type check of server/src clean; the 513 tests of the tree and the 14 control tests pass.
+What differs from the brief:
+- server/src/admin/routes.ts: the block marked EMULATION stands in for the task ADMIN (gate with a list
+  of open routes, then the limit). Do not port it. The larger limit for routes that the cut removes goes too.
+- app.onError stands in for the last-resort handler of the task ERRORS. Keep ERRORS' answer, add the line.
+- `log` is optional here and writes nothing when absent. The brief wants an override of composeApp
+  that writes one JSON object per line to stdout when it is not overridden.
+- The casts `app as unknown as Hono` are prototype shortcuts.
+Order of the chain, as registered: request id and request line, secureHeaders, cors, /healthz,
+cross-site check on /api/*, MCP credential step on /mcp/*, banCheck, default body limit, routes.
+
+diff -ru pristine_src/admin/routes.ts w1/server/src/admin/routes.ts
+--- server/src/admin/routes.ts
++++ server/src/admin/routes.ts
+@@ -2,6 +2,7 @@
+ // appropriate. Completion endpoints (verify/complete, endorsement/complete) stay
+ // unauthenticated because the email-delivered challenge is the credential.
+ import type { Hono } from "hono";
++import { bodyLimit } from "hono/body-limit";
+ import type { Database } from "better-sqlite3";
+ import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
+ import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
+@@ -60,6 +61,18 @@
+ 
+ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
+ 	const admin = requireAdmin(deps.adminTokens);
++	// EMULATION of the task ADMIN for this prototype: closed unless listed, then the limit.
++	const OPEN = new Set([
++		"GET /admin/api/subject/verify/complete",
++		"POST /admin/api/subject/verify/complete",
++		"GET /admin/api/endorsement/complete",
++	]);
++	app.use("/admin/api/*", (c, next) => (OPEN.has(`${c.req.method} ${c.req.path}`) ? next() : admin(c, next)));
++	const big = bodyLimit({ maxSize: 26 * 1024 * 1024 });
++	const small = bodyLimit({ maxSize: 128 * 1024 });
++	app.use("/admin/api/*", (c, next) =>
++		/^\/admin\/api\/(imports|evidence|extract|cv)/.test(c.req.path) ? big(c, next) : small(c, next),
++	);
+ 
+ 	app.get("/admin/api/whoami", admin, (c) => {
+ 		const current = deps.subjects.getCurrentSubject() ?? deps.subject;
+diff -ru pristine_src/mcp/transport.ts w1/server/src/mcp/transport.ts
+--- server/src/mcp/transport.ts
++++ server/src/mcp/transport.ts
+@@ -1,8 +1,11 @@
+ // MCP transport: Hono routes for /mcp with three token forms; JSON-RPC dispatch;
+ // CORS, rate-limit, size-limit middleware.
+ 
+-import { Hono } from "hono";
++import { Hono, type MiddlewareHandler } from "hono";
++import { bodyLimit } from "hono/body-limit";
+ import { cors } from "hono/cors";
++import { matchedRoutes } from "hono/route";
++import { secureHeaders } from "hono/secure-headers";
+ import { randomBytes } from "node:crypto";
+ import type { Database } from "better-sqlite3";
+ import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
+@@ -40,7 +43,11 @@
+ import { readSchemaResource } from "../resources/schema.js";
+ import { readServerInfoResource } from "../resources/server_info.js";
+ 
+-const MAX_REQUEST_BYTES = 5 * 1024 * 1024; // §12 — career objects under 5MB.
++// Every route reads at most this much, unless it carries its own limit behind its own gate:
++// the admin API (gate, then limit, in mountAdminRoutes) and the upload (limit on the route).
++export const DEFAULT_BODY_BYTES = 128 * 1024;
++const hasOwnLimit = (method: string, path: string) =>
++	path.startsWith("/admin/api/") || (method === "POST" && path === "/api/match");
+ const PROTOCOL_VERSION = "2025-06-18";
+ 
+ const TOOLS = [
+@@ -126,6 +133,8 @@
+ 	mcpPublic: boolean;
+ 	llm: Llm | undefined;
+ 	publicFetch: PublicFetch;
++	// One line per request and per fault. Absent: nothing is written.
++	log?: (line: Record<string, unknown>) => void;
+ }
+ 
+ interface AuthState {
+@@ -155,16 +164,71 @@
+ 	}
+ }
+ 
++// One function, so that the rule of who a ban blocks stands in one place.
++export function banCheck(deps: BuildAppDeps): MiddlewareHandler {
++	return async (c, next) => {
++		if (deps.ipGuard.activeBan(clientIp(c, deps.clientIpHeader))) {
++			return c.json({ error: "Your address is temporarily blocked." }, 403);
++		}
++		await next();
++	};
++}
++
+ export function buildApp(depsIn: BuildAppDeps) {
+ 	const deps: BuildAppDeps = { ...depsIn, operatorType: depsIn.operatorType ?? "self_hosted" };
+ 	const limiter = new RateLimiter(deps.rateLimit.window_ms, deps.rateLimit.max);
+-	const app = new Hono();
++	const app = new Hono<{ Variables: { requestId: string; mcpAuth: AuthState | CairnError } }>();
++	const routeOf = (c: any) => matchedRoutes(c).find((r) => r.method !== "ALL")?.path ?? "(unmatched)";
++	const fault = (c: any, err: unknown) =>
++		deps.log?.({
++			event: "fault",
++			request_id: c.get("requestId"),
++			method: c.req.method,
++			route: routeOf(c),
++			error: err instanceof Error ? { name: err.name, message: err.message, stack: err.stack } : { message: String(err) },
++		});
++
++	// 1. An id the server makes, and one line per request. The line names the route pattern, never
++	// the URL: the path form /mcp/t/<token> and ?t= carry the token.
++	app.use("*", async (c, next) => {
++		const request_id = makeRequestId();
++		c.set("requestId", request_id);
++		const started = Date.now();
++		await next();
++		if (c.req.path === "/healthz") return;
++		deps.log?.({
++			event: "request",
++			request_id,
++			method: c.req.method,
++			route: routeOf(c),
++			status: c.res.status,
++			duration_ms: Date.now() - started,
++		});
++	});
++
++	// 2. Headers every answer carries. A route that sets one of them itself keeps its own value.
++	app.use(
++		"*",
++		secureHeaders({
++			overwrite: false,
++			xFrameOptions: "DENY",
++			strictTransportSecurity: "max-age=15552000",
++			crossOriginResourcePolicy: false,
++			crossOriginOpenerPolicy: false,
++			originAgentCluster: false,
++			xDnsPrefetchControl: false,
++			xDownloadOptions: false,
++			xPermittedCrossDomainPolicies: false,
++			xXssProtection: false,
++		}),
++	);
+ 
++	// 3. PUT and DELETE stay out until a cross-origin admin page exists.
+ 	app.use(
+ 		"*",
+ 		cors({
+ 			origin: deps.corsOrigins,
+-			allowHeaders: ["Authorization", "Content-Type", "Accept"],
++			allowHeaders: ["Authorization", "Content-Type", "Accept", "MCP-Protocol-Version", "Mcp-Session-Id"],
+ 			allowMethods: ["GET", "POST", "OPTIONS"],
+ 			credentials: false,
+ 		}),
+@@ -172,19 +236,68 @@
+ 
+ 	app.get("/healthz", (c) => c.text("ok"));
+ 
+-	app.use("*", async (c, next) => {
+-		if (deps.ipGuard.activeBan(clientIp(c, deps.clientIpHeader))) {
+-			return c.json({ error: "Your address is temporarily blocked." }, 403);
++	// 4. The recruiter API acts without a credential, so a post from another site is refused.
++	// A request that proves nothing (no browser header) passes: scripts and tests send none.
++	const operatorOrigin = new URL(deps.operatorUrl).origin;
++	app.use("/api/*", async (c, next) => {
++		if (c.req.method === "GET" || c.req.method === "HEAD" || c.req.method === "OPTIONS") return next();
++		const site = c.req.header("sec-fetch-site");
++		const origin = c.req.header("origin");
++		const sameSite =
++			site !== undefined
++				? site === "same-origin"
++				: origin === undefined || origin === new URL(c.req.url).origin || origin === operatorOrigin;
++		if (!sameSite) return c.json({ error: "This request came from another site." }, 403);
++		await next();
++	});
++
++	// 5. MCP credentials, before any byte of the body is read. A closed server answers here.
++	app.use("/mcp/*", async (c, next) => {
++		const extracted = extractToken(c.req.raw);
++		if (extracted.mismatch) {
++			return c.json(
++				rpcError(null, new CairnError("token_mismatch", "tokens disagree across transport forms")),
++				400,
++			);
+ 		}
++		const authResult = resolveAuth(deps, extracted.token);
++		// Checked before the method is even read, so new methods are closed too. 401 per §10.4.
++		if (!deps.mcpPublic && (authResult instanceof CairnError || !authResult.authenticated)) {
++			const err =
++				authResult instanceof CairnError
++					? authResult
++					: new CairnError("token_invalid", "this server requires a token");
++			return c.json(rpcError(null, err), 401);
++		}
++		c.set("mcpAuth", authResult);
+ 		await next();
+ 	});
+ 
+-	mountMatchRoutes(app, deps);
++	// The ban check needs no body and, for MCP, the credentials: behind step 5, in front of step 6.
++	app.use("*", banCheck(deps));
++
++	// 6. The default limit. bodyLimit reads a body that has no Content-Length, so it stands behind
++	// every check that needs no body.
++	const defaultLimit = bodyLimit({
++		maxSize: DEFAULT_BODY_BYTES,
++		onError: (c) =>
++			c.req.path.startsWith("/mcp")
++				? c.json(rpcError(null, new CairnError("malformed_input", "request body exceeds size limit")), 413)
++				: c.json({ error: "The request body is too large." }, 413),
++	});
++	app.use("*", (c, next) => (hasOwnLimit(c.req.method, c.req.path) ? next() : defaultLimit(c, next)));
++
++	app.onError((err, c) => {
++		fault(c, err);
++		return c.json({ error: "internal error" }, 500);
++	});
++
++	mountMatchRoutes(app as unknown as Hono, deps);
+ 
+ 	// Admin API routes (#7). /admin/api/whoami, /admin/api/subject/* — all gated by the
+ 	// admin bearer except completion endpoints (the email challenge is the credential).
+ 	// Phase 5 will migrate /admin/api/endorsement/* into the same module.
+-	mountAdminRoutes(app, {
++	mountAdminRoutes(app as unknown as Hono, {
+ 		subject: deps.subject,
+ 		operatorUrl: deps.operatorUrl,
+ 		operatorType: deps.operatorType ?? "self_hosted",
+@@ -210,31 +323,8 @@
+ 
+ 	// MCP transport: POST to /mcp, /mcp?t=, or /mcp/t/<token>
+ 	const mcpHandler = async (c: any) => {
+-		const raw = await c.req.raw.clone().text();
+-		if (raw.length > MAX_REQUEST_BYTES) {
+-			return c.json(
+-				rpcError(null, new CairnError("malformed_input", "request body exceeds size limit")),
+-				413,
+-			);
+-		}
+-
+-		const extracted = extractToken(c.req.raw);
+-		if (extracted.mismatch) {
+-			return c.json(
+-				rpcError(null, new CairnError("token_mismatch", "tokens disagree across transport forms")),
+-				400,
+-			);
+-		}
+-
+-		const authResult = resolveAuth(deps, extracted.token);
+-		// Checked before the method is even read, so new methods are closed too. 401 per §10.4.
+-		if (!deps.mcpPublic && (authResult instanceof CairnError || !authResult.authenticated)) {
+-			const err =
+-				authResult instanceof CairnError
+-					? authResult
+-					: new CairnError("token_invalid", "this server requires a token");
+-			return c.json(rpcError(null, err), 401);
+-		}
++		const raw: string = await c.req.text();
++		const authResult: AuthState | CairnError = c.get("mcpAuth");
+ 
+ 		let payload: any;
+ 		try {
+@@ -270,13 +360,14 @@
+ 		}
+ 
+ 		try {
+-			const result = await dispatch(deps, payload, auth);
++			const result = await dispatch(deps, payload, auth, c.get("requestId"));
+ 			return c.json({ jsonrpc: "2.0", id: payload.id ?? null, result }, 200);
+ 		} catch (err) {
+ 			if (err instanceof CairnError) {
+ 				return c.json(rpcError(payload.id ?? null, err), 200);
+ 			}
+ 			// Fall back to malformed_input for unknown errors; better than leaking internals.
++			fault(c, err);
+ 			const wrapped = new CairnError("malformed_input", err instanceof Error ? err.message : String(err));
+ 			return c.json(rpcError(payload.id ?? null, wrapped), 200);
+ 		}
+@@ -309,7 +400,7 @@
+ 	}
+ }
+ 
+-async function dispatch(deps: BuildAppDeps, payload: any, auth: AuthState): Promise<unknown> {
++async function dispatch(deps: BuildAppDeps, payload: any, auth: AuthState, requestId: string): Promise<unknown> {
+ 	const method = payload.method as string;
+ 
+ 	if (method === "initialize") {
+@@ -335,7 +426,7 @@
+ 			throw new CairnError("subject_unverified", "subject email not yet verified");
+ 		}
+ 		const { name, arguments: args } = payload.params ?? {};
+-		return await callTool(deps, name, args, auth, payload.id);
++		return await callTool(deps, name, args, auth, requestId);
+ 	}
+ 	if (method === "resources/read") {
+ 		// Resources read does NOT require subject verification for server_info / schema
+@@ -363,9 +454,9 @@
+ 	name: string,
+ 	args: any,
+ 	auth: AuthState,
+-	requestId: string | number,
++	requestId: string,
+ ): Promise<{ content: any[]; structuredContent: unknown; isError?: boolean }> {
+-	const ctx = { deps, auth, requestId: typeof requestId === "string" ? requestId : String(requestId) };
++	const ctx = { deps, auth, requestId };
+ 	switch (name) {
+ 		case "query_career": {
+ 			const out = await handleQueryCareer(ctx, args);

@@ -1,0 +1,26 @@
+# Details for the tests of the page
+
+The helper, what is not known about jsdom, and the cases of `server/test/web/page.test.ts`. The brief says what to build. This file says how exactly.
+Task ids (PAGE, EDGE1) are for you: no such id goes into code, a test, a document or a commit message.
+
+## The helper `server/test/helpers/page.ts`
+
+- `parsePage()` returns the document of the real `web/index.html`: nothing added, no script run.
+- `openPage({ hash, fetch })` parses the same file at the origin that `rawFetch` uses, plus `hash`. Before it evaluates the real `web/app.js` in that window, it sets on the window `fetch` (a wrapper around the given function: it records every call with method, path and time and rejects a call when its `signal` aborts), an empty `scrollTo` and a manual clock behind `setTimeout`, `clearTimeout` and `Date.now`; the input file probe_page.mjs has such a clock. It returns `document`, `requests`, `advance(ms)`, `navigate(hash)` and `close()`. `advance(ms)` waits for every request that is on its way to the in-process server, lets the event loop turn once (`setImmediate`), then runs the timers due within `ms`, oldest first, with the same wait after each. `close()` throws if jsdom reported an error.
+- `liveFetch(server)` returns a `fetch` that sends each call of the page to the in-process server through `rawFetch`: method, headers and a string body as they are, a form as a Node `FormData` built from the string entries of the page's form (jsdom's `FormData` and `AbortSignal` are not Node's), plus what a browser adds to a same-origin request (`Sec-Fetch-Site: same-origin`, on a POST also `Origin`). It keeps the answers it passed on.
+
+## Where the answers come from
+
+- Answers come from the real routes: `buildTestServer` with `StubLlm`, set up as the match tests do (verified subject). With `StubLlm` a run is `done` before the first poll. To see `running`, hold the run with a subclass of `StubLlm` whose `json()` waits for a promise that the test resolves (`HeldLlm` in the input file answers.probe.test.ts). Take `failed` from the real route too (`isJob = false`). Report it if the route answers 404 for a failed run (the visitor would read 'does not exist' instead of the reason), or if the cross-site check of EDGE1 refuses a request of `liveFetch` although the page has the origin the server expects (a browser would be refused too).
+
+## jsdom
+
+- Nobody ran jsdom during planning. These 5 points are from memory; prove each before you rely on it. (a) The window has no `fetch`, `scrollTo` is not implemented, and the page's `script` and `link` elements are not loaded. (b) `hashchange` may come through the window's `setTimeout` and then waits in the manual clock; the page script also sets `location.hash` itself after a submission. `navigate()` and `advance()` must deliver the event exactly once: a test counts the requests after one change. (c) `@types/jsdom` pulls the DOM types into the whole type check. With your change a planted line `document.title;` in `server/src/config.ts` must still fail `npx tsc --noEmit -p tsconfig.json`; the build fails on that line anyway and proves nothing. (d) An HTML string given to a sink becomes elements; planted faults 1 to 3 prove it. (e) An error that a listener of the page throws goes to jsdom's virtual console, and the page runs on. The helper collects these reports and `close()` fails the test. Planted fault 7 is the proof: under it the page looks right.
+
+## The cases of `page.test.ts`
+
+- Journey, all 6 calls against the in-process server: the start view shows name and headline; a pasted text goes through the form; the view is `waiting` while the run is held and `result` within 20 polls after its release; a question is asked and its answer appears; the list on the start view links the entry at once, and the link opens it with the question and its answer, without the question form.
+- A run that the model refuses shows `failed` with the server's reason. A question that the server refuses (one of 1,001 characters) is back in the field, with the server's message under the form.
+- Hostile text: keep the answers of the journey, of the refused run and of an entry whose job came from a link (override the link fetcher of `buildTestServer`), and add one error answer for each form, for a poll and for an entry. Walk the same steps on these answers with every string replaced by text that carries markup, for example `<img src=x onerror=alert(1)>` plus a number. One list in the test names the fields that the page compares, joins on or does not show. Then no `img`, `script`, `iframe`, `object` or `embed` element and no attribute that starts with `on` is new on the page, and every other replaced string is on the page as text.
+- Links: give the entry each of these job links: `javascript:alert(1)`, the same with a tab inside the word, the same after a space, `data:text/html,x`. No `a` on the page has an `href` whose protocol, read with `new URL(href, document.baseURI)`, is other than `http:` or `https:`, and the link is shown as text. Open an entry with an `https` link, then one with `javascript:alert(1)`: the second has no `href`.
+- Markup, on `parsePage()`: every `script` has `src` and no content; no attribute name starts with `on`; no `style` attribute and no `style` element.

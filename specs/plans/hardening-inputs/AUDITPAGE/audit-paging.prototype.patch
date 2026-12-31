@@ -1,0 +1,243 @@
+diff --git a/server/src/admin/audit.ts b/server/src/admin/audit.ts
+index a858e39..dc48703 100644
+--- a/server/src/admin/audit.ts
++++ b/server/src/admin/audit.ts
+@@ -5,7 +5,8 @@
+ //   - GET /admin/api/audit        — the MCP request log (tool calls, claim_ids_returned).
+ //   - GET /admin/api/admin_audit  — the candidate's own control-plane actions
+ //                                   (token issue/revoke, claim CRUD, etc.).
+-import type { Hono } from "hono";
++import type { Context, Hono } from "hono";
++import { CairnError } from "../domain/errors.js";
+ import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
+ import type { AuditRepo } from "../storage/audit.repo.js";
+ 
+@@ -14,21 +15,38 @@ export interface AdminAuditDeps {
+ 	adminAudit: AdminAuditRepo;
+ }
+ 
++const PAGE_DEFAULT = 100;
++const PAGE_MAX = 1000;
++
++function pageParams(c: Context): { limit: number; cursor?: number } {
++	const rawLimit = c.req.query("limit") ?? String(PAGE_DEFAULT);
++	const limit = /^[0-9]+$/.test(rawLimit) ? Number(rawLimit) : 0;
++	if (limit < 1 || limit > PAGE_MAX) {
++		throw new CairnError("malformed_input", `limit must be a whole number from 1 to ${PAGE_MAX}`);
++	}
++	const rawCursor = c.req.query("cursor");
++	if (rawCursor === undefined) return { limit };
++	if (!/^[0-9]{1,15}$/.test(rawCursor)) {
++		throw new CairnError("malformed_input", "cursor is not one this server issued");
++	}
++	return { limit, cursor: Number(rawCursor) };
++}
++
+ export function mountAdminAuditRoutes(app: Hono, deps: AdminAuditDeps): void {
+ 	app.get("/admin/api/audit", (c) => {
+-		const entries = deps.audit.list({
++		return c.json(deps.audit.page({
++			...pageParams(c),
+ 			token_id: c.req.query("token_id"),
+ 			since: c.req.query("since"),
+ 			tool: c.req.query("tool"),
+-		});
+-		return c.json({ entries });
++		}));
+ 	});
+ 
+ 	app.get("/admin/api/admin_audit", (c) => {
+-		const entries = deps.adminAudit.list({
++		return c.json(deps.adminAudit.page({
++			...pageParams(c),
+ 			action: c.req.query("action"),
+ 			since: c.req.query("since"),
+-		});
+-		return c.json({ entries });
++		}));
+ 	});
+ }
+diff --git a/server/src/storage/admin_audit.repo.ts b/server/src/storage/admin_audit.repo.ts
+index 2af9d28..fb103e1 100644
+--- a/server/src/storage/admin_audit.repo.ts
++++ b/server/src/storage/admin_audit.repo.ts
+@@ -34,6 +34,34 @@ export class AdminAuditRepo {
+ 	}
+ 
+ 	list(opts: { action?: string; since?: string } = {}): AdminAuditEntry[] {
++		const { where, params } = this.filter(opts);
++		const rows = this.db
++			.prepare(
++				`SELECT timestamp, action, target, details FROM admin_audit ${where} ORDER BY rowid ASC`,
++			)
++			.all(...params) as AdminAuditRow[];
++		return rows.map(toEntry);
++	}
++
++	// One page, oldest first. `cursor` is the `next_cursor` of the page before.
++	page(opts: { action?: string; since?: string; cursor?: number; limit: number }): {
++		entries: AdminAuditEntry[];
++		next_cursor?: string;
++	} {
++		const { where, params } = this.filter(opts);
++		// One row more than asked for tells whether a next page exists.
++		const rows = this.db
++			.prepare(`SELECT rowid, timestamp, action, target, details FROM admin_audit ${where} ORDER BY rowid ASC LIMIT ?`)
++			.all(...params, opts.limit + 1) as (AdminAuditRow & { rowid: number })[];
++		const shown = rows.slice(0, opts.limit);
++		return {
++			entries: shown.map(toEntry),
++			next_cursor: rows.length > opts.limit ? String(shown[shown.length - 1]?.rowid) : undefined,
++		};
++	}
++
++	// The one place that turns filters into SQL, for `list` and `page` alike.
++	private filter(opts: { action?: string; since?: string; cursor?: number }): { where: string; params: unknown[] } {
+ 		const clauses: string[] = [];
+ 		const params: unknown[] = [];
+ 		if (opts.action) {
+@@ -44,22 +72,26 @@ export class AdminAuditRepo {
+ 			clauses.push("timestamp >= ?");
+ 			params.push(opts.since);
+ 		}
+-		const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+-		const rows = this.db
+-			.prepare(
+-				`SELECT timestamp, action, target, details FROM admin_audit ${where} ORDER BY rowid ASC`,
+-			)
+-			.all(...params) as {
+-			timestamp: string;
+-			action: string;
+-			target: string | null;
+-			details: string | null;
+-		}[];
+-		return rows.map((r) => ({
+-			timestamp: r.timestamp,
+-			action: r.action,
+-			target: r.target ?? undefined,
+-			details: r.details ? (JSON.parse(r.details) as Record<string, unknown>) : undefined,
+-		}));
++		if (opts.cursor !== undefined) {
++			clauses.push("rowid > ?");
++			params.push(opts.cursor);
++		}
++		return { where: clauses.length ? `WHERE ${clauses.join(" AND ")}` : "", params };
+ 	}
+ }
++
++interface AdminAuditRow {
++	timestamp: string;
++	action: string;
++	target: string | null;
++	details: string | null;
++}
++
++function toEntry(r: AdminAuditRow): AdminAuditEntry {
++	return {
++		timestamp: r.timestamp,
++		action: r.action,
++		target: r.target ?? undefined,
++		details: r.details ? (JSON.parse(r.details) as Record<string, unknown>) : undefined,
++	};
++}
+diff --git a/server/src/storage/audit.repo.ts b/server/src/storage/audit.repo.ts
+index d2aa7b4..462c311 100644
+--- a/server/src/storage/audit.repo.ts
++++ b/server/src/storage/audit.repo.ts
+@@ -24,6 +24,35 @@ export class AuditRepo {
+ 	}
+ 
+ 	list(opts: { token_id?: string; since?: string; tool?: string } = {}): AuditEntry[] {
++		const { where, params } = this.filter(opts);
++		const rows = this.db
++			.prepare(
++				`SELECT request_id, token_id, audience_hint, purpose, timestamp, tool, claim_ids_returned, claim_ids_consulted
++				 FROM audit_log ${where} ORDER BY rowid ASC`,
++			)
++			.all(...params) as AuditRow[];
++		return rows.map(toEntry);
++	}
++
++	// One page, oldest first. `cursor` is the `next_cursor` of the page before.
++	page(opts: { token_id?: string; since?: string; tool?: string; cursor?: number; limit: number }): {
++		entries: AuditEntry[];
++		next_cursor?: string;
++	} {
++		const { where, params } = this.filter(opts);
++		// One row more than asked for tells whether a next page exists.
++		const rows = this.db
++			.prepare(`SELECT rowid, request_id, token_id, audience_hint, purpose, timestamp, tool, claim_ids_returned, claim_ids_consulted FROM audit_log ${where} ORDER BY rowid ASC LIMIT ?`)
++			.all(...params, opts.limit + 1) as (AuditRow & { rowid: number })[];
++		const shown = rows.slice(0, opts.limit);
++		return {
++			entries: shown.map(toEntry),
++			next_cursor: rows.length > opts.limit ? String(shown[shown.length - 1]?.rowid) : undefined,
++		};
++	}
++
++	// The one place that turns filters into SQL, for `list` and `page` alike.
++	private filter(opts: { token_id?: string; since?: string; tool?: string; cursor?: number }): { where: string; params: unknown[] } {
+ 		const clauses: string[] = [];
+ 		const params: unknown[] = [];
+ 		if (opts.token_id) {
+@@ -38,31 +67,34 @@ export class AuditRepo {
+ 			clauses.push("tool = ?");
+ 			params.push(opts.tool);
+ 		}
+-		const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+-		const rows = this.db
+-			.prepare(
+-				`SELECT request_id, token_id, audience_hint, purpose, timestamp, tool, claim_ids_returned, claim_ids_consulted
+-				 FROM audit_log ${where} ORDER BY rowid ASC`,
+-			)
+-			.all(...params) as {
+-			request_id: string;
+-			token_id: string | null;
+-			audience_hint: string | null;
+-			purpose: string | null;
+-			timestamp: string;
+-			tool: string;
+-			claim_ids_returned: string;
+-			claim_ids_consulted: string | null;
+-		}[];
+-		return rows.map((r) => ({
+-			request_id: r.request_id,
+-			token_id: r.token_id,
+-			audience_hint: r.audience_hint ?? undefined,
+-			purpose: r.purpose ?? undefined,
+-			timestamp: r.timestamp,
+-			tool: r.tool,
+-			claim_ids_returned: JSON.parse(r.claim_ids_returned) as string[],
+-			claim_ids_consulted: r.claim_ids_consulted ? (JSON.parse(r.claim_ids_consulted) as string[]) : undefined,
+-		}));
++		if (opts.cursor !== undefined) {
++			clauses.push("rowid > ?");
++			params.push(opts.cursor);
++		}
++		return { where: clauses.length ? `WHERE ${clauses.join(" AND ")}` : "", params };
+ 	}
+ }
++
++interface AuditRow {
++	request_id: string;
++	token_id: string | null;
++	audience_hint: string | null;
++	purpose: string | null;
++	timestamp: string;
++	tool: string;
++	claim_ids_returned: string;
++	claim_ids_consulted: string | null;
++}
++
++function toEntry(r: AuditRow): AuditEntry {
++	return {
++		request_id: r.request_id,
++		token_id: r.token_id,
++		audience_hint: r.audience_hint ?? undefined,
++		purpose: r.purpose ?? undefined,
++		timestamp: r.timestamp,
++		tool: r.tool,
++		claim_ids_returned: JSON.parse(r.claim_ids_returned) as string[],
++		claim_ids_consulted: r.claim_ids_consulted ? (JSON.parse(r.claim_ids_consulted) as string[]) : undefined,
++	};
++}

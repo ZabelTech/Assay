@@ -1,0 +1,161 @@
+Planted faults, replayed in planning on the prototype. Each one turned the named case red.
+The search texts match the prototype only. Plant each fault again in your own code, see the named case fail,
+restore the file, and report the fault in the hand-over as: file, exact search text that occurs once, replacement,
+test file that must fail. Do not commit this file, and commit no list of faults.
+
+P01 the catch answers malformed_input with the raw message
+  file:    server/src/mcp/transport.ts
+  search:  "return c.json(rpcError(payload.id ?? null, serverFault(requestId, c.req.method, c.req.routePath, err)), 200);"
+  replace: "return c.json(rpcError(payload.id ?? null, new CairnError(\"malformed_input\", err instanceof Error ? err.message : String(err))), 200);"
+  red:     server/test/integration/mcp-conformance.test.ts, case "reports a fault of the server"
+
+P02 no last-resort handler
+  file:    server/src/mcp/transport.ts
+  search:  "\tapp.onError((err, c) => {"
+  replace: "\tconst unusedOnError = ((err: unknown, c: Context) => {"
+  red:     server/test/integration/mcp-conformance.test.ts, case "answers a fault before the handler body"
+
+P03 a second line prints the URL through console.log
+  file:    server/src/mcp/transport.ts
+  search:  "\t\t\treturn c.json(rpcError(payload.id ?? null, serverFault(requestId, c.req.method, c.req.routePath, err)), 200);"
+  replace: "\t\t\tconsole.log(\"request failed\", c.req.url);\n\t\t\treturn c.json(rpcError(payload.id ?? null, serverFault(requestId, c.req.method, c.req.routePath, err)), 200);"
+  red:     server/test/integration/mcp-conformance.test.ts, case "reports a fault of the server"
+
+P04 fault line without the request id
+  file:    server/src/mcp/transport.ts
+  search:  "console.error(`fault ${requestId} ${httpMethod} ${route}`, err);"
+  replace: "console.error(`fault ${httpMethod} ${route}`, err);"
+  red:     server/test/integration/mcp-conformance.test.ts, case "reports a fault of the server"
+
+P05 fault answer carries the cause
+  file:    server/src/mcp/transport.ts
+  search:  "return new CairnError(\"internal_error\", \"internal error\", { request_id: requestId });"
+  replace: "return new CairnError(\"internal_error\", String(err), { request_id: requestId });"
+  red:     server/test/integration/mcp-conformance.test.ts, case "reports a fault of the server"
+
+P06 fault answer without request_id
+  file:    server/src/mcp/transport.ts
+  search:  "return new CairnError(\"internal_error\", \"internal error\", { request_id: requestId });"
+  replace: "return new CairnError(\"internal_error\", \"internal error\");"
+  red:     server/test/integration/mcp-conformance.test.ts, case "answers a fault before the handler body"
+
+P07 unknown method answers malformed_input
+  file:    server/src/mcp/transport.ts
+  search:  "throw new CairnError(\"method_not_found\", `unknown method: ${method}`);"
+  replace: "throw new CairnError(\"malformed_input\", `unknown method: ${method}`);"
+  red:     server/test/integration/mcp-conformance.test.ts, case "answers a method it does not offer"
+
+P08 ping not served
+  file:    server/src/mcp/transport.ts
+  search:  "\tif (method === \"ping\") return {};\n"
+  replace: ""
+  red:     server/test/integration/mcp-conformance.test.ts, case "serves the official client without one client-side error"
+
+P09 notification answered and run
+  file:    server/src/mcp/transport.ts
+  search:  "\t\tif (payload.id === undefined) return c.body(null, 202);\n"
+  replace: ""
+  red:     server/test/integration/mcp-conformance.test.ts, case "accepts a notification with 202"
+
+P10 no 405 route at all
+  file:    server/src/mcp/transport.ts
+  search:  "\tfor (const path of [\"/mcp\", \"/mcp/t/:token\", \"/mcp/t/:token/*\"]) {\n\t\tapp.all("
+  replace: "\tfor (const path of [] as string[]) {\n\t\tapp.all("
+  red:     server/test/integration/mcp-conformance.test.ts, case "refuses every HTTP method but POST"
+
+P11 no 405 route on the path form with a tail
+  file:    server/src/mcp/transport.ts
+  search:  "\tfor (const path of [\"/mcp\", \"/mcp/t/:token\", \"/mcp/t/:token/*\"]) {\n\t\tapp.all("
+  replace: "\tfor (const path of [\"/mcp\", \"/mcp/t/:token\"]) {\n\t\tapp.all("
+  red:     server/test/integration/mcp-conformance.test.ts, case "refuses every HTTP method but POST"
+
+P12 405 without Allow
+  file:    server/src/mcp/transport.ts
+  search:  "return c.body(null, 405, { Allow: \"POST\" });"
+  replace: "return c.body(null, 405);"
+  red:     server/test/integration/mcp-conformance.test.ts, case "refuses every HTTP method but POST"
+
+P13 405 with a body
+  file:    server/src/mcp/transport.ts
+  search:  "return c.body(null, 405, { Allow: \"POST\" });"
+  replace: "return c.text(\"method not allowed\", 405, { Allow: \"POST\" });"
+  red:     server/test/integration/mcp-conformance.test.ts, case "refuses every HTTP method but POST"
+
+P14 closed server answers 405 without a token
+  file:    server/src/mcp/transport.ts
+  search:  "\t\t\tif (!deps.mcpPublic) {\n\t\t\t\tconst who"
+  replace: "\t\t\tif (false) {\n\t\t\t\tconst who"
+  red:     server/test/integration/mcp-conformance.test.ts, case "checks the credential of a closed server"
+
+P15 401 without the challenge header
+  file:    server/src/mcp/transport.ts
+  search:  "\t\t\treturn c.json(rpcError(null, err), 401, { \"WWW-Authenticate\": \"Bearer\" });\n\t\t}\n\n\t\tlet parsedBody"
+  replace: "\t\t\treturn c.json(rpcError(null, err), 401);\n\t\t}\n\n\t\tlet parsedBody"
+  red:     server/test/integration/mcp-conformance.test.ts, case "checks the credential of a closed server"
+
+P16 revision header ignored
+  file:    server/src/mcp/transport.ts
+  search:  "if (payload.method !== \"initialize\" && stated !== undefined && stated !== PROTOCOL_VERSION) {"
+  replace: "if (false) {"
+  red:     server/test/integration/mcp-conformance.test.ts, case "refuses a request that states another protocol revision"
+
+P17 revision header checked on initialize
+  file:    server/src/mcp/transport.ts
+  search:  "if (payload.method !== \"initialize\" && stated !== undefined && stated !== PROTOCOL_VERSION) {"
+  replace: "if (stated !== undefined && stated !== PROTOCOL_VERSION) {"
+  red:     server/test/integration/mcp-conformance.test.ts, case "refuses a request that states another protocol revision"
+
+P18 missing revision header refused
+  file:    server/src/mcp/transport.ts
+  search:  "if (payload.method !== \"initialize\" && stated !== undefined && stated !== PROTOCOL_VERSION) {"
+  replace: "if (payload.method !== \"initialize\" && stated !== PROTOCOL_VERSION) {"
+  red:     server/test/integration/mcp-conformance.test.ts, case "refuses a request that states another protocol revision"
+
+P19 closed server lets the body null pass the gate
+  file:    server/src/mcp/transport.ts
+  search:  "if (!deps.mcpPublic && (authResult instanceof CairnError || !authResult.authenticated)) {"
+  replace: "if (!deps.mcpPublic && raw !== \"null\" && (authResult instanceof CairnError || !authResult.authenticated)) {"
+  red:     server/test/integration/mcp-conformance.test.ts, case "checks the credential of a closed server"
+
+P20 envelope without jsonrpc accepted
+  file:    server/src/mcp/transport.ts
+  search:  "\tjsonrpc: z.literal(\"2.0\"),"
+  replace: "\tjsonrpc: z.literal(\"2.0\").optional(),"
+  red:     server/test/integration/mcp-conformance.test.ts, case "answers every body that is not one JSON-RPC 2.0 request"
+
+P21 object id accepted
+  file:    server/src/mcp/transport.ts
+  search:  "\tid: z.union([z.string(), z.number()]).optional(),"
+  replace: "\tid: z.unknown().optional(),"
+  red:     server/test/integration/mcp-conformance.test.ts, case "answers every body that is not one JSON-RPC 2.0 request"
+
+P22 batch served as its first message
+  file:    server/src/mcp/transport.ts
+  search:  "\t\tconst envelope = EnvelopeZ.safeParse(parsedBody);"
+  replace: "\t\tconst envelope = EnvelopeZ.safeParse(Array.isArray(parsedBody) && parsedBody.length ? parsedBody[0] : parsedBody);"
+  red:     server/test/integration/mcp-conformance.test.ts, case "answers every body that is not one JSON-RPC 2.0 request"
+
+P23 invalid JSON answers malformed_input
+  file:    server/src/mcp/transport.ts
+  search:  "new CairnError(\"parse_error\", \"invalid JSON\")"
+  replace: "new CairnError(\"malformed_input\", \"invalid JSON\")"
+  red:     server/test/integration/mcp-conformance.test.ts, case "answers every body that is not one JSON-RPC 2.0 request"
+
+P24 initialize states a revision the server does not speak
+  file:    server/src/mcp/transport.ts
+  search:  "const PROTOCOL_VERSION = \"2025-06-18\";"
+  replace: "const PROTOCOL_VERSION = \"bogus\";"
+  red:     server/test/integration/mcp-conformance.test.ts, case "states the protocol revision it speaks"
+
+P25 unknown tool answers method_not_found
+  file:    server/src/mcp/transport.ts
+  search:  "throw new CairnError(\"malformed_input\", `unknown tool: ${name}`);"
+  replace: "throw new CairnError(\"method_not_found\", `unknown tool: ${name}`);"
+  red:     server/test/integration/mcp-conformance.test.ts, case "answers bad input as the caller's mistake"
+
+P26 a caller mistake is printed as a warning
+  file:    server/src/mcp/transport.ts
+  search:  "\t\t\tif (err instanceof CairnError) {\n\t\t\t\treturn c.json(rpcError(payload.id ?? null, err), 200);"
+  replace: "\t\t\tif (err instanceof CairnError) {\n\t\t\t\tconsole.warn(\"refused\", err.message);\n\t\t\t\treturn c.json(rpcError(payload.id ?? null, err), 200);"
+  red:     server/test/integration/mcp-conformance.test.ts, case "answers bad input as the caller's mistake"
+

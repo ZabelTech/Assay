@@ -1,0 +1,50 @@
+diff --git a/server/src/admin/routes.ts b/server/src/admin/routes.ts
+index 973d960..0b0ff81 100644
+--- a/server/src/admin/routes.ts
++++ b/server/src/admin/routes.ts
+@@ -2,6 +2,8 @@
+ // appropriate. Completion endpoints (verify/complete, endorsement/complete) stay
+ // unauthenticated because the email-delivered challenge is the credential.
+ import type { Hono } from "hono";
++import { bodyLimit } from "hono/body-limit";
++import { CairnError } from "../domain/errors.js";
+ import { requireAdmin } from "./auth.js";
+ import { type AdminAuditDeps, mountAdminAuditRoutes } from "./audit.js";
+ import { type AdminClaimDeps, mountAdminClaimRoutes } from "./claims.js";
+@@ -13,9 +15,36 @@ import { type AdminTokenDeps, mountAdminTokenRoutes } from "./tokens.js";
+ // that needs one more port adds it to its own interface, and this file does not change.
+ export type AdminRouteDeps = AdminSubjectDeps & AdminClaimDeps & AdminEndorsementDeps & AdminTokenDeps & AdminAuditDeps;
+ 
++// Open by design: the mailed challenge is the credential. Every other method and path under
++// /admin/api/ needs the admin token, including routes added later. The reason for each entry
++// stands in server/test/integration/admin/gate.test.ts and must be added there too.
++export const OPEN_ADMIN_ROUTES: ReadonlySet<string> = new Set([
++	"GET /admin/api/subject/verify/complete",
++	"POST /admin/api/subject/verify/complete",
++	"GET /admin/api/endorsement/complete",
++]);
++
++export const ADMIN_MAX_BODY_BYTES = 128 * 1024;
++
+ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
+ 	const admin = requireAdmin(deps.adminTokens);
+ 
++	// Order matters: the gate needs no body, the limit reads one.
++	app.use("/admin/api/*", (c, next) =>
++		OPEN_ADMIN_ROUTES.has(`${c.req.method} ${c.req.path}`) ? next() : admin(c, next),
++	);
++	app.use(
++		"/admin/api/*",
++		bodyLimit({
++			maxSize: ADMIN_MAX_BODY_BYTES,
++			// The one admin answer that sets its own status: the status table has no 413.
++			onError: (c) => {
++				const tooLarge = new CairnError("malformed_input", "request body exceeds size limit");
++				return c.json({ error: tooLarge.toRpcError() }, 413);
++			},
++		}),
++	);
++
+ 	app.get("/admin/api/whoami", admin, (c) => {
+ 		const current = deps.subjects.currentSubject();
+ 		return c.json({

@@ -1,0 +1,29 @@
+--- a/web/app.js
++++ b/web/app.js
+@@ -1,5 +1,5 @@
+ // Everything from the server is rendered with textContent: job descriptions and model output are
+-// untrusted text.
++// untrusted text. A link from the server becomes a link only if it is http or https, see webLink().
+ const $ = (id) => document.getElementById(id);
+ const VERDICTS = {
+ 	met: "Met",
+@@ -32,6 +32,8 @@
+ 	return body;
+ }
+ 
++const webLink = (url) => (/^https?:\/\//i.test(url) ? url : undefined);
++
+ function showFailure(message) {
+ 	$("failure").textContent = message;
+ 	show("failed");
+@@ -114,7 +116,9 @@
+ 	const link = $("source-link");
+ 	link.hidden = kind === "text";
+ 	if (kind !== "text") {
+-		link.href = kind === "pdf" ? `/api/highscores/${id}/pdf` : url;
++		const href = kind === "pdf" ? `/api/highscores/${id}/pdf` : webLink(url);
++		if (href) link.href = href;
++		else link.removeAttribute("href");
+ 		link.textContent = kind === "pdf" ? "Open the PDF" : url;
+ 	}
+ 	$("source-text").hidden = kind !== "text";

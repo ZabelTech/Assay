@@ -1,0 +1,515 @@
+diff --git a/server/src/admin/auth.ts b/server/src/admin/auth.ts
+index 91fa270..a1d82bc 100644
+--- a/server/src/admin/auth.ts
++++ b/server/src/admin/auth.ts
+@@ -3,5 +3,5 @@
+ // MCP tokens (`?t=`, `/t/`, or `Authorization: Bearer` for an MCP token) MUST NOT authenticate here.
+-import type { Context, MiddlewareHandler } from "hono";
++import type { MiddlewareHandler } from "hono";
+ import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
+-import { CairnError } from "../mcp/errors.js";
++import { CairnError } from "../domain/errors.js";
+ 
+@@ -24,6 +24,6 @@ export function requireAdmin(adminTokens: AdminTokensRepo): MiddlewareHandler {
+ 		const match = /^Bearer\s+(.+)$/i.exec(header);
+-		if (!match) return unauthorized(c, "missing admin bearer");
++		if (!match) throw new CairnError("unauthorized_admin", "missing admin bearer");
+ 		const token = match[1]!.trim();
+ 		const status = adminTokens.check(token);
+-		if (status !== "valid") return unauthorized(c, "admin token not accepted");
++		if (status !== "valid") throw new CairnError("unauthorized_admin", "admin token not accepted");
+ 		await next();
+@@ -31,6 +31 @@ export function requireAdmin(adminTokens: AdminTokensRepo): MiddlewareHandler {
+ }
+-
+-function unauthorized(c: Context, message: string) {
+-	const err = new CairnError("unauthorized_admin", message);
+-	return c.json({ error: err.toRpcError() }, 401);
+-}
+diff --git a/server/src/admin/body.ts b/server/src/admin/body.ts
+new file mode 100644
+index 0000000..ec1747f
+--- /dev/null
++++ b/server/src/admin/body.ts
+@@ -0,0 +1,19 @@
++// The one reader of an admin request body, so that no handler reads a field of null.
++import type { Context } from "hono";
++import { CairnError } from "../domain/errors.js";
++
++// No body counts as {}: several routes have a default for every field.
++export async function readJsonObject(c: Context): Promise<Record<string, unknown>> {
++	const text = await c.req.text();
++	if (text === "") return {};
++	let body: unknown;
++	try {
++		body = JSON.parse(text);
++	} catch {
++		throw new CairnError("malformed_input", "the body is not JSON");
++	}
++	if (typeof body !== "object" || body === null || Array.isArray(body)) {
++		throw new CairnError("malformed_input", "the body must be a JSON object");
++	}
++	return body as Record<string, unknown>;
++}
+diff --git a/server/src/admin/claims.ts b/server/src/admin/claims.ts
+index adff137..d3f640e 100644
+--- a/server/src/admin/claims.ts
++++ b/server/src/admin/claims.ts
+@@ -6,3 +6,2 @@
+ import type { Hono } from "hono";
+-import type { Context } from "hono";
+ import { randomBytes } from "node:crypto";
+@@ -14,4 +13,5 @@ import type { Claim, Visibility } from "../domain/types.js";
+ import { parseClaim } from "../domain/validators.js";
+-import { CairnError } from "../mcp/errors.js";
++import { CairnError } from "../domain/errors.js";
+ import { requireAdmin } from "./auth.js";
++import { readJsonObject } from "./body.js";
+ 
+@@ -31,11 +31,10 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
+ 	app.post("/admin/api/claims", admin, async (c) => {
+-		const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+-		if (!body || typeof body !== "object") return malformed(c, "missing body");
++		const body = await readJsonObject(c);
+ 		const type = body.type;
+ 		const value = body.value;
+-		if (typeof type !== "string") return malformed(c, "type required");
+-		if (!value || typeof value !== "object") return malformed(c, "value required");
++		if (typeof type !== "string") throw new CairnError("malformed_input", "type required");
++		if (!value || typeof value !== "object") throw new CairnError("malformed_input", "value required");
+ 		if (type.startsWith("x:")) {
+ 			// #7: custom claim types (§6.3) are out of scope for the v0 admin API.
+-			return malformed(c, "custom claim types (§6.3) are out of scope for v0");
++			throw new CairnError("malformed_input", "custom claim types (§6.3) are out of scope for v0");
+ 		}
+@@ -43,3 +42,3 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
+ 			// #7: direct creation of email_attested is forbidden; use the solicit flow.
+-			return malformed(c, "email_attested claims are created via the endorsement solicitation flow only");
++			throw new CairnError("malformed_input", "email_attested claims are created via the endorsement solicitation flow only");
+ 		}
+@@ -61,3 +60,3 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
+ 		} catch (err) {
+-			return malformed(c, err instanceof Error ? err.message : String(err));
++			throw new CairnError("malformed_input", err instanceof Error ? err.message : String(err));
+ 		}
+@@ -74,3 +73,4 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
+ 		const type = c.req.query("type") ?? undefined;
+-		const limit = c.req.query("limit") ? Number(c.req.query("limit")) : undefined;
++		const rawLimit = c.req.query("limit");
++		const limit = rawLimit === undefined ? undefined : Number(rawLimit);
+ 		const cursor = c.req.query("cursor") ?? undefined;
+@@ -82,3 +82,3 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
+ 		const claim = deps.claims.get(c.req.param("claim_id"));
+-		if (!claim) return notFound(c);
++		if (!claim) throw new CairnError("claim_not_found", "claim not found");
+ 		return c.json({ claim });
+@@ -89,6 +89,6 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
+ 		const existing = deps.claims.get(id);
+-		if (!existing) return notFound(c);
++		if (!existing) throw new CairnError("claim_not_found", "claim not found");
+ 
+-		const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+-		if (!body || typeof body !== "object") return malformed(c, "missing body");
++		const body = await readJsonObject(c);
++		if (Object.keys(body).length === 0) throw new CairnError("malformed_input", "missing body");
+ 
+@@ -98,3 +98,3 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
+ 			// delete-and-re-solicit if the candidate wants different endorsement text.
+-			const err = new CairnError(
++			throw new CairnError(
+ 				"immutable_field",
+@@ -103,3 +103,2 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
+ 			);
+-			return c.json({ error: err.toRpcError() }, 409);
+ 		}
+@@ -119,3 +118,3 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
+ 			} catch (err) {
+-				return malformed(c, err instanceof Error ? err.message : String(err));
++				throw new CairnError("malformed_input", err instanceof Error ? err.message : String(err));
+ 			}
+@@ -134,3 +133,3 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
+ 		const ok = deps.claims.delete(id);
+-		if (!ok) return notFound(c);
++		if (!ok) throw new CairnError("claim_not_found", "claim not found");
+ 		deps.adminAudit.record({ action: "claim.delete", target: id });
+@@ -144,11 +143 @@ function defaultVisibility(type: string): Visibility {
+ }
+-
+-function malformed(c: Context, message: string) {
+-	const err = new CairnError("malformed_input", message);
+-	return c.json({ error: err.toRpcError() }, 400);
+-}
+-
+-function notFound(c: Context) {
+-	const err = new CairnError("claim_not_found", "claim not found");
+-	return c.json({ error: err.toRpcError() }, 404);
+-}
+diff --git a/server/src/admin/cv.ts b/server/src/admin/cv.ts
+index bb04df4..6b10dfb 100644
+--- a/server/src/admin/cv.ts
++++ b/server/src/admin/cv.ts
+@@ -2,6 +2,6 @@
+ // The page is /cv (web/cv.html, web/cv.js). The writer is domain/cv.ts; no model is involved.
+-import type { Context, Hono } from "hono";
++import type { Hono } from "hono";
+ import { writeCv } from "../domain/cv.js";
++import { CairnError } from "../domain/errors.js";
+ import { filterByVisibility } from "../domain/visibility.js";
+-import { CairnError } from "../mcp/errors.js";
+ import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
+@@ -9,2 +9,3 @@ import type { ClaimsRepo } from "../storage/claims.repo.js";
+ import { requireAdmin } from "./auth.js";
++import { readJsonObject } from "./body.js";
+ 
+@@ -19,5 +20,5 @@ export function mountAdminCvRoutes(app: Hono, deps: AdminCvDeps): void {
+ 	app.post("/admin/api/cv/compose", admin, async (c) => {
+-		const body = (await c.req.json().catch(() => null)) as { job_description?: unknown } | null;
+-		const jobText = typeof body?.job_description === "string" ? body.job_description : "";
+-		if (!jobText.trim()) return malformed(c, "job_description required");
++		const { job_description } = await readJsonObject(c);
++		const jobText = typeof job_description === "string" ? job_description : "";
++		if (!jobText.trim()) throw new CairnError("malformed_input", "job_description required");
+ 
+@@ -28,3 +29,6 @@ export function mountAdminCvRoutes(app: Hono, deps: AdminCvDeps): void {
+ 		if (cv.derived_from_claim_ids.length === 0) {
+-			return malformed(c, "no claim that a CV can show shares a word with this job description");
++			throw new CairnError(
++				"malformed_input",
++				"no claim that a CV can show shares a word with this job description",
++			);
+ 		}
+@@ -33,6 +37 @@ export function mountAdminCvRoutes(app: Hono, deps: AdminCvDeps): void {
+ }
+-
+-function malformed(c: Context, message: string) {
+-	const err = new CairnError("malformed_input", message);
+-	return c.json({ error: err.toRpcError() }, 400);
+-}
+diff --git a/server/src/admin/endorsement.ts b/server/src/admin/endorsement.ts
+index eb8ddf2..a2fe6fe 100644
+--- a/server/src/admin/endorsement.ts
++++ b/server/src/admin/endorsement.ts
+@@ -5,3 +5,3 @@
+ // unauthenticated — the emailed challenge token is the credential.
+-import type { Hono, Context } from "hono";
++import type { Hono } from "hono";
+ import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
+@@ -11,4 +11,5 @@ import type { Mailer } from "../adapters/mailer.js";
+ import { handleEndorsementStart, handleEndorsementComplete } from "../verification/endorser.js";
+-import { CairnError } from "../mcp/errors.js";
++import { CairnError } from "../domain/errors.js";
+ import { requireAdmin } from "./auth.js";
++import { readJsonObject } from "./body.js";
+ 
+@@ -26,12 +27,7 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
+ 
+-	const requireVerifiedSubject = (c: Context): Response | undefined => {
++	const requireVerifiedSubject = (): void => {
+ 		const current = deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
+ 		if (!deps.subjects.isVerified(current)) {
+-			const err = new CairnError(
+-				"precondition_failed_verification",
+-				"subject verification required before solicitation",
+-			);
+-			return c.json({ error: err.toRpcError() }, 412);
++			throw new CairnError("precondition_failed_verification", "subject verification required before solicitation");
+ 		}
+-		return undefined;
+ 	};
+@@ -39,5 +35,4 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
+ 	app.post("/admin/api/endorsement/solicit", admin, async (c) => {
+-		const gate = requireVerifiedSubject(c);
+-		if (gate) return gate;
+-		const body = (await c.req.json().catch(() => ({}))) as {
++		requireVerifiedSubject();
++		const body = (await readJsonObject(c)) as {
+ 			endorser_email?: string;
+@@ -50,6 +45,3 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
+ 		);
+-		if (!result.ok) {
+-			const err = new CairnError("malformed_input", "endorser_email and value required");
+-			return c.json({ error: err.toRpcError() }, 400);
+-		}
++		if (!result.ok) throw new CairnError("malformed_input", "endorser_email and value required");
+ 		return c.json(result, 202);
+@@ -73,8 +65,5 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
+ 		const sol = deps.subjects.findEndorsementSolicitation(id);
+-		if (!sol) {
+-			const err = new CairnError("claim_not_found", "solicitation not found");
+-			return c.json({ error: err.toRpcError() }, 404);
+-		}
++		if (!sol) throw new CairnError("claim_not_found", "solicitation not found");
+ 		if (sol.state === "completed") {
+-			const err = new CairnError(
++			throw new CairnError(
+ 				"malformed_input",
+@@ -82,3 +71,2 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
+ 			);
+-			return c.json({ error: err.toRpcError() }, 400);
+ 		}
+diff --git a/server/src/admin/subject.ts b/server/src/admin/subject.ts
+index 96ef436..e3bc1af 100644
+--- a/server/src/admin/subject.ts
++++ b/server/src/admin/subject.ts
+@@ -9,3 +9,5 @@ import type { Mailer } from "../adapters/mailer.js";
+ import { handleSubjectVerifyStart, handleSubjectVerifyComplete } from "../verification/subject.js";
++import { CairnError } from "../domain/errors.js";
+ import { requireAdmin } from "./auth.js";
++import { readJsonObject } from "./body.js";
+ import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
+@@ -92,3 +94,3 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
+ 	app.post("/admin/api/subject/verify/start", admin, async (c) => {
+-		const body = (await c.req.json().catch(() => ({}))) as {
++		const body = (await readJsonObject(c)) as {
+ 			email?: string;
+@@ -99,2 +101,3 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
+ 		const result = await handleSubjectVerifyStart(deps, { email, method });
++		if (!result.ok) throw new CairnError("malformed_input", "email and a known method required");
+ 		pendingByCurrent.set(currentKey(), { email, method });
+@@ -106,3 +109,3 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
+ 		if (!pending) {
+-			return c.json({ error: "no pending verification" }, 400);
++			throw new CairnError("malformed_input", "no pending verification");
+ 		}
+@@ -113,5 +116,5 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
+ 	app.post("/admin/api/subject/change-email", admin, async (c) => {
+-		const body = (await c.req.json().catch(() => ({}))) as { new_email?: string };
++		const body = (await readJsonObject(c)) as { new_email?: string };
+ 		if (!body.new_email || typeof body.new_email !== "string") {
+-			return c.json({ error: "new_email required" }, 400);
++			throw new CairnError("malformed_input", "new_email required");
+ 		}
+@@ -134,3 +137,3 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
+ 	app.post("/admin/api/subject/verify/complete", async (c) => {
+-		const body = (await c.req.json().catch(() => ({}))) as { email?: string; code?: string };
++		const body = (await readJsonObject(c)) as { email?: string; code?: string };
+ 		const ok = completeAndMaybeCascade(body);
+diff --git a/server/src/admin/tokens.ts b/server/src/admin/tokens.ts
+index 9ac3454..a058377 100644
+--- a/server/src/admin/tokens.ts
++++ b/server/src/admin/tokens.ts
+@@ -3,3 +3,3 @@
+ // caller-overridable up to MAX_EXPIRY_MS in the future.
+-import type { Hono, Context } from "hono";
++import type { Hono } from "hono";
+ import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
+@@ -8,4 +8,5 @@ import type { SubjectRepo } from "../storage/subject.repo.js";
+ import type { TokensRepo } from "../storage/tokens.repo.js";
+-import { CairnError } from "../mcp/errors.js";
++import { CairnError } from "../domain/errors.js";
+ import { requireAdmin } from "./auth.js";
++import { readJsonObject } from "./body.js";
+ 
+@@ -28,6 +29,6 @@ export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
+ 
+-	const requireVerifiedSubject = (c: Context): Response | undefined => {
++	const requireVerifiedSubject = (): void => {
+ 		const current = deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
+ 		if (!deps.subjects.isVerified(current)) {
+-			const err = new CairnError(
++			throw new CairnError(
+ 				"precondition_failed_verification",
+@@ -35,5 +36,3 @@ export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
+ 			);
+-			return c.json({ error: err.toRpcError() }, 412);
+ 		}
+-		return undefined;
+ 	};
+@@ -41,5 +40,4 @@ export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
+ 	app.post("/admin/api/tokens", admin, async (c) => {
+-		const gate = requireVerifiedSubject(c);
+-		if (gate) return gate;
+-		const body = (await c.req.json().catch(() => ({}))) as {
++		requireVerifiedSubject();
++		const body = (await readJsonObject(c)) as {
+ 			expires_at?: string;
+@@ -54,15 +52,9 @@ export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
+ 			if (Number.isNaN(ms)) {
+-				const err = new CairnError("malformed_input", "expires_at must be an ISO 8601 timestamp");
+-				return c.json({ error: err.toRpcError() }, 400);
++				throw new CairnError("malformed_input", "expires_at must be an ISO 8601 timestamp");
+ 			}
+ 			if (ms <= now) {
+-				const err = new CairnError("malformed_input", "expires_at must be in the future");
+-				return c.json({ error: err.toRpcError() }, 400);
++				throw new CairnError("malformed_input", "expires_at must be in the future");
+ 			}
+ 			if (ms - now > MAX_EXPIRY_MS) {
+-				const err = new CairnError(
+-					"malformed_input",
+-					`expires_at must be within ${MAX_EXPIRY_MS / 86400_000} days`,
+-				);
+-				return c.json({ error: err.toRpcError() }, 400);
++				throw new CairnError("malformed_input", `expires_at must be within ${MAX_EXPIRY_MS / 86400_000} days`);
+ 			}
+diff --git a/server/src/app.ts b/server/src/app.ts
+index ed12e6f..5d57bef 100644
+--- a/server/src/app.ts
++++ b/server/src/app.ts
+@@ -3,2 +3,5 @@ import { Hono } from "hono";
+ import { cors } from "hono/cors";
++import { HTTPException } from "hono/http-exception";
++import { routePath } from "hono/route";
++import type { ContentfulStatusCode } from "hono/utils/http-status";
+ import type { Database } from "better-sqlite3";
+@@ -10,2 +13,3 @@ import type { Synthesizer } from "./adapters/synthesizer.js";
+ import { mountAdminRoutes } from "./admin/routes.js";
++import { CairnError, HTTP_STATUS } from "./domain/errors.js";
+ import { mountMatchRoutes } from "./match/routes.js";
+@@ -75,2 +79,21 @@ export function buildApp(deps: BuildAppDeps) {
+ 
++	// The one place that turns an error into an answer. Handlers throw CairnError for a refusal;
++	// anything else is a fault of the server: logged once, answered without its text.
++	app.onError((err, c) => {
++		// A refusal thrown by the framework (for example a body limit) carries its own answer.
++		if (err instanceof HTTPException) return err.getResponse();
++		// The path form of the MCP address carries the token, so only the route pattern is logged.
++		if (!(err instanceof CairnError)) {
++			deps.log({ event: "fault", method: c.req.method, route: routePath(c), error: err.stack ?? String(err) });
++		}
++		const known = err instanceof CairnError ? err : new CairnError("internal_error", "internal error");
++		const status = HTTP_STATUS[known.symbol] as ContentfulStatusCode;
++		const path = c.req.path;
++		if (path.startsWith("/mcp")) return c.json({ jsonrpc: "2.0", id: null, error: known.toRpcError() }, status);
++		if (path.startsWith("/admin/")) return c.json({ error: known.toRpcError() }, status);
++		// The public page speaks sentences, not codes.
++		const sentence = err instanceof CairnError ? err.message : "Something went wrong on our side. Please try again.";
++		return c.json({ error: sentence }, status);
++	});
++
+ 	// Each route group declares the fields it reads; all three get the same object.
+diff --git a/server/src/mcp/errors.ts b/server/src/domain/errors.ts
+similarity index 52%
+rename from server/src/mcp/errors.ts
+rename to server/src/domain/errors.ts
+index e5c47e2..06a4258 100644
+--- a/server/src/mcp/errors.ts
++++ b/server/src/domain/errors.ts
+@@ -15,6 +15,30 @@ export const ERROR_CODES = {
+ 	immutable_field: -32012,
++	mail_unavailable: -32013,
++	// JSON-RPC 2.0: a fault of the server itself, never of the caller.
++	internal_error: -32603,
+ } as const;
+ 
++// Codes of this server, not of the protocol, carry a namespace (spec §10.4).
++const isOwnCode = (code: number) => code <= -32010 && code >= -32099;
++
+ export type ErrorSymbol = keyof typeof ERROR_CODES;
+ 
++// The one place that picks an HTTP status for an error. MCP answers inside JSON-RPC keep HTTP 200.
++export const HTTP_STATUS: Record<ErrorSymbol, number> = {
++	token_invalid: 401,
++	token_expired: 401,
++	token_revoked: 401,
++	token_mismatch: 400,
++	claim_not_visible: 404,
++	claim_not_found: 404,
++	subject_unverified: 403,
++	malformed_input: 400,
++	rate_limited: 429,
++	unauthorized_admin: 401,
++	precondition_failed_verification: 412,
++	immutable_field: 409,
++	mail_unavailable: 503,
++	internal_error: 500,
++};
++
+ export class CairnError extends Error {
+@@ -35,3 +59,3 @@ export class CairnError extends Error {
+ 			message: this.message,
+-			data: { symbol: this.symbol, ...(this.data ?? {}) },
++			data: { symbol: this.symbol, ...(isOwnCode(this.code) && { namespace: "assay" }), ...(this.data ?? {}) },
+ 		};
+diff --git a/server/src/mcp/transport.ts b/server/src/mcp/transport.ts
+index 6b6ad18..7bc5691 100644
+--- a/server/src/mcp/transport.ts
++++ b/server/src/mcp/transport.ts
+@@ -13,3 +13,3 @@ import { clientIp } from "./client_ip.js";
+ import { extractToken } from "./auth.js";
+-import { CairnError } from "./errors.js";
++import { CairnError } from "../domain/errors.js";
+ import { handleQueryCareer } from "../tools/query_career.js";
+@@ -133,8 +133,3 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
+ 		const extracted = extractToken(c.req.raw);
+-		if (extracted.mismatch) {
+-			return c.json(
+-				rpcError(null, new CairnError("token_mismatch", "tokens disagree across transport forms")),
+-				400,
+-			);
+-		}
++		if (extracted.mismatch) throw new CairnError("token_mismatch", "tokens disagree across transport forms");
+ 
+@@ -143,7 +138,3 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
+ 		if (!deps.mcpPublic && (authResult instanceof CairnError || !authResult.authenticated)) {
+-			const err =
+-				authResult instanceof CairnError
+-					? authResult
+-					: new CairnError("token_invalid", "this server requires a token");
+-			return c.json(rpcError(null, err), 401);
++			throw authResult instanceof CairnError ? authResult : new CairnError("token_invalid", "this server requires a token");
+ 		}
+diff --git a/server/src/resources/identity.ts b/server/src/resources/identity.ts
+index 4f32d48..e95c83c 100644
+--- a/server/src/resources/identity.ts
++++ b/server/src/resources/identity.ts
+@@ -1,3 +1,3 @@
+ // §10.2.1 — identity resource.
+-import { CairnError } from "../mcp/errors.js";
++import { CairnError } from "../domain/errors.js";
+ import type { McpRouteDeps } from "../mcp/transport.js";
+diff --git a/server/src/storage/claims.repo.ts b/server/src/storage/claims.repo.ts
+index b99f266..ca98014 100644
+--- a/server/src/storage/claims.repo.ts
++++ b/server/src/storage/claims.repo.ts
+@@ -2,2 +2,3 @@
+ import type { Database } from "better-sqlite3";
++import { CairnError } from "../domain/errors.js";
+ import type { Claim } from "../domain/types.js";
+@@ -12,3 +13,3 @@ export class ClaimsRepo {
+ 		if (body.length > MAX_CLAIM_BYTES) {
+-			throw new Error(`claim ${claim.claim_id} exceeds size limit (${body.length} > ${MAX_CLAIM_BYTES})`);
++			throw new CairnError("malformed_input", `claim ${claim.claim_id} exceeds size limit (${body.length} > ${MAX_CLAIM_BYTES})`);
+ 		}
+@@ -100,4 +101,8 @@ export class ClaimsRepo {
+ 		}
++		// The number goes into the SQL text, so only a positive whole number may pass.
++		if (opts.limit !== undefined && !(Number.isSafeInteger(opts.limit) && opts.limit > 0)) {
++			throw new CairnError("malformed_input", "limit must be a positive whole number");
++		}
+ 		const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+-		const limitClause = opts.limit ? `LIMIT ${Number(opts.limit)}` : "";
++		const limitClause = opts.limit === undefined ? "" : `LIMIT ${opts.limit}`;
+ 		const rows = this.db
+@@ -116,3 +121,3 @@ export function decodeCursor(cursor: string): { created_at: string; claim_id: st
+ 	const idx = decoded.indexOf("|");
+-	if (idx === -1) throw new Error("invalid cursor");
++	if (idx === -1) throw new CairnError("malformed_input", "invalid cursor");
+ 	return { created_at: decoded.slice(0, idx), claim_id: decoded.slice(idx + 1) };
+diff --git a/server/src/tools/get_claim.ts b/server/src/tools/get_claim.ts
+index 9713a14..5bd0de9 100644
+--- a/server/src/tools/get_claim.ts
++++ b/server/src/tools/get_claim.ts
+@@ -2,3 +2,3 @@
+ import { z } from "zod";
+-import { CairnError } from "../mcp/errors.js";
++import { CairnError } from "../domain/errors.js";
+ import type { ToolContext } from "../mcp/transport.js";
+diff --git a/server/src/tools/list_claims.ts b/server/src/tools/list_claims.ts
+index b305658..59daa7e 100644
+--- a/server/src/tools/list_claims.ts
++++ b/server/src/tools/list_claims.ts
+@@ -2,3 +2,3 @@
+ import { z } from "zod";
+-import { CairnError } from "../mcp/errors.js";
++import { CairnError } from "../domain/errors.js";
+ import type { ToolContext } from "../mcp/transport.js";
+diff --git a/server/src/tools/query_career.ts b/server/src/tools/query_career.ts
+index 732fcfa..4a34bbc 100644
+--- a/server/src/tools/query_career.ts
++++ b/server/src/tools/query_career.ts
+@@ -2,3 +2,3 @@
+ import { z } from "zod";
+-import { CairnError } from "../mcp/errors.js";
++import { CairnError } from "../domain/errors.js";
+ import type { ToolContext } from "../mcp/transport.js";

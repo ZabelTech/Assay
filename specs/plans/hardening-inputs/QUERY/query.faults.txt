@@ -1,0 +1,184 @@
+Planted faults, replayed in planning on the prototype. Each one turned the named case red.
+The search texts match the prototype only. Plant each fault again in your own code, see the named case fail,
+restore the file, and report the fault in the hand-over as: file, exact search text that occurs once, replacement,
+test file that must fail. Do not commit this file, and commit no list of faults.
+
+Q01 no visibility filter
+  file:    server/src/tools/query_career.ts
+  search:  "const visible = filterByVisibility(all, { authenticated: ctx.auth.authenticated });"
+  replace: "const visible = all;"
+  red:     server/test/integration/tools/query_career.test.ts, case "hides a permissioned or private claim that matches the question"
+
+Q02 everything when no claim matched
+  file:    server/src/tools/query_career.ts
+  search:  "if (output.length === 0) return { claims: [], visible_claims_by_type: countByType(visible) };"
+  replace: "if (output.length === 0) return { claims: visible };"
+  red:     server/test/integration/tools/query_career.test.ts, case "returns no claim when no word of the question occurs in the profile"
+
+Q03 everything when only function words
+  file:    server/src/tools/query_career.ts
+  search:  ".filter((m) => m.hits > 0)"
+  replace: ".filter((m) => m.hits > 0 || terms.length === 0)"
+  red:     server/test/integration/tools/query_career.test.ts, case "returns no claim when the question holds only function words"
+
+Q04 max_claims not applied
+  file:    server/src/tools/query_career.ts
+  search:  "const capped = max_claims ? output.slice(0, max_claims) : output;"
+  replace: "const capped = output;"
+  red:     server/test/integration/tools/query_career.test.ts, case "keeps the best matches when max_claims cuts the list"
+
+Q05 no sort by hits
+  file:    server/src/tools/query_career.ts
+  search:  ".sort((a, b) => b.hits - a.hits)"
+  replace: ""
+  red:     server/test/integration/tools/query_career.test.ts, case "keeps the best matches when max_claims cuts the list"
+
+Q06 no function-word filter
+  file:    server/src/tools/query_career.ts
+  search:  ".filter((t) => !STOP_WORDS.has(t))"
+  replace: ""
+  red:     server/test/integration/tools/query_career.test.ts, case "returns no claim when the question holds only function words"
+
+Q07a no length limit on question
+  file:    server/src/tools/query_career.ts
+  search:  "information_needed: z.string().min(1).max(MAX_QUERY_CHARS),"
+  replace: "information_needed: z.string().min(1),"
+  red:     server/test/integration/tools/query_career.test.ts, case "rejects text longer than the limit that tools/list advertises"
+
+Q07b no length limit on role_context
+  file:    server/src/tools/query_career.ts
+  search:  "role_context: z.string().max(MAX_QUERY_CHARS).optional(),"
+  replace: "role_context: z.string().optional(),"
+  red:     server/test/integration/tools/query_career.test.ts, case "rejects text longer than the limit that tools/list advertises"
+
+Q08 match on JSON text of value
+  file:    server/src/tools/query_career.ts
+  search:  "const words = wordRuns(claim.value, 1);"
+  replace: "const words = wordRuns(JSON.stringify(claim.value), 1);"
+  red:     server/test/integration/tools/query_career.test.ts, case "does not match the property names of a claim value"
+
+Q09 substring match
+  file:    server/src/tools/query_career.ts
+  search:  "terms.filter((t) => words.has(t)).length"
+  replace: "terms.filter((t) => [...words].some((w) => w.includes(t))).length"
+  red:     server/test/integration/tools/query_career.test.ts, case "matches whole words, not parts of words"
+
+Q10 ASCII-only words of the question
+  file:    server/src/tools/query_career.ts
+  search:  "[...wordRuns(question, 1)]"
+  replace: "(question.toLowerCase().match(/[a-z0-9]+/g) ?? [])"
+  red:     server/test/integration/tools/query_career.test.ts, case "matches words outside ASCII as whole words"
+
+Q11 drop words under three letters
+  file:    server/src/tools/query_career.ts
+  search:  ".filter((t) => !STOP_WORDS.has(t))"
+  replace: ".filter((t) => !STOP_WORDS.has(t) && t.length >= 3)"
+  red:     server/test/integration/tools/query_career.test.ts, case "matches a skill of two letters"
+
+Q12 consulted = returned
+  file:    server/src/tools/query_career.ts
+  search:  "claim_ids_consulted: visible.map((c) => c.claim_id),"
+  replace: "claim_ids_consulted: capped.map((c) => c.claim_id),"
+  red:     server/test/integration/tools/query_career.test.ts, case "records every visible claim as consulted, and the returned ones as returned"
+
+Q13 role_context selects
+  file:    server/src/tools/query_career.ts
+  search:  "selectByWords(information_needed, visible)"
+  replace: "selectByWords(`${information_needed} ${parsed.data.client?.role_context ?? \"\"}`, visible)"
+  red:     server/test/integration/tools/query_career.test.ts, case "does not use client.role_context to select claims or to widen visibility"
+
+Q14 advertised length limit differs
+  file:    server/src/mcp/transport.ts
+  search:  "information_needed: { type: \"string\", minLength: 1, maxLength: MAX_QUERY_CHARS }"
+  replace: "information_needed: { type: \"string\", minLength: 1, maxLength: MAX_QUERY_CHARS + 1 }"
+  red:     server/test/integration/tools/query_career.test.ts, case "rejects text longer than the limit that tools/list advertises"
+
+Q15 max_claims advertised as number
+  file:    server/src/mcp/transport.ts
+  search:  "max_claims: { type: \"integer\", minimum: 1, maximum: MAX_CLAIMS }"
+  replace: "max_claims: { type: \"number\", minimum: 1, maximum: MAX_CLAIMS }"
+  red:     server/test/integration/tools/query_career.test.ts, case "enforces the max_claims range that tools/list advertises"
+
+Q16 free-text field beside claims
+  file:    server/src/tools/query_career.ts
+  search:  "return { claims: capped };"
+  replace: "return { claims: capped, summary: information_needed };"
+  red:     server/test/integration/tools/query_career.test.ts, case "returns only a list of claims, no answer, summary or confidence"
+
+Q17 function-word list reduced to the
+  file:    server/src/tools/query_career.ts
+  search:  "\"a an and any are as at be by can did do does for from has have he her him his how i in is it me my of on or our she that the their them they this to was we what when where which who with you your\".split("
+  replace: "\"the\".split("
+  red:     server/test/integration/tools/query_career.test.ts, case "returns no claim when the question holds only function words"
+
+Q18 description promises an answer
+  file:    server/src/mcp/transport.ts
+  search:  "A returned claim is a word match, not a judgement that it answers the question. "
+  replace: ""
+  red:     server/test/integration/tools/query_career.test.ts, case "describes itself as keyword search and points to list_claims"
+
+Q19 max_claims limit differs from advertised
+  file:    server/src/tools/query_career.ts
+  search:  "max_claims: z.number().int().positive().max(MAX_CLAIMS).optional(),"
+  replace: "max_claims: z.number().int().positive().max(100).optional(),"
+  red:     server/test/integration/tools/query_career.test.ts, case "enforces the max_claims range that tools/list advertises"
+
+Q20 a returned claim is not the stored one
+  file:    server/src/tools/query_career.ts
+  search:  ".map((m) => m.claim);"
+  replace: ".map((m) => ({ ...m.claim, subject: \"\" }));"
+  red:     server/test/integration/tools/query_career.test.ts, case "writes no claim of its own and does not repeat the caller's words"
+
+Q21 the description loses the sentence on English function words
+  file:    server/src/mcp/transport.ts
+  search:  " Function words of English are ignored, so a question in another language also matches on its function words."
+  replace: ""
+  red:     server/test/integration/tools/query_career.test.ts, case "describes itself as keyword search and points to list_claims"
+
+Q22 the type of a claim is not matched
+  file:    server/src/tools/query_career.ts
+  search:  "for (const word of typeWords(claim.type)) words.add(word);"
+  replace: ""
+  red:     server/test/integration/tools/query_career.test.ts, case "maps a word that names a claim type to the claims of that type"
+
+Q23 no plural
+  file:    server/src/tools/query_career.ts
+  search:  "return names.flatMap((name) => [name, `${name}s`]);"
+  replace: "return names;"
+  red:     server/test/integration/tools/query_career.test.ts, case "maps a word that names a claim type to the claims of that type"
+
+Q24 a talk is no publication
+  file:    server/src/tools/query_career.ts
+  search:  "const names = type === \"publication\" ? [type, \"talk\"] : [type];"
+  replace: "const names = [type];"
+  red:     server/test/integration/tools/query_career.test.ts, case "maps a word that names a claim type to the claims of that type"
+
+Q25 the counts include hidden claims
+  file:    server/src/tools/query_career.ts
+  search:  "visible_claims_by_type: countByType(visible)"
+  replace: "visible_claims_by_type: countByType(all)"
+  red:     server/test/integration/tools/query_career.test.ts, case "says how many claims of each type the caller can read when nothing matches"
+
+Q26 no counts when nothing matches
+  file:    server/src/tools/query_career.ts
+  search:  "if (output.length === 0) return { claims: [], visible_claims_by_type: countByType(visible) };"
+  replace: ""
+  red:     server/test/integration/tools/query_career.test.ts, case "says how many claims of each type the caller can read when nothing matches"
+
+Q27 counts beside the matches too
+  file:    server/src/tools/query_career.ts
+  search:  "return { claims: capped };"
+  replace: "return { claims: capped, visible_claims_by_type: countByType(visible) };"
+  red:     server/test/integration/tools/query_career.test.ts, case "says how many claims of each type the caller can read when nothing matches"
+
+Q28 pronouns are searched for
+  file:    server/src/tools/query_career.ts
+  search:  "or our she that"
+  replace: "or our that"
+  red:     server/test/integration/tools/query_career.test.ts, case "returns no claim when the question holds only function words"
+
+Q29 the description does not name the counts
+  file:    server/src/mcp/transport.ts
+  search:  "; visible_claims_by_type then says how many claims of each type you can read with list_claims and its type argument"
+  replace: "; use list_claims"
+  red:     server/test/integration/tools/query_career.test.ts, case "describes itself as keyword search and points to list_claims"

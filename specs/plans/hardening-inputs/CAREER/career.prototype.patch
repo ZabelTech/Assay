@@ -1,0 +1,86 @@
+Prototype of `cairn career export`, on top of the command table of CLI. Read it, do not apply it: the files look
+different on your tree. With it the 13 cases of career.control.test.ts pass, and 11 planted faults each turn one red.
+`currentSubject` is the accessor of the prototype: use the one source for the subject that your tree has.
+
+--- /dev/null
++++ b/server/src/domain/career.ts
+@@ -0,0 +1,28 @@
++// §5 — the career object: everything this server would serve one caller, as one document.
++import type { Career, Claim } from "./types.js";
++import { CAIRN_V0_CONTEXT, parseCareer } from "./validators.js";
++import { filterByVisibility } from "./visibility.js";
++
++export const CAREER_LEVELS = ["public", "permissioned"] as const;
++export type CareerLevel = (typeof CAREER_LEVELS)[number];
++
++// The filter is the one MCP uses, so the file never holds more than `list_claims` gives a caller
++// without a token ("public") or with one ("permissioned"). Confidential and private claims are never in it.
++export function buildCareer(
++	subject: string,
++	claims: Claim[],
++	level: CareerLevel,
++	now: number,
++): Career {
++	const shown = filterByVisibility(claims, { authenticated: level === "permissioned" });
++	return parseCareer({
++		"@context": ["https://schema.org", CAIRN_V0_CONTEXT],
++		schema_version: "cairn/0.1",
++		subject,
++		// The newest change of a claim in the document. An empty profile has none, and the field is required.
++		updated_at: new Date(
++			shown.length > 0 ? Math.max(...shown.map((c) => Date.parse(c.updated_at))) : now,
++		).toISOString(),
++		claims: shown,
++	});
++}
++++ b/server/src/domain/validators.ts
+@@ -11,7 +11,7 @@
+ 	.refine((v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), { message: "must be an email address" });
+ 
+ // §5 — Cairn v0 context MUST be present.
+-const CAIRN_V0_CONTEXT = "https://cairn.dev/schemas/v0";
++export const CAIRN_V0_CONTEXT = "https://cairn.dev/schemas/v0";
+ 
+ // §8 — evidence types.
+ const sha256Z = z.string().regex(/^sha256:[0-9a-f]{64}$/);
++++ b/server/src/cli/index.ts
+@@ -32,6 +32,7 @@
+ import { ZodError } from "zod";
+ import { MAX_EXPIRY_MS } from "../admin/tokens.js";
+ import { type Config, loadConfig } from "../config.js";
++import { CAREER_LEVELS, buildCareer } from "../domain/career.js";
+ import type { Claim } from "../domain/types.js";
+ import { parseClaim } from "../domain/validators.js";
+ import { wordRuns } from "../match/disclosure.js";
+@@ -286,6 +287,31 @@
+ 		},
+ 	},
+ 	{
++		name: "career export",
++		synopsis: "[--level public|permissioned]",
++		help: "the career object of the spec, as one JSON document; for a backup use claim export",
++		args: [],
++		flags: ["level"],
++		run(ctx, _args, flags) {
++			const level = CAREER_LEVELS.find((l) => l === (flags.level ?? "public"));
++			if (!level) fail(`--level must be ${CAREER_LEVELS.join(" or ")}, got "${flags.level}"`);
++			const subject = currentSubject(ctx);
++			if (!new SubjectRepo(ctx.db).isVerified(subject)) {
++				fail(`${subject} is not verified, so nothing may be handed out; see cairn subject verify`);
++			}
++			const all = new ClaimsRepo(ctx.db).list();
++			const career = buildCareer(subject, all, level, ctx.now());
++			ctx.out(JSON.stringify(career, null, 2));
++			// Without ids or text: the caller may be copying this output.
++			ctx.note(`${career.claims.length} of ${all.length} claims written, level ${level}`);
++			if (level === "permissioned") {
++				ctx.note(
++					"this file holds what a reader token opens; it does not expire and cannot be revoked",
++				);
++			}
++		},
++	},
++	{
+ 		name: "claim import",
+ 		synopsis: "<claims.json | ->",
+ 		help: "what claim export wrote; inserts or updates by claim_id",

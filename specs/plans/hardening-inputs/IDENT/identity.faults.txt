@@ -1,0 +1,89 @@
+Planted faults, replayed in planning on the prototype. Each one turned the named case red.
+The search texts match the prototype only. Plant each fault again in your own code, see the named case fail,
+restore the file, and report the fault in the hand-over as: file, exact search text that occurs once, replacement,
+test file that must fail. Do not commit this file, and commit no list of faults.
+
+I01 identity read with a token writes no row
+  file:    server/src/resources/identity.ts
+  search:  "\tctx.deps.audit.record({"
+  replace: "\tvoid ({"
+  red:     server/test/integration/identity-read.test.ts, case "records a token holder's read"
+
+I02 identity read without a token writes a row
+  file:    server/src/mcp/transport.ts
+  search:  "const audit = auth.token_id ? deps.audit : ({ record: () => {} } as unknown as typeof deps.audit);"
+  replace: "const audit = deps.audit;"
+  red:     server/test/integration/identity-read.test.ts, case "writes no row for a read without a token"
+
+I03 hidden identity claim answers claim_not_found
+  file:    server/src/resources/identity.ts
+  search:  "if (all.length > 0) throw new CairnError(\"claim_not_visible\""
+  replace: "if (all.length < 0) throw new CairnError(\"claim_not_visible\""
+  red:     server/test/integration/identity-read.test.ts, case "tells a hidden identity claim from a missing one"
+
+I04 hidden identity claim served without a token
+  file:    server/src/resources/identity.ts
+  search:  "const claim = filterByVisibility(all, ctx.auth)[0];"
+  replace: "const claim = all[0];"
+  red:     server/test/integration/identity-read.test.ts, case "tells a hidden identity claim from a missing one"
+
+I05 identity row carries the caller id
+  file:    server/src/mcp/transport.ts
+  search:  "return readIdentityResource({ deps: { ...deps, subject: currentSubject, audit }, auth, requestId });"
+  replace: "return readIdentityResource({ deps: { ...deps, subject: currentSubject, audit }, auth, requestId: String(payload.id) });"
+  red:     server/test/integration/identity-read.test.ts, case "records a token holder's read"
+
+I06 identity row names another tool
+  file:    server/src/resources/identity.ts
+  search:  "tool: \"resource:identity\","
+  replace: "tool: \"get_claim\","
+  red:     server/test/integration/identity-read.test.ts, case "records a token holder's read"
+
+I07 identity read not limited
+  file:    server/src/mcp/transport.ts
+  search:  "\t\tif (returnsClaimData(payload)) {\n\t\t\tconst check"
+  replace: "\t\tif (payload.method === \"tools/call\") {\n\t\t\tconst check"
+  red:     server/test/integration/identity-read.test.ts, case "limits the identity read like a tool call"
+
+I08 one bucket for every caller
+  file:    server/src/mcp/transport.ts
+  search:  "const rateKey = auth.token_id ?? `anon:${ip}`;"
+  replace: "const rateKey = `anon:${ip}`;"
+  red:     server/test/integration/identity-read.test.ts, case "limits the identity read of a caller without a token"
+
+I09 list_claims limit advertised as number
+  file:    server/src/mcp/transport.ts
+  search:  "limit: { type: \"integer\", minimum: 1, maximum: 500 },"
+  replace: "limit: { type: \"number\" },"
+  red:     server/test/integration/identity-read.test.ts, case "enforces the list_claims limit"
+
+I10 advertised list_claims maximum differs
+  file:    server/src/mcp/transport.ts
+  search:  "limit: { type: \"integer\", minimum: 1, maximum: 500 },"
+  replace: "limit: { type: \"integer\", minimum: 1, maximum: 1000 },"
+  red:     server/test/integration/identity-read.test.ts, case "enforces the list_claims limit"
+
+I11 advertised list_claims minimum differs
+  file:    server/src/mcp/transport.ts
+  search:  "limit: { type: \"integer\", minimum: 1, maximum: 500 },"
+  replace: "limit: { type: \"integer\", minimum: 0, maximum: 500 },"
+  red:     server/test/integration/identity-read.test.ts, case "enforces the list_claims limit"
+
+I12 get_claim id advertised without minLength
+  file:    server/src/mcp/transport.ts
+  search:  "properties: { claim_id: { type: \"string\", minLength: 1 } },"
+  replace: "properties: { claim_id: { type: \"string\" } },"
+  red:     server/test/integration/identity-read.test.ts, case "enforces the get_claim id length"
+
+I13 get_claim accepts an empty id
+  file:    server/src/tools/get_claim.ts
+  search:  "const ArgsZ = z.object({ claim_id: z.string().min(1) });"
+  replace: "const ArgsZ = z.object({ claim_id: z.string() });"
+  red:     server/test/integration/identity-read.test.ts, case "enforces the get_claim id length"
+
+I14 a refused identity read is recorded
+  file:    server/src/mcp/transport.ts
+  search:  "\t\t\t\tif (!auth.token_id) deps.ipGuard.recordViolation(ip);"
+  replace: "\t\t\t\tif (!auth.token_id) deps.ipGuard.recordViolation(ip);\n\t\t\t\telse deps.audit.record({ request_id: requestId, token_id: auth.token_id, timestamp: new Date().toISOString(), tool: \"resource:identity\", claim_ids_returned: [] });"
+  red:     server/test/integration/identity-read.test.ts, case "limits the identity read like a tool call"
+

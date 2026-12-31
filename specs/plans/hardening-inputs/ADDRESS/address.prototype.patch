@@ -1,0 +1,89 @@
+Prototype of the address rule, made during planning. It is a starting point, not the result.
+
+A unified diff against server/src of the tree of 2026-12-30, before every earlier task of the plan. It
+may not apply to your tree. With it the tests of address.control.test.ts and
+mailer-recipient.control.test.ts pass, `tsc --noEmit` passes, and no existing test fails.
+
+What is missing: your linter refuses the control characters in the class LOCAL_FORBIDDEN; give the
+reason on the same line, as the tree does elsewhere. The brief wins where the two differ.
+
+diff --git a/server/src/adapters/mailer.ts b/server/src/adapters/mailer.ts
+index 9f3f4c5..fb28fa0 100644
+--- a/server/src/adapters/mailer.ts
++++ b/server/src/adapters/mailer.ts
+@@ -1,5 +1,6 @@
+ // Mailer adapter. CaptureMailer used in tests; SmtpMailer in production.
+ import nodemailer from "nodemailer";
++import { parseEmail } from "../domain/address.js";
+ 
+ export interface CapturedEmail {
+ 	to: string;
+@@ -26,6 +27,13 @@ export function assertSafeMailHeaders(email: CapturedEmail): void {
+ 			throw new Error(`mail ${field} contains a forbidden CR/LF/NUL byte`);
+ 		}
+ 	}
++	// The mail library accepts lists, comments and display names in `to` and mails only a part of
++	// the string. The recipient must be one plain address, by the rule used where addresses enter.
++	try {
++		parseEmail(email.to);
++	} catch {
++		throw new Error("mail to must be one plain address");
++	}
+ }
+ 
+ export class CaptureMailer implements Mailer {
+diff --git a/server/src/domain/address.ts b/server/src/domain/address.ts
+new file mode 100644
+index 0000000..7998ffb
+--- /dev/null
++++ b/server/src/domain/address.ts
+@@ -0,0 +1,18 @@
++// The one rule for a mail address: exactly one @, a domain of at least two DNS labels, and a local part
++// without the characters that a mail library reads as a list, a comment, a route or a display name.
++const LOCAL_FORBIDDEN = /[\s\x00-\x1f\x7f,;:<>()\[\]"\\/]/;
++const LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
++
++// Throws when the input is not one plain address. Returns the address in lower case.
++export function parseEmail(input: unknown): string {
++	const refuse = () => new Error("must be one plain email address");
++	if (typeof input !== "string") throw refuse();
++	const at = input.indexOf("@");
++	if (at < 1 || at !== input.lastIndexOf("@")) throw refuse();
++	const local = input.slice(0, at);
++	const domain = input.slice(at + 1).toLowerCase();
++	if (local.length > 64 || LOCAL_FORBIDDEN.test(local)) throw refuse();
++	const labels = domain.split(".");
++	if (domain.length > 253 || labels.length < 2 || !labels.every((l) => LABEL.test(l))) throw refuse();
++	return `${local.toLowerCase()}@${domain}`;
++}
+diff --git a/server/src/domain/validators.ts b/server/src/domain/validators.ts
+index c3c5259..af2550f 100644
+--- a/server/src/domain/validators.ts
++++ b/server/src/domain/validators.ts
+@@ -1,13 +1,21 @@
+ // Zod schemas mirroring the spec. Validation failures become -32008 malformed_input upstream.
+ // Spec sections cited per schema.
+ import { z } from "zod";
++import { parseEmail } from "./address.js";
+ import type { Attestation, Career, Claim, Evidence } from "./types.js";
+ 
+-// §4 — subject identifier MUST be an email.
+-const emailZ = z
+-	.string()
+-	.min(3)
+-	.refine((v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), { message: "must be an email address" });
++// §4 — subject identifier MUST be an email. Validates only: a stored subject keeps its spelling.
++const emailZ = z.string().refine(
++	(v) => {
++		try {
++			parseEmail(v);
++			return true;
++		} catch {
++			return false;
++		}
++	},
++	{ message: "must be an email address" },
++);
+ 
+ // §5 — Cairn v0 context MUST be present.
+ const CAIRN_V0_CONTEXT = "https://cairn.dev/schemas/v0";

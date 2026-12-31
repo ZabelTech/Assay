@@ -1,0 +1,683 @@
+Prototype of the endorsement link, made during planning. It is a starting point, not the result.
+
+A unified diff against server/src of the tree of 2026-12-30 with the prototypes of the address rule and
+of the subject link applied. It does not apply to your tree. Read it for the shape.
+
+What was run against it: the 23 tests of endorse.controls.test.ts and the 24 of the subject link pass,
+`tsc --noEmit` passes, and each of the 35 faults in endorse.faults.json makes a named test fail.
+
+What is wrong with it for your tree, on purpose:
+- The column `completed_at` of `endorsement_challenges` was added by hand in the trial. The migration
+  step is missing here.
+- ClaimsRepo.check is a STAND-IN for the checks that ClaimsRepo.insert applies on your tree.
+- `mailOff(c)` and the hand-built answers: on your tree the handler throws a CairnError.
+- Routes call Date.now() and read deps.defaultSubject, as in the patch of the subject link.
+- It ports no existing test and does not touch the list of open admin routes.
+- The brief wins where the two differ.
+
+diff -ruN a/server/src/admin/endorsement.ts b/server/src/admin/endorsement.ts
+--- a/server/src/admin/endorsement.ts
++++ b/server/src/admin/endorsement.ts
+@@ -1,28 +1,42 @@
+ // #7 endorsement state model + verification gate. Two-state model only: `pending` and
+-// `completed`. No `expired` or `declined` per #7.
++// `completed`. No `expired` or `declined` per #7. An open request ends with its link.
+ //
+-// Solicitation requires completed subject verification (-32011 otherwise). Completion is
+-// unauthenticated — the emailed challenge token is the credential.
+-import type { Hono, Context } from "hono";
++// Solicitation requires completed subject verification (-32011 otherwise). Confirmation is
++// public: the mailed challenge is the credential. GET shows a page, only POST acts.
++import type { Context, Hono } from "hono";
++import { bodyLimit } from "hono/body-limit";
++import type { Database } from "better-sqlite3";
++import type { Mailer } from "../adapters/mailer.js";
++import { CairnError } from "../mcp/errors.js";
++import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
+ import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
+ import type { ClaimsRepo } from "../storage/claims.repo.js";
+ import type { SubjectRepo } from "../storage/subject.repo.js";
+-import type { Mailer } from "../adapters/mailer.js";
+-import { handleEndorsementStart, handleEndorsementComplete } from "../verification/endorser.js";
+-import { CairnError } from "../mcp/errors.js";
++import {
++	completeEndorsement,
++	endorsementAudience,
++	previewEndorsement,
++	resolicitEndorsement,
++	solicitEndorsement,
++} from "../verification/endorser.js";
+ import { requireAdmin } from "./auth.js";
++import { CONFIRM_MAX_BODY_BYTES, confirmPage, mailOff } from "./subject.js";
+ 
+ export interface AdminEndorsementDeps {
++	db: Database;
+ 	adminTokens: AdminTokensRepo;
++	adminAudit: AdminAuditRepo;
+ 	subjects: SubjectRepo;
+ 	claims: ClaimsRepo;
+-	mailer: Mailer;
++	// Undefined when the server has no mail settings. Routes that send mail answer 503 then.
++	mailer: Mailer | undefined;
+ 	operatorUrl: string;
+ 	defaultSubject: string;
+ }
+ 
+ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDeps): void {
+ 	const admin = requireAdmin(deps.adminTokens);
++	const completeDeps = { ...deps, subject: deps.defaultSubject };
+ 
+ 	const requireVerifiedSubject = (c: Context): Response | undefined => {
+ 		const current = deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
+@@ -37,22 +51,18 @@
+ 	};
+ 
+ 	app.post("/admin/api/endorsement/solicit", admin, async (c) => {
++		const mailer = deps.mailer;
++		if (!mailer) return mailOff(c);
+ 		const gate = requireVerifiedSubject(c);
+ 		if (gate) return gate;
+-		const body = (await c.req.json().catch(() => ({}))) as {
+-			endorser_email?: string;
+-			endorser_name?: string;
+-			value?: unknown;
+-		};
+-		const result = await handleEndorsementStart(
+-			{ ...deps, subject: deps.defaultSubject },
+-			body,
+-		);
+-		if (!result.ok) {
+-			const err = new CairnError("malformed_input", "endorser_email and value required");
+-			return c.json({ error: err.toRpcError() }, 400);
++		const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
++		try {
++			const result = await solicitEndorsement({ ...deps, mailer, subject: deps.defaultSubject }, body, Date.now());
++			return c.json({ ok: true, ...result }, 202);
++		} catch (err) {
++			if (err instanceof CairnError && err.symbol === "malformed_input") return c.json({ error: err.toRpcError() }, 400);
++			throw err;
+ 		}
+-		return c.json(result, 202);
+ 	});
+ 
+ 	app.get("/admin/api/endorsement", admin, (c) => {
+@@ -64,11 +74,14 @@
+ 				endorser_name: r.endorser_name ?? undefined,
+ 				state: r.state,
+ 				solicited_at: r.solicited_at,
++				link_expires_at: r.state === "pending" ? r.link_expires_at : undefined,
+ 			})),
+ 		});
+ 	});
+ 
+ 	app.post("/admin/api/endorsement/:solicitation_id/resolicit", admin, async (c) => {
++		const mailer = deps.mailer;
++		if (!mailer) return mailOff(c);
+ 		const id = c.req.param("solicitation_id");
+ 		const sol = deps.subjects.findEndorsementSolicitation(id);
+ 		if (!sol) {
+@@ -82,25 +95,47 @@
+ 			);
+ 			return c.json({ error: err.toRpcError() }, 400);
+ 		}
+-		const currentSubject = deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
+-		const link = `${deps.operatorUrl}/admin/api/endorsement/complete?challenge=${sol.challenge}`;
+-		await deps.mailer.send({
+-			to: sol.endorser_email,
+-			subject: `Confirm endorsement for ${currentSubject} (reminder)`,
+-			body: `Reminder: you have been asked to endorse ${currentSubject}.\n\nConfirm: ${link}\n`,
+-		});
++		await resolicitEndorsement({ ...deps, mailer, subject: deps.defaultSubject }, sol, Date.now());
+ 		return c.json({ ok: true }, 202);
+ 	});
+ 
+-	// Unauthenticated completion — the challenge in the URL is the credential. Preserved
+-	// from the original transport.ts wiring; same handler.
+-	app.get("/admin/api/endorsement/complete", (c) => {
+-		const challenge = c.req.query("challenge");
+-		const discloseLocal = c.req.query("disclose_local") === "1";
+-		const ok = handleEndorsementComplete(
+-			{ ...deps, subject: deps.defaultSubject },
+-			{ challenge, discloseLocal },
+-		);
+-		return c.json({ ok }, ok ? 200 : 400);
++	// The mailed link. Public: the challenge is the credential. GET and HEAD change nothing.
++	app.get("/verify/endorsement", (c) => {
++		const challenge = c.req.query("challenge") ?? "";
++		const pending = previewEndorsement(completeDeps, challenge, Date.now());
++		if (!pending) {
++			return confirmPage(c, 400, {
++				title: "This link no longer works",
++				lines: ["It was used, replaced by a newer one, or is older than 30 days. Ask the sender for a new link."],
++			});
++		}
++		return confirmPage(c, 200, {
++			title: `Endorsement for ${pending.subject}`,
++			lines: [
++				`You have been asked to endorse ${pending.subject}.`,
++				`If you press the button, the text below is recorded with your mail domain (${pending.domain}). Nothing is recorded before you press it.`,
++				endorsementAudience(pending.subject),
++			],
++			rows: pending.rows,
++			form: {
++				action: "/verify/endorsement",
++				challenge,
++				button: "Confirm this endorsement",
++				checkbox: { name: "disclose_local", label: `Also show the part of my address in front of @${pending.domain}` },
++			},
++		});
++	});
++
++	app.post("/verify/endorsement", bodyLimit({ maxSize: CONFIRM_MAX_BODY_BYTES }), async (c) => {
++		const form = await c.req.parseBody();
++		const challenge = typeof form.challenge === "string" ? form.challenge : "";
++		const outcome = completeEndorsement(completeDeps, { challenge, discloseLocal: form.disclose_local === "1" }, Date.now());
++		if (outcome === "done") {
++			return confirmPage(c, 200, { title: "Endorsement recorded", lines: ["Thank you. You can close this page."] });
++		}
++		return confirmPage(c, 400, {
++			title: outcome === "dead" ? "This link no longer works" : "This endorsement could not be recorded",
++			lines: ["Nothing was recorded. Ask the sender for a new request."],
++		});
+ 	});
+ }
+diff -ruN a/server/src/admin/routes.ts b/server/src/admin/routes.ts
+--- a/server/src/admin/routes.ts
++++ b/server/src/admin/routes.ts
+@@ -95,15 +95,12 @@
+ 	});
+ 
+ 	mountAdminEndorsementRoutes(app, {
++		db: deps.db,
+ 		adminTokens: deps.adminTokens,
++		adminAudit: deps.adminAudit,
+ 		subjects: deps.subjects,
+ 		claims: deps.claims,
+-		// STAND-IN (what CONFIG leaves for routes that do not check yet). ENDORSE removes it.
+-		mailer: deps.mailer ?? {
+-			send: async () => {
+-				throw new Error("mail is not configured");
+-			},
+-		},
++		mailer: deps.mailer,
+ 		operatorUrl: deps.operatorUrl,
+ 		defaultSubject: deps.subject,
+ 	});
+diff -ruN a/server/src/storage/subject.repo.ts b/server/src/storage/subject.repo.ts
+--- a/server/src/storage/subject.repo.ts
++++ b/server/src/storage/subject.repo.ts
+@@ -2,8 +2,9 @@
+ import { randomBytes } from "node:crypto";
+ import type { Database } from "better-sqlite3";
+ 
+-// How long a mailed subject link can be used.
++// How long a mailed link can be used.
+ export const SUBJECT_LINK_HOURS = 24;
++export const ENDORSEMENT_LINK_DAYS = 30;
+ // How long the row of a link stays after the link has stopped working. It names a person.
+ export const LINK_ROW_KEPT_DAYS = 30;
+ 
+@@ -105,6 +106,14 @@
+ 		this.db
+ 			.prepare(`DELETE FROM subject_challenges WHERE created_at <= ?`)
+ 			.run(SubjectRepo.oldestValid(now, SUBJECT_LINK_HOURS + LINK_ROW_KEPT_DAYS * 24));
++		// An endorsement request goes 30 days after it was completed or its link expired. The claim of a
++		// completed request stays. Rows completed before `completed_at` existed go by the second rule.
++		this.db
++			.prepare(`DELETE FROM endorsement_challenges WHERE completed_at <= ? OR created_at <= ?`)
++			.run(
++				SubjectRepo.oldestValid(now, LINK_ROW_KEPT_DAYS * 24),
++				SubjectRepo.oldestValid(now, (ENDORSEMENT_LINK_DAYS + LINK_ROW_KEPT_DAYS) * 24),
++			);
+ 	}
+ 
+ 	// The address an open, unexpired challenge was mailed to. Changes nothing.
+@@ -149,10 +158,10 @@
+ 		// #7 Phase 5: optional caller-provided solicitation_id. When omitted (legacy callers),
+ 		// a fresh id is generated so list-by-id is always possible.
+ 		solicitation_id?: string;
+-	}): { challenge: string; solicitation_id: string } {
++	}, now = Date.now()): { challenge: string; solicitation_id: string } {
+ 		const challenge = randomBytes(16).toString("base64url");
+ 		const solicitation_id = opts.solicitation_id ?? `sol_${randomBytes(8).toString("hex")}`;
+-		const now = new Date().toISOString();
++		const created_at = new Date(now).toISOString();
+ 		this.db
+ 			.prepare(
+ 				`INSERT INTO endorsement_challenges (challenge, endorser_email, endorser_name, value_json, created_at, consumed, solicitation_id, solicited_at)
+@@ -163,10 +172,11 @@
+ 				opts.endorser_email,
+ 				opts.endorser_name ?? null,
+ 				JSON.stringify(opts.value),
+-				now,
++				created_at,
+ 				solicitation_id,
+-				now,
++				created_at,
+ 			);
++		this.deleteOldLinkRows(now);
+ 		return { challenge, solicitation_id };
+ 	}
+ 
+@@ -177,6 +187,7 @@
+ 		endorser_name: string | null;
+ 		state: "pending" | "completed";
+ 		solicited_at: string;
++		link_expires_at: string;
+ 	}> {
+ 		const rows = this.db
+ 			.prepare(
+@@ -201,6 +212,7 @@
+ 			endorser_name: r.endorser_name,
+ 			state: r.consumed === 1 ? "completed" : "pending",
+ 			solicited_at: r.solicited_at ?? r.created_at,
++			link_expires_at: new Date(Date.parse(r.created_at) + ENDORSEMENT_LINK_DAYS * 86_400_000).toISOString(),
+ 		}));
+ 	}
+ 
+@@ -240,24 +252,49 @@
+ 		};
+ 	}
+ 
+-	consumeEndorsementChallenge(challenge: string):
+-		| { endorser_email: string; endorser_name: string | null; value: unknown }
+-		| undefined {
++	// The pending request behind an open, unexpired link. Changes nothing.
++	peekEndorsementChallenge(challenge: string, now: number): { endorser_email: string; value: unknown } | undefined {
++		const row = this.db
++			.prepare(
++				`SELECT endorser_email, value_json FROM endorsement_challenges
++				 WHERE challenge = ? AND consumed = 0 AND created_at > ?`,
++			)
++			.get(challenge, SubjectRepo.oldestValid(now, ENDORSEMENT_LINK_DAYS * 24)) as
++			| { endorser_email: string; value_json: string }
++			| undefined;
++		return row ? { endorser_email: row.endorser_email, value: JSON.parse(row.value_json) } : undefined;
++	}
++
++	consumeEndorsementChallenge(challenge: string, now = Date.now()): { endorser_email: string; value: unknown } | undefined {
+ 		// Atomic compare-and-swap. See consumeChallenge above for the rationale.
+ 		const row = this.db
+ 			.prepare(
+-				`UPDATE endorsement_challenges SET consumed = 1
+-				 WHERE challenge = ? AND consumed = 0
+-				 RETURNING endorser_email, endorser_name, value_json`,
++				`UPDATE endorsement_challenges SET consumed = 1, completed_at = ?
++				 WHERE challenge = ? AND consumed = 0 AND created_at > ?
++				 RETURNING endorser_email, value_json`,
+ 			)
+-			.get(challenge) as
+-			| { endorser_email: string; endorser_name: string | null; value_json: string }
++			.get(new Date(now).toISOString(), challenge, SubjectRepo.oldestValid(now, ENDORSEMENT_LINK_DAYS * 24)) as
++			| { endorser_email: string; value_json: string }
+ 			| undefined;
+-		if (!row) return undefined;
+-		return {
+-			endorser_email: row.endorser_email,
+-			endorser_name: row.endorser_name,
+-			value: JSON.parse(row.value_json),
+-		};
++		return row ? { endorser_email: row.endorser_email, value: JSON.parse(row.value_json) } : undefined;
++	}
++
++	// Re-solicit: a new link for the same request. The old link stops working in the same statement.
++	replaceEndorsementChallenge(solicitation_id: string, now: number): string | undefined {
++		const challenge = randomBytes(16).toString("base64url");
++		const info = this.db
++			.prepare(
++				`UPDATE endorsement_challenges
++				 SET challenge = ?, solicited_at = COALESCE(solicited_at, created_at), created_at = ?
++				 WHERE solicitation_id = ? AND consumed = 0`,
++			)
++			.run(challenge, new Date(now).toISOString(), solicitation_id);
++		this.deleteOldLinkRows(now);
++		return info.changes === 1 ? challenge : undefined;
++	}
++
++	// Takes back a request whose first mail could not be sent.
++	deletePendingEndorsementSolicitation(solicitation_id: string): void {
++		this.db.prepare(`DELETE FROM endorsement_challenges WHERE solicitation_id = ? AND consumed = 0`).run(solicitation_id);
+ 	}
+ }
+diff -ruN a/server/src/verification/confirm_page.ts b/server/src/verification/confirm_page.ts
+--- a/server/src/verification/confirm_page.ts
++++ b/server/src/verification/confirm_page.ts
+@@ -23,14 +23,23 @@
+ 	title: string;
+ 	// Plain text. Every string is escaped here, in one place.
+ 	lines?: string[];
+-	form?: { action: string; challenge: string; button: string };
++	rows?: Array<[label: string, text: string]>;
++	form?: { action: string; challenge: string; button: string; checkbox?: { name: string; label: string } };
+ }
+ 
+ export function renderConfirmPage(page: ConfirmPage): string {
+ 	const lines = (page.lines ?? []).map((l) => `<p>${escapeHtml(l)}</p>`).join("\n");
++	const rows = (page.rows ?? [])
++		.map(([label, text]) => `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(text)}</dd>`)
++		.join("\n");
+ 	const form = page.form
+ 		? `<form method="post" action="${escapeHtml(page.form.action)}">
+ <input type="hidden" name="challenge" value="${escapeHtml(page.form.challenge)}">
++${
++	page.form.checkbox
++		? `<p><label><input type="checkbox" name="${escapeHtml(page.form.checkbox.name)}" value="1"> ${escapeHtml(page.form.checkbox.label)}</label></p>`
++		: ""
++}
+ <button type="submit">${escapeHtml(page.form.button)}</button>
+ </form>`
+ 		: "";
+@@ -40,6 +49,7 @@
+ <body>
+ <h1>${escapeHtml(page.title)}</h1>
+ ${lines}
++${rows ? `<dl>\n${rows}\n</dl>` : ""}
+ ${form}
+ </body>
+ </html>
+diff -ruN a/server/src/verification/endorser.ts b/server/src/verification/endorser.ts
+--- a/server/src/verification/endorser.ts
++++ b/server/src/verification/endorser.ts
+@@ -1,12 +1,17 @@
+ // §7.2 — Endorser email verification. Yields an email_attested endorsement claim with payload_hash.
+ import { createHash, randomBytes } from "node:crypto";
++import type { Database } from "better-sqlite3";
++import type { CapturedEmail, Mailer } from "../adapters/mailer.js";
+ import type { Claim, EmailAttestation } from "../domain/types.js";
++import { parseEmail } from "../domain/address.js";
++import { CairnError } from "../mcp/errors.js";
++import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
+ import type { ClaimsRepo } from "../storage/claims.repo.js";
+ import type { SubjectRepo } from "../storage/subject.repo.js";
+-import type { Mailer } from "../adapters/mailer.js";
+ 
+-// Structural deps so both BuildAppDeps and admin-layer deps can call in.
+-interface EndorserDeps {
++// The mailer is required here on purpose: a route that did not check for a missing mailer
++// cannot call the sending functions.
++interface SendDeps {
+ 	subjects: SubjectRepo;
+ 	claims: ClaimsRepo;
+ 	mailer: Mailer;
+@@ -14,91 +19,213 @@
+ 	subject: string;
+ }
+ 
+-export async function handleEndorsementStart(
+-	deps: EndorserDeps,
+-	body: { endorser_email?: string; endorser_name?: string; value?: unknown },
+-): Promise<{ ok: boolean; solicitation_id?: string }> {
+-	if (!body.endorser_email || typeof body.value !== "object" || body.value == null) {
+-		return { ok: false };
+-	}
+-	const { challenge, solicitation_id } = deps.subjects.createEndorsementChallenge({
+-		endorser_email: body.endorser_email,
+-		endorser_name: body.endorser_name,
+-		value: body.value,
+-	});
+-	const valueAny = body.value as Record<string, unknown>;
+-	const summary = typeof valueAny.summary === "string" ? valueAny.summary : "";
+-	const currentSubject = deps.subjects.getCurrentSubject() ?? deps.subject;
+-	const link = `${deps.operatorUrl}/admin/api/endorsement/complete?challenge=${challenge}`;
+-	await deps.mailer.send({
+-		to: body.endorser_email,
+-		subject: `Confirm endorsement for ${currentSubject}`,
+-		body: `You have been asked to endorse ${currentSubject}. The endorsement text reads:\n\n${summary}\n\nConfirm: ${link}\n`,
+-	});
+-	return { ok: true, solicitation_id };
+-}
+-
+-export function handleEndorsementComplete(
+-	deps: EndorserDeps,
+-	input: { challenge?: string; discloseLocal?: boolean },
+-): boolean {
+-	if (!input.challenge) return false;
+-	const consumed = deps.subjects.consumeEndorsementChallenge(input.challenge);
+-	if (!consumed) return false;
+-
+-	const [local, domain] = consumed.endorser_email.split("@");
+-	if (!local || !domain) return false;
+-	const value = consumed.value as Record<string, unknown>;
+-	const claim_id = `clm_endorsement_${randomBytes(6).toString("hex")}`;
+-	const payload_hash = `sha256:${canonicalizeForHash(value)}`;
+-	const now = new Date().toISOString();
+-	// #7 dynamic subject: endorsements attach to the current subject email at completion time.
+-	const currentSubject = deps.subjects.getCurrentSubject() ?? deps.subject;
++interface CompleteDeps {
++	db: Database;
++	subjects: SubjectRepo;
++	claims: ClaimsRepo;
++	adminAudit: AdminAuditRepo;
++	operatorUrl: string;
++	subject: string;
++}
++
++const refused = (message: string) => new CairnError("malformed_input", message);
++
++// Who may read the endorsement later. The candidate decides on the visibility alone, so the endorser hears it
++// before anything is recorded. The mail, the reminder and the page take the sentence from here.
++export function endorsementAudience(subject: string): string {
++	return `${subject} may show this endorsement, with your name and mail domain, to people who hold an access token, or publicly to everyone. An AI service may read it to compare the profile with a job.`;
++}
++
++// Every leaf of the value with the path that leads to it. The mail, the reminder and the page all
++// use this one function, so the endorser sees everything that is hashed and stored.
++export function endorsementLines(value: unknown, path = ""): Array<[label: string, text: string]> {
++	if (value === null || typeof value !== "object") return [[path || "value", String(value)]];
++	const entries = Object.entries(value);
++	// An empty object or list is hashed and stored with its key, so it gets a line of its own.
++	if (entries.length === 0) return [[path || "value", Array.isArray(value) ? "[]" : "{}"]];
++	return entries.flatMap(([key, inner]) => endorsementLines(inner, path ? `${path}.${key}` : key));
++}
+ 
++// The claim a confirmation writes. Solicit builds it once as a dry run, so a request whose claim
++// would be refused never reaches an endorser.
++export function buildEndorsementClaim(input: {
++	subject: string;
++	endorser_email: string;
++	value: unknown;
++	operatorUrl: string;
++	now: number;
++	discloseLocal: boolean;
++}): Claim {
++	const address = parseEmail(input.endorser_email);
++	const at = address.indexOf("@");
++	const value = input.value as Record<string, unknown>;
++	const iso = new Date(input.now).toISOString();
+ 	const attestation: EmailAttestation = {
+ 		level: "email_attested",
+-		endorser_email_domain: domain,
+-		endorser_name: consumed.endorser_name ?? undefined,
++		endorser_email_domain: address.slice(at + 1),
++		// One published name: the one inside the value the endorser read.
++		endorser_name: typeof value?.endorser_name === "string" ? value.endorser_name : undefined,
+ 		verification: {
+ 			verification_id: `vfy_email_${randomBytes(6).toString("hex")}`,
+-			verified_at: now,
+-			verifier_url: deps.operatorUrl,
++			verified_at: iso,
++			verifier_url: input.operatorUrl,
+ 			verifier_is_subject_host: true,
+ 			challenge_method: "click_through_link",
+-			payload_hash,
++			payload_hash: `sha256:${canonicalizeForHash(value)}`,
+ 		},
+ 	};
+-	if (input.discloseLocal) {
+-		attestation.endorser_email_local = local;
+-	}
+-
+-	const claim: Claim = {
+-		claim_id,
+-		subject: currentSubject,
++	if (input.discloseLocal) attestation.endorser_email_local = address.slice(0, at);
++	return {
++		claim_id: `clm_endorsement_${randomBytes(6).toString("hex")}`,
++		subject: input.subject,
+ 		type: "endorsement",
+-		value: value as Record<string, unknown>,
++		value,
+ 		attestation,
+ 		visibility: "permissioned",
+-		created_at: now,
+-		updated_at: now,
++		created_at: iso,
++		updated_at: iso,
+ 	};
+-	deps.claims.insert(claim);
++}
++
++function endorsementMail(
++	deps: SendDeps,
++	input: { subject: string; address: string; value: unknown; challenge: string; reminder: boolean },
++): CapturedEmail {
++	const link = new URL(`${deps.operatorUrl.replace(/\/+$/, "")}/verify/endorsement`);
++	link.searchParams.set("challenge", input.challenge);
++	const domain = input.address.slice(input.address.indexOf("@") + 1);
++	const text = endorsementLines(input.value)
++		.map(([label, value]) => `${label}: ${value}`)
++		.join("\n");
++	return {
++		to: input.address,
++		subject: `Confirm endorsement for ${input.subject}${input.reminder ? " (reminder)" : ""}`,
++		body: `${input.reminder ? "Reminder: you" : "You"} have been asked to endorse ${input.subject}.\n\nIf you confirm, the following is recorded with your mail domain (${domain}):\n\n${text}\n\n${endorsementAudience(input.subject)}\n\nRead it again and confirm on this page: ${link.href}\n`,
++	};
++}
++
++// Builds the claim and runs the checks of the write, with the local part included, which is the
++// larger of the two claims.
++function dryRun(deps: SendDeps, input: { subject: string; endorser_email: string; value: unknown; now: number }): void {
++	deps.claims.check(buildEndorsementClaim({ ...input, operatorUrl: deps.operatorUrl, discloseLocal: true }));
++}
++
++export async function solicitEndorsement(
++	deps: SendDeps,
++	body: { endorser_email?: unknown; endorser_name?: unknown; value?: unknown },
++	now: number,
++): Promise<{ solicitation_id: string }> {
++	let address: string;
++	try {
++		address = parseEmail(body.endorser_email);
++	} catch {
++		throw refused("endorser_email must be one plain email address");
++	}
++	if (typeof body.value !== "object" || body.value === null || Array.isArray(body.value)) {
++		throw refused("value must be an object");
++	}
++	const value = body.value as Record<string, unknown>;
++	if (body.endorser_name !== undefined && body.endorser_name !== value.endorser_name) {
++		throw refused("endorser_name must equal value.endorser_name: one name is published");
++	}
++	const subject = deps.subjects.getCurrentSubject() ?? deps.subject;
++	dryRun(deps, { subject, endorser_email: address, value, now });
++	const { challenge, solicitation_id } = deps.subjects.createEndorsementChallenge({ endorser_email: address, value }, now);
++	try {
++		await deps.mailer.send(endorsementMail(deps, { subject, address, value, challenge, reminder: false }));
++	} catch (err) {
++		// No mail left the server: the request must not stay listed as pending.
++		deps.subjects.deletePendingEndorsementSolicitation(solicitation_id);
++		throw err;
++	}
++	return { solicitation_id };
++}
++
++// A new link for a pending request. The old link stops working before the mail is sent.
++export async function resolicitEndorsement(
++	deps: SendDeps,
++	pending: { solicitation_id: string; endorser_email: string; value: unknown },
++	now: number,
++): Promise<boolean> {
++	const subject = deps.subjects.getCurrentSubject() ?? deps.subject;
++	try {
++		dryRun(deps, { subject, endorser_email: pending.endorser_email, value: pending.value, now });
++	} catch {
++		throw refused("this request can no longer be completed; solicit again");
++	}
++	const challenge = deps.subjects.replaceEndorsementChallenge(pending.solicitation_id, now);
++	if (!challenge) return false;
++	await deps.mailer.send(
++		endorsementMail(deps, { subject, address: pending.endorser_email, value: pending.value, challenge, reminder: true }),
++	);
+ 	return true;
+ }
+ 
+-// Canonicalization for payload_hash. RFC 8785-style: deterministic key sort, no whitespace.
+-export function canonicalizeForHash(value: unknown): string {
+-	const canonical = JSON.stringify(value, sortReplacer);
+-	return createHash("sha256").update(canonical).digest("hex");
++// What the endorser is asked to confirm. Changes nothing.
++export function previewEndorsement(
++	deps: CompleteDeps,
++	challenge: string,
++	now: number,
++): { subject: string; domain: string; rows: Array<[string, string]> } | undefined {
++	const pending = deps.subjects.peekEndorsementChallenge(challenge, now);
++	if (!pending) return undefined;
++	const at = pending.endorser_email.lastIndexOf("@");
++	return {
++		subject: deps.subjects.getCurrentSubject() ?? deps.subject,
++		domain: pending.endorser_email.slice(at + 1),
++		rows: endorsementLines(pending.value),
++	};
+ }
+ 
+-function sortReplacer(_key: string, val: unknown): unknown {
+-	if (val && typeof val === "object" && !Array.isArray(val)) {
+-		const sorted: Record<string, unknown> = {};
+-		for (const k of Object.keys(val as Record<string, unknown>).sort()) {
+-			sorted[k] = (val as Record<string, unknown>)[k];
+-		}
+-		return sorted;
++// One transaction: the link is used, the claim is written and the audit row is written, or nothing
++// of it happens and the request stays pending.
++export function completeEndorsement(
++	deps: CompleteDeps,
++	input: { challenge: string; discloseLocal: boolean },
++	now: number,
++): "done" | "dead" | "refused" {
++	try {
++		return deps.db.transaction((): "done" | "dead" => {
++			const consumed = deps.subjects.consumeEndorsementChallenge(input.challenge, now);
++			if (!consumed) return "dead";
++			let claim: Claim;
++			try {
++				claim = buildEndorsementClaim({
++					subject: deps.subjects.getCurrentSubject() ?? deps.subject,
++					endorser_email: consumed.endorser_email,
++					value: consumed.value,
++					operatorUrl: deps.operatorUrl,
++					now,
++					discloseLocal: input.discloseLocal,
++				});
++			} catch {
++				throw refused("the stored request holds no plain email address");
++			}
++			deps.claims.check(claim);
++			deps.claims.insert(claim);
++			deps.adminAudit.record({ action: "endorsement.complete", target: claim.claim_id, details: {} });
++			return "done";
++		})();
++	} catch (err) {
++		if (err instanceof CairnError && err.symbol === "malformed_input") return "refused";
++		throw err;
+ 	}
+-	return val;
++}
++
++// RFC 8785 text of a JSON value: no whitespace, object keys sorted by UTF-16 code unit. The text
++// is written directly. Sorting the keys into a new object is not enough, because JavaScript lists
++// keys that look like integers first, in numeric order.
++export function canonicalJson(value: unknown): string {
++	if (value === null || typeof value !== "object") return JSON.stringify(value);
++	if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
++	const object = value as Record<string, unknown>;
++	return `{${Object.keys(object)
++		.sort()
++		.map((key) => `${JSON.stringify(key)}:${canonicalJson(object[key])}`)
++		.join(",")}}`;
++}
++
++// Hex SHA-256 over the UTF-8 bytes of the RFC 8785 text.
++export function canonicalizeForHash(value: unknown): string {
++	return createHash("sha256").update(canonicalJson(value), "utf8").digest("hex");
+ }

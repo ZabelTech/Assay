@@ -1,0 +1,105 @@
+# Prototype of the identity part, on top of the protocol prototype, against the working tree of the planning day.
+# It passed the control and the whole suite. Two parts stand in for work of EDGE2 and must not be copied:
+# the silent audit writer built for the identity read only, and the limiter that it widens to every tool call.
+--- server/src/mcp/transport.ts
++++ server/src/mcp/transport.ts
+@@ -81,7 +81,7 @@
+ 			properties: {
+ 				type: { type: "string" },
+ 				since: { type: "string" },
+-				limit: { type: "number" },
++				limit: { type: "integer", minimum: 1, maximum: 500 },
+ 				cursor: { type: "string" },
+ 			},
+ 		},
+@@ -91,7 +91,7 @@
+ 		description: "Retrieve a single claim by id.",
+ 		inputSchema: {
+ 			type: "object",
+-			properties: { claim_id: { type: "string" } },
++			properties: { claim_id: { type: "string", minLength: 1 } },
+ 			required: ["claim_id"],
+ 		},
+ 	},
+@@ -281,7 +281,7 @@
+ 		// (the methods that return claim data). Discovery methods (initialize, tools/list,
+ 		// resources/list, server_info/schema reads) treat invalid tokens as anonymous per §10:
+ 		// capabilities and discovery surface MUST be identical regardless of auth state.
+-		if (authResult instanceof CairnError && isAuthSensitive(payload)) {
++		if (authResult instanceof CairnError && returnsClaimData(payload)) {
+ 			return c.json(rpcError(payload.id ?? null, authResult), 200);
+ 		}
+ 		const auth: AuthState =
+@@ -290,7 +290,7 @@
+ 		// Rate limit unauthenticated query_career; per-token for authenticated.
+ 		const ip = clientIp(c, deps.clientIpHeader);
+ 		const rateKey = auth.token_id ?? `anon:${ip}`;
+-		if (isRateLimited(payload)) {
++		if (returnsClaimData(payload)) {
+ 			const check = limiter.check(rateKey);
+ 			if (!check.ok) {
+ 				if (!auth.token_id) deps.ipGuard.recordViolation(ip);
+@@ -400,7 +400,10 @@
+ 			if (!deps.subjects.isVerified(currentSubject)) {
+ 				throw new CairnError("subject_unverified", "subject email not yet verified");
+ 			}
+-			return readIdentityResource({ ...deps, subject: currentSubject }, auth);
++			// Stands in for the rule of EDGE2: where the context of a request is built, a caller without a
++			// token gets a writer that writes nothing. The resource itself does not look at the token.
++			const audit = auth.token_id ? deps.audit : ({ record: () => {} } as unknown as typeof deps.audit);
++			return readIdentityResource({ deps: { ...deps, subject: currentSubject, audit }, auth, requestId });
+ 		}
+ 		throw new CairnError("malformed_input", `unknown resource uri: ${uri}`);
+ 	}
+@@ -440,14 +443,9 @@
+ 	};
+ }
+ 
+-function isRateLimited(payload: Envelope): boolean {
+-	return (
+-		payload?.method === "tools/call" &&
+-		payload?.params?.name === "query_career"
+-	);
+-}
+-
+-function isAuthSensitive(payload: Envelope): boolean {
++// The request kinds that return claim data. A token error is reported for these and only these, and
++// the rate limit counts these and only these.
++function returnsClaimData(payload: Envelope): boolean {
+ 	if (payload?.method === "tools/call") return true;
+ 	if (payload?.method === "resources/read") {
+ 		const uri = payload?.params?.uri;
+--- server/src/resources/identity.ts
++++ server/src/resources/identity.ts
+@@ -1,13 +1,26 @@
+ // §10.2.1 — identity resource.
+ import { CairnError } from "../mcp/errors.js";
+-import type { BuildAppDeps } from "../mcp/transport.js";
+-import { type AuthState, filterByVisibility } from "../domain/visibility.js";
++import type { ToolContext } from "../mcp/transport.js";
++import { filterByVisibility } from "../domain/visibility.js";
+ 
+-export function readIdentityResource(deps: BuildAppDeps, auth: AuthState) {
+-	const claim = filterByVisibility(deps.claims.list({ type: "identity" }), auth)[0];
++export function readIdentityResource(ctx: ToolContext) {
++	const all = ctx.deps.claims.list({ type: "identity" });
++	const claim = filterByVisibility(all, ctx.auth)[0];
+ 	if (!claim) {
+-		throw new CairnError("malformed_input", "no identity claim published");
++		// The same pair of answers as get_claim: hidden is not the same as absent.
++		if (all.length > 0) throw new CairnError("claim_not_visible", "the identity claim is not visible to this requester");
++		throw new CairnError("claim_not_found", "no identity claim published");
+ 	}
++	// §9.4 — a served read is recorded like a tool call, through the writer of the request context.
++	ctx.deps.audit.record({
++		request_id: ctx.requestId,
++		token_id: ctx.auth.token_id,
++		audience_hint: ctx.auth.audience_hint,
++		purpose: ctx.auth.purpose,
++		timestamp: new Date().toISOString(),
++		tool: "resource:identity",
++		claim_ids_returned: [claim.claim_id],
++	});
+ 	return {
+ 		contents: [
+ 			{

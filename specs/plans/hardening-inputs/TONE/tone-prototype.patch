@@ -1,0 +1,78 @@
+diff -ruN a/server/src/match/evaluate.ts b/server/src/match/evaluate.ts
+--- a/server/src/match/evaluate.ts
++++ b/server/src/match/evaluate.ts
+@@ -9,7 +9,7 @@
+ import type { ChatMessage, Llm } from "../adapters/llm.js";
+ import type { Claim } from "../domain/types.js";
+ import { quotesPermissioned, scoringEvidence, shareableEvidence } from "./disclosure.js";
+-import { CATEGORIES, type Category, type JudgedRequirement, scoreOf } from "./score.js";
++import { CATEGORIES, type Category, type JudgedRequirement, bandOf, scoreOf } from "./score.js";
+ 
+ export interface MatchResult {
+ 	title: string;
+@@ -164,12 +164,13 @@
+ 
+ // The score decides the tone, not the model.
+ function toneFor(overall: number): string {
+-	if (overall > 66) {
++	const band = bandOf(overall);
++	if (band === "pitch") {
+ 		return `Tone: a pitch. This is a strong match, so win the recruiter over. Open with the best argument, tie proven strengths to what this employer is trying to achieve, and show what they would gain.
+ Be clearly partial, but never untrue: name gaps and conflicts briefly and with confidence, and never present
+ an unmet requirement as met.`;
+ 	}
+-	if (overall >= 33) {
++	if (band === "neutral") {
+ 		return `Tone: neutral. This is a mixed match. Weigh strengths and gaps evenly, sell nothing, and leave the
+ conclusion to the recruiter.`;
+ 	}
+@@ -184,7 +185,7 @@
+ function achievementsFor(overall: number, claims: Claim[]): string {
+ 	const open = claims.filter((c) => c.visibility === "public" && c.value.scope === ACHIEVEMENT_SCOPE);
+ 	// Asking for more than there are would invite invention.
+-	if (overall > 66 && open.length >= MIN_ACHIEVEMENTS) {
++	if (bandOf(overall) === "pitch" && open.length >= MIN_ACHIEVEMENTS) {
+ 		return `Personal achievements: this is mandatory. Weave a handful of the open entries with the scope
+ "${ACHIEVEMENT_SCOPE}" into the text, at least ${MIN_ACHIEVEMENTS} different ones, with at least one in the summary. Pick those that
+ suit this job and tie each to a point you are making, so that it reads as character and not as a list. Give
+diff -ruN a/server/src/match/score.ts b/server/src/match/score.ts
+--- a/server/src/match/score.ts
++++ b/server/src/match/score.ts
+@@ -34,3 +34,14 @@
+ 	// order never changes.
+ 	return Math.round(share * share * (3 - 2 * share) * 100);
+ }
++
++// Product constants. The page states both numbers, and web/app.js colours scores by them.
++export const PITCH_ABOVE = 66;
++export const NEUTRAL_FROM = 33;
++
++export type Band = "pitch" | "neutral" | "no";
++
++export function bandOf(overall: number): Band {
++	if (overall > PITCH_ABOVE) return "pitch";
++	return overall >= NEUTRAL_FROM ? "neutral" : "no";
++}
+diff -ruN a/web/index.html b/web/index.html
+--- a/web/index.html
++++ b/web/index.html
+@@ -56,9 +56,8 @@
+ 						<text x="262" y="86" fill="#a3adbb">{</text>
+ 						<text x="272" y="106"><tspan fill="#5cc8ff">"score"</tspan>: 0–100,</text>
+ 						<text x="272" y="126"><tspan fill="#5cc8ff">"gaps"</tspan>: true,</text>
+-						<text x="272" y="146"><tspan fill="#5cc8ff">"spin"</tspan>: null,</text>
+-						<text x="272" y="166"><tspan fill="#5cc8ff">"ask"</tspan>: "me"</text>
+-						<text x="262" y="186" fill="#a3adbb">}</text>
++						<text x="272" y="146"><tspan fill="#5cc8ff">"ask"</tspan>: "me"</text>
++						<text x="262" y="166" fill="#a3adbb">}</text>
+ 					</g>
+ 				</svg>
+ 			</div>
+@@ -133,6 +132,7 @@
+ 			<h2>Requirement by requirement</h2>
+ 			<div id="requirements"></div>
+ 			<p class="fine">What’s written and what’s between the lines both count. Must-haves count twice. Partly met counts half. Then the score is stretched a little: strong fits land higher, weak ones lower. “Not shown” means my profile doesn’t say. So ask.</p>
++			<p class="fine" id="tone-rule">The score also sets the tone of the text. Above 66 it argues for the match, from 33 to 66 it weighs both sides, and below 33 it says no. The verdicts and the score do not depend on the tone.</p>
+ 
+ 			<section id="follow-up">
+ 			<h2 id="ask-title">Got a follow-up?</h2>

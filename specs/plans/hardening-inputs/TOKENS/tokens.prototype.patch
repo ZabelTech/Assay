@@ -1,0 +1,301 @@
+diff --git a/server/src/admin/auth.ts b/server/src/admin/auth.ts
+index 16d5c44..e48dadb 100644
+--- a/server/src/admin/auth.ts
++++ b/server/src/admin/auth.ts
+@@ -16,13 +16,16 @@ declare module "hono" {
+ 	}
+ }
+ 
+-export function requireAdmin(deps: { adminTokens: AdminTokensRepo }): MiddlewareHandler {
++export function requireAdmin(deps: { adminTokens: AdminTokensRepo; now: () => number }): MiddlewareHandler {
+ 	return async (c, next) => {
+ 		const header = c.req.header("authorization") ?? "";
+ 		const match = /^Bearer\s+(.+)$/i.exec(header);
+ 		if (!match) throw new CairnError("unauthorized_admin", "missing admin bearer");
+ 		const token = match[1]!.trim();
+-		const status = deps.adminTokens.check(token);
++		const status = deps.adminTokens.check(token, deps.now());
++		if (status === "expired") {
++			throw new CairnError("unauthorized_admin", "admin token expired; run cairn admin rotate");
++		}
+ 		if (status !== "valid") throw new CairnError("unauthorized_admin", "admin token not accepted");
+ 		c.set("adminTokenId", adminTokenId(token));
+ 		await next();
+diff --git a/server/src/admin/tokens.ts b/server/src/admin/tokens.ts
+index 6786775..f830f51 100644
+--- a/server/src/admin/tokens.ts
++++ b/server/src/admin/tokens.ts
+@@ -1,9 +1,9 @@
+ // #7 admin token API — issue / list / revoke. Issuance gated on subject verification.
+ // List returns both active and revoked tokens (audit context). Default expiry 90 days,
+-// caller-overridable up to MAX_EXPIRY_MS in the future.
++// caller-overridable within the one rule in storage/tokens.repo.ts.
+ import type { Hono } from "hono";
+ import type { SubjectRepo } from "../storage/subject.repo.js";
+-import type { TokensRepo } from "../storage/tokens.repo.js";
++import { tokenExpiryError, type TokensRepo } from "../storage/tokens.repo.js";
+ import { CairnError } from "../domain/errors.js";
+ 
+ export interface AdminTokenDeps {
+@@ -13,11 +13,6 @@ export interface AdminTokenDeps {
+ }
+ 
+ const NINETY_DAYS_MS = 90 * 86400_000;
+-// A token expiring more than a year out is almost always a misconfiguration —
+-// recipients should re-engage the candidate for fresh permission. Tightening the
+-// upper bound also limits damage from a leaked token.
+-export const MAX_EXPIRY_MS = 365 * 86400_000;
+-
+ export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
+ 	const requireVerifiedSubject = (): void => {
+ 		const current = deps.subjects.currentSubject();
+@@ -36,27 +31,19 @@ export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
+ 			audience_hint?: string;
+ 			purpose?: string;
+ 		};
+-		const now = deps.now();
+-		const defaultExpiry = new Date(now + NINETY_DAYS_MS).toISOString();
+-		let expires_at = body.expires_at ?? defaultExpiry;
+-		if (body.expires_at !== undefined) {
+-			const ms = Date.parse(body.expires_at);
+-			if (Number.isNaN(ms)) {
+-				throw new CairnError("malformed_input", "expires_at must be an ISO 8601 timestamp");
+-			}
+-			if (ms <= now) {
+-				throw new CairnError("malformed_input", "expires_at must be in the future");
+-			}
+-			if (ms - now > MAX_EXPIRY_MS) {
+-				throw new CairnError("malformed_input", `expires_at must be within ${MAX_EXPIRY_MS / 86400_000} days`);
++		for (const field of ["expires_at", "audience_hint", "purpose"] as const) {
++			if (body[field] !== undefined && typeof body[field] !== "string") {
++				throw new CairnError("malformed_input", `${field} must be a string`);
+ 			}
+-			expires_at = body.expires_at;
+ 		}
+-		const { token, token_id } = deps.tokens.issue({
+-			expires_at,
+-			audience_hint: body.audience_hint,
+-			purpose: body.purpose,
+-		});
++		const now = deps.now();
++		const expires_at = body.expires_at ?? new Date(now + NINETY_DAYS_MS).toISOString();
++		const problem = tokenExpiryError(Date.parse(expires_at), now);
++		if (problem) throw new CairnError("malformed_input", problem);
++		const { token, token_id } = deps.tokens.issue(
++			{ expires_at, audience_hint: body.audience_hint, purpose: body.purpose },
++			now,
++		);
+ 		c.var.audit({
+ 			action: "token.issue",
+ 			target: token_id,
+@@ -83,11 +70,9 @@ export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
+ 	});
+ 
+ 	app.delete("/admin/api/tokens/:token_id", (c) => {
+-		// Idempotent: revoking an unknown or already-revoked token still returns 204. The
+-		// candidate is signalling "this token must not work"; the operation either succeeds
+-		// or was already-succeeded.
+ 		const token_id = c.req.param("token_id");
+-		deps.tokens.revoke(token_id);
++		// An unknown id is an error: "revoked" for a mistyped id leaves the real token alive.
++		if (!deps.tokens.revoke(token_id)) throw new CairnError("claim_not_found", "token not found");
+ 		c.var.audit({ action: "token.revoke", target: token_id });
+ 		return c.body(null, 204);
+ 	});
+diff --git a/server/src/storage/admin_tokens.repo.ts b/server/src/storage/admin_tokens.repo.ts
+index 9cd78eb..cd30ba6 100644
+--- a/server/src/storage/admin_tokens.repo.ts
++++ b/server/src/storage/admin_tokens.repo.ts
+@@ -4,33 +4,77 @@
+ import { createHash, randomBytes } from "node:crypto";
+ import type { Database } from "better-sqlite3";
+ 
+-export type AdminTokenStatus = "valid" | "invalid" | "revoked";
++// An admin token stops working 90 days after it was made. The end is derived from the
++// creation time, so there is no second column that could disagree.
++export const ADMIN_TOKEN_LIFETIME_MS = 90 * 86400_000;
++
++export type AdminTokenStatus = "valid" | "invalid" | "revoked" | "expired";
++
++// What `list` shows of a token. Never the token and never the whole hash.
++export interface AdminTokenInfo {
++	token_id: string;
++	created_at: string;
++	expires_at: string | null; // null when the creation time cannot be read
++	state: "active" | "expired" | "revoked";
++}
+ 
+ export class AdminTokensRepo {
+ 	constructor(private db: Database) {}
+ 
+-	issue(): { token: string } {
++	issue(now = Date.now()): { token: string; token_id: string; expires_at: string } {
+ 		// 16 random bytes = 128 bits, base64url for header-safe transport.
+ 		const token = randomBytes(16).toString("base64url");
+-		const token_hash = hashToken(token);
+ 		this.db
+ 			.prepare(`INSERT INTO admin_tokens (token_hash, created_at, revoked) VALUES (?, ?, 0)`)
+-			.run(token_hash, new Date().toISOString());
+-		return { token };
++			.run(hashToken(token), new Date(now).toISOString());
++		return {
++			token,
++			token_id: adminTokenId(token),
++			expires_at: new Date(now + ADMIN_TOKEN_LIFETIME_MS).toISOString(),
++		};
+ 	}
+ 
+-	check(token: string): AdminTokenStatus {
++	check(token: string, now = Date.now()): AdminTokenStatus {
+ 		const row = this.db
+-			.prepare(`SELECT revoked FROM admin_tokens WHERE token_hash = ?`)
+-			.get(hashToken(token)) as { revoked: number } | undefined;
++			.prepare(`SELECT created_at, revoked FROM admin_tokens WHERE token_hash = ?`)
++			.get(hashToken(token)) as { created_at: string; revoked: number } | undefined;
+ 		if (!row) return "invalid";
+ 		if (row.revoked === 1) return "revoked";
+-		return "valid";
++		return isAlive(row.created_at, now) ? "valid" : "expired";
++	}
++
++	list(now = Date.now()): AdminTokenInfo[] {
++		const rows = this.db
++			.prepare(`SELECT token_hash, created_at, revoked FROM admin_tokens ORDER BY created_at, token_hash`)
++			.all() as { token_hash: string; created_at: string; revoked: number }[];
++		return rows.map((r) => {
++			const end = Date.parse(r.created_at) + ADMIN_TOKEN_LIFETIME_MS;
++			return {
++				token_id: r.token_hash.slice(0, 12),
++				created_at: r.created_at,
++				expires_at: Number.isNaN(end) ? null : new Date(end).toISOString(),
++				state: r.revoked === 1 ? "revoked" : isAlive(r.created_at, now) ? "active" : "expired",
++			};
++		});
+ 	}
+ 
+-	revokeAll(): void {
+-		this.db.prepare(`UPDATE admin_tokens SET revoked = 1`).run();
++	// Replaces every admin token by one new token. Both happen or neither does.
++	rotate(now = Date.now()): { token: string; token_id: string; expires_at: string; revoked: number } {
++		return this.db.transaction(() => {
++			const revoked = this.revokeAll();
++			return { ...this.issue(now), revoked };
++		})();
+ 	}
++
++	// Returns how many tokens it revoked.
++	revokeAll(): number {
++		return this.db.prepare(`UPDATE admin_tokens SET revoked = 1 WHERE revoked = 0`).run().changes;
++	}
++}
++
++// The comparison is false for a date that cannot be read, so such a token counts as expired.
++function isAlive(created_at: string, now: number): boolean {
++	return Date.parse(created_at) + ADMIN_TOKEN_LIFETIME_MS > now;
+ }
+ 
+ // What logs and audit rows may show of an admin token: the first 12 hex characters of its
+diff --git a/server/src/storage/tokens.repo.ts b/server/src/storage/tokens.repo.ts
+index efea14f..4a4fb98 100644
+--- a/server/src/storage/tokens.repo.ts
++++ b/server/src/storage/tokens.repo.ts
+@@ -1,16 +1,36 @@
+ // Opaque token storage. 128-bit entropy on issue; status check returns valid/expired/revoked/invalid.
+ import { createHash, randomBytes } from "node:crypto";
+ import type { Database } from "better-sqlite3";
++import { CairnError } from "../domain/errors.js";
+ import type { TokenRecord, TokenStatus } from "../domain/types.js";
+ 
++// A token that lives longer than a year is almost always a misconfiguration: recipients should
++// ask the candidate again. The bound also limits the damage of a leaked token. One rule for the
++// API, the CLI and this file.
++export const MAX_TOKEN_LIFETIME_MS = 365 * 86400_000;
++
++// What is wrong with an expiry (in milliseconds), or nothing. Every entry asks this before it issues.
++export function tokenExpiryError(expiresAtMs: number, nowMs: number): string | undefined {
++	if (Number.isNaN(expiresAtMs)) return "expires_at must be an ISO 8601 timestamp";
++	if (expiresAtMs <= nowMs) return "expires_at must be in the future";
++	if (expiresAtMs - nowMs > MAX_TOKEN_LIFETIME_MS) {
++		return `expires_at must be within ${MAX_TOKEN_LIFETIME_MS / 86400_000} days`;
++	}
++	return undefined;
++}
++
+ export class TokensRepo {
+ 	constructor(private db: Database) {}
+ 
+-	issue(opts: {
+-		expires_at: string;
+-		audience_hint?: string;
+-		purpose?: string;
+-	}): { token: string; token_id: string } {
++	issue(
++		opts: { expires_at: string; audience_hint?: string; purpose?: string },
++		now = Date.now(),
++	): { token: string; token_id: string } {
++		// Whoever calls: no row may outlive the rule. A time in the past is allowed here, because
++		// such a token is dead on arrival; the entries refuse it themselves.
++		const expiresAtMs = Date.parse(opts.expires_at);
++		const problem = expiresAtMs <= now ? undefined : tokenExpiryError(expiresAtMs, now);
++		if (problem) throw new CairnError("malformed_input", problem);
+ 		// 16 random bytes = 128 bits, encoded base64url for URL-safe transport.
+ 		const token = randomBytes(16).toString("base64url");
+ 		const token_id = randomBytes(8).toString("hex");
+@@ -26,13 +46,14 @@ export class TokensRepo {
+ 				opts.expires_at,
+ 				opts.audience_hint ?? null,
+ 				opts.purpose ?? null,
+-				new Date().toISOString(),
++				new Date(now).toISOString(),
+ 			);
+ 		return { token, token_id };
+ 	}
+ 
+-	revoke(token_id: string): void {
+-		this.db.prepare(`UPDATE tokens SET revoked = 1 WHERE token_id = ?`).run(token_id);
++	// Returns false when no token has this id. A token that is already revoked counts as found.
++	revoke(token_id: string): boolean {
++		return this.db.prepare(`UPDATE tokens SET revoked = 1 WHERE token_id = ?`).run(token_id).changes > 0;
+ 	}
+ 
+ 	revokeAll(): number {
+@@ -94,7 +115,8 @@ export class TokensRepo {
+ 			created_at: row.created_at,
+ 		};
+ 		if (record.revoked) return { kind: "revoked", record };
+-		if (new Date(record.expires_at).getTime() <= Date.now()) return { kind: "expired", record };
++		// An expiry that cannot be read counts as passed.
++		if (!(new Date(record.expires_at).getTime() > Date.now())) return { kind: "expired", record };
+ 		return { kind: "valid", record };
+ 	}
+ }
+diff --git a/server/test/integration/admin/gate.test.ts b/server/test/integration/admin/gate.test.ts
+index 359cbda..0f0f1e4 100644
+--- a/server/test/integration/admin/gate.test.ts
++++ b/server/test/integration/admin/gate.test.ts
+@@ -44,6 +44,7 @@ describe("admin gate", () => {
+ 			"no bearer": {},
+ 			"wrong bearer": { authorization: "Bearer wrong" },
+ 			"revoked bearer": { authorization: `Bearer ${revoked}` },
++			"expired bearer": { authorization: `Bearer ${server.adminTokens.issue(Date.now() - 91 * 86400_000).token}` },
+ 			"reader token as bearer": { authorization: `Bearer ${server.issueToken().token}` },
+ 		};
+ 	}
+@@ -53,7 +54,7 @@ describe("admin gate", () => {
+ 		expect([...(routesModule.OPEN_ADMIN_ROUTES ?? [])].sort()).toEqual(Object.keys(OPEN).sort());
+ 	});
+ 
+-	it("refuses every route outside the open table on all four legs", async () => {
++	it("refuses every route outside the open table on all five legs", async () => {
+ 		const routes = adminRoutes();
+ 		expect(routes.length).toBeGreaterThanOrEqual(MIN_ROUTES);
+ 		for (const [route, why] of Object.entries(OPEN)) {
+@@ -77,7 +78,7 @@ describe("admin gate", () => {
+ 		expect(closedOpen).toEqual([]);
+ 	});
+ 
+-	it("closes a route that was added without any auth code, on all four legs", async () => {
++	it("closes a route that was added without any auth code, on all five legs", async () => {
+ 		// WHY: the real routes still carry their own check until it is removed, so only a route
+ 		// without auth code shows what the gate itself lets through.
+ 		// Hono refuses new routes after the first request, so register before fetching.
