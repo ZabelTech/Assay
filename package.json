@@ -29,7 +29,7 @@
 		"@modelcontextprotocol/sdk": "^1.0.4",
 		"better-sqlite3": "^11.5.0",
 		"hono": "^4.6.10",
-		"nodemailer": "^6.9.16",
+		"nodemailer": "^11.4.1",
 		"unpdf": "^3.1.0",
 		"zod": "^3.23.8"
 	},
@@ -37,7 +37,6 @@
 		"@biomejs/biome": "^1.9.4",
 		"@types/better-sqlite3": "^7.6.11",
 		"@types/node": "^22.9.0",
-		"@types/nodemailer": "^6.4.16",
 		"@vitest/coverage-v8": "^2.1.9",
 		"tsx": "^4.19.2",
 		"typescript": "^5.6.3",

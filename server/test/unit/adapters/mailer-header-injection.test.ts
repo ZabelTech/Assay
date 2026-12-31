@@ -5,9 +5,9 @@ import { CaptureMailer, assertSafeMailHeaders } from "../../../src/adapters/mail
 describe("mailer CRLF injection guard", () => {
 	it("rejects newlines in `to`", async () => {
 		// WHY: a `to` like "user@example.com\nBcc: attacker@evil.com" is the
-		// classic SMTP header-injection vector. nodemailer also rejects, but the
-		// adapter is the right place to fail loud — invariant should hold for
-		// the CaptureMailer used in tests too.
+		// classic SMTP header-injection vector. nodemailer does not refuse every
+		// form of it, so the adapter has to — invariant should hold for the
+		// CaptureMailer used in tests too.
 		const mailer = new CaptureMailer();
 		await expect(
 			mailer.send({
