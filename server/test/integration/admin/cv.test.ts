@@ -1,193 +1,102 @@
-// Web frontend v2 — POST /admin/api/cv/compose and GET /cv.
-// The compose endpoint is the trust boundary for §7.3 anti-fabrication:
-// every claim_id in `derived_from_claim_ids` MUST be in the visible set.
-// These tests verify that property with seeded claims; if a future
-// synthesizer change ever lets fabricated ids slip through, this test fails.
-
+// The candidate's CV page and its one route.
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Claim } from "../../../src/domain/types.js";
+import type { Claim, Visibility } from "../../../src/domain/types.js";
+import { parseClaim } from "../../../src/domain/validators.js";
 import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
-function selfAttestedClaim(
-	claim_id: string,
-	subject: string,
-	type: string,
-	value: Record<string, unknown>,
-	visibility: "public" | "permissioned" | "private" = "public",
-): Claim {
-	return {
-		claim_id,
-		subject,
-		type,
-		value,
+const skill = (visibility: Visibility): Claim =>
+	parseClaim({
+		claim_id: `clm_${visibility}`,
+		subject: "alice@example.com",
+		type: "skill",
+		value: { name: `Kafka ${visibility}` },
 		attestation: { level: "self_attested" },
 		visibility,
+		disclosure: visibility === "confidential" ? "Has run a large event platform." : undefined,
 		created_at: "2026-01-01T00:00:00Z",
 		updated_at: "2026-01-01T00:00:00Z",
-	};
-}
+	});
 
-const SUBJECT = "alice@example.com";
-
-const seedClaims = (): Claim[] => [
-	selfAttestedClaim("clm_emp_stripe", SUBJECT, "employment", {
-		employer: "Stripe",
-		title: "Staff Platform Engineer",
-		started_at: "2021-04",
-		ended_at: "2024-09",
-		summary: "Owned the distributed payments ledger.",
-	}),
-	selfAttestedClaim("clm_proj_ledger", SUBJECT, "project", {
-		name: "Ledger replica",
-		summary: "Replicated double-entry ledger across regions with idempotency keys.",
-	}),
-	selfAttestedClaim("clm_skill_distsys", SUBJECT, "skill", {
-		name: "distributed systems",
-	}),
-	selfAttestedClaim("clm_skill_unrelated", SUBJECT, "skill", {
-		name: "watercolor painting",
-	}),
-];
-
-describe("#18 web frontend v2 — /cv", () => {
+describe("the CV page", () => {
 	let server: TestServer;
 	beforeEach(async () => {
-		server = await buildTestServer({ subjectVerified: true, claims: seedClaims() });
+		// Private and confidential claims match the job text as well as the others do.
+		const levels: Visibility[] = ["public", "permissioned", "confidential", "private"];
+		server = await buildTestServer({ claims: levels.map(skill) });
 	});
 	afterEach(() => server.close());
 
-	describe("GET /cv", () => {
-		it("returns an HTML page that posts to /admin/api/cv/compose", async () => {
-			const res = await server.rawFetch("/cv", {});
-			expect(res.status).toBe(200);
-			expect(res.headers.get("content-type") ?? "").toMatch(/text\/html/);
-			const html = await res.text();
-			// Contract between the page and the backend: the form's three
-			// required controls and the POST target.
-			expect(html).toMatch(/<textarea[^>]*id="jd"/);
-			expect(html).toMatch(/id="token"/);
-			expect(html).toMatch(/\/admin\/api\/cv\/compose/);
+	const compose = (body: string, noAuth = false) =>
+		server.adminFetch("/admin/api/cv/compose", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body,
+			noAuth,
 		});
 
-		it("is not gated by the admin bearer", async () => {
-			// The page has to load so the user can paste the token into it.
-			const res = await server.rawFetch("/cv", {});
-			expect(res.status).toBe(200);
+	it("uses public and permissioned claims and nothing of the hidden ones", async () => {
+		// WHY: the text is made to be sent to an employer. The whole body is compared, so a member
+		// that names a hidden claim fails as well.
+		const res = await compose(JSON.stringify({ job_description: "Kafka engineer" }));
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({
+			cv_text: "## Skills\n- Kafka permissioned\n- Kafka public",
+			derived_from_claim_ids: ["clm_permissioned", "clm_public"],
 		});
 	});
 
-	describe("POST /admin/api/cv/compose", () => {
-		it("rejects requests without an admin bearer (401)", async () => {
-			const res = await server.adminFetch("/admin/api/cv/compose", {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ job_description: "anything" }),
-				noAuth: true,
-			});
-			expect(res.status).toBe(401);
-		});
+	it("refuses a job text that matches no claim, and never answers with an empty CV", async () => {
+		const res = await compose(JSON.stringify({ job_description: "Gardener wanted" }));
+		expect(res.status).toBe(400);
+		const { error } = (await res.json()) as { error: { message: string } };
+		expect(error.message).toContain("no claim that a CV can show");
+	});
 
-		it("rejects an empty job_description (400)", async () => {
-			const res = await server.adminFetch("/admin/api/cv/compose", {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ job_description: "   " }),
-			});
-			expect(res.status).toBe(400);
-		});
+	it.each([
+		"",
+		"null",
+		"[]",
+		"{",
+		"{}",
+		'{"job_description":"  "}',
+		'{"job_description":["Kafka"]}',
+	])("answers 400 to the body %s", async (body) => {
+		const res = await compose(body);
+		expect(res.status).toBe(400);
+		expect(await res.text()).toContain('"symbol":"malformed_input"');
+	});
 
-		it("returns a CV anchored to seeded claims and obeys the §7.3 anti-fabrication invariant", async () => {
-			// JD overlaps with claims on "distributed systems" and the Stripe
-			// employment. StubSynthesizer keyword-matches by tokenizing the JD;
-			// the resulting CV should reference at least one matched claim,
-			// and every cited claim_id MUST be one we seeded.
-			const jd =
-				"Senior backend engineer for a payments team. Must have shipped distributed systems at scale. Stripe-style ledger experience is a plus.";
-			const res = await server.adminFetch("/admin/api/cv/compose", {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ job_description: jd }),
-			});
-			expect(res.status).toBe(201);
-			const body = (await res.json()) as {
-				cv_text: string;
-				derived_from_claim_ids: string[];
-				consulted_claim_ids: string[];
-				wiki_slugs_used: string[];
-				research_urls: string[];
-			};
+	it("composes nothing without the admin token", async () => {
+		const res = await compose(JSON.stringify({ job_description: "Kafka engineer" }), true);
+		expect(res.status).toBe(401);
+		expect(await res.text()).not.toContain("Kafka");
+	});
 
-			const seededIds = new Set(seedClaims().map((c) => c.claim_id));
+	it("is served without the token, with a policy that runs no inline script", async () => {
+		const page = await server.rawFetch("/cv");
+		expect(page.status).toBe(200);
+		expect(page.headers.get("content-type")).toMatch(/^text\/html/);
+		expect(page.headers.get("content-security-policy")).toContain("script-src 'self';");
+		expect(page.headers.get("x-content-type-options")).toBe("nosniff");
+		expect(page.headers.get("referrer-policy")).toBe("no-referrer");
+		// What the policy would block must not be there, or the page is broken in a browser.
+		const html = await page.text();
+		expect(html.match(/<script\b[^>]*>[^<]*/g)).toEqual(['<script src="/cv.js" defer>']);
+		expect(html).not.toMatch(/<style|\sstyle=|\son[a-z]+=/i);
+		expect((await server.rawFetch("/cv.js")).status).toBe(200);
+	});
 
-			// Anti-fabrication: every cited claim_id is in the seeded set.
-			// This is the test that fails if a synthesizer fabricates.
-			expect(body.derived_from_claim_ids.length).toBeGreaterThan(0);
-			for (const id of body.derived_from_claim_ids) {
-				expect(seededIds.has(id)).toBe(true);
-			}
-
-			// The CV should mention something concrete from a matched claim.
-			expect(body.cv_text).toMatch(/Stripe|distributed systems|Ledger/i);
-			// On-page audit footer: the derived ids appear in the prose itself.
-			for (const id of body.derived_from_claim_ids) {
-				expect(body.cv_text).toContain(id);
-			}
-			// Stub synthesizer never researches — even if research_enabled were
-			// set, this stays empty. Research is a property of the LLM-backed
-			// engine.
-			expect(body.research_urls).toEqual([]);
-		});
-
-		it("passes research_allowed through to the synthesizer when research_enabled=true", async () => {
-			// The stub returns [] for research_urls regardless. This test
-			// confirms the request still succeeds with the flag set — i.e. the
-			// route accepts the field and doesn't reject as malformed input.
-			const res = await server.adminFetch("/admin/api/cv/compose", {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({
-					job_description: "Senior engineer at Stripe https://stripe.com",
-					research_enabled: true,
-				}),
-			});
-			expect(res.status).toBe(201);
-			const body = (await res.json()) as { research_urls: string[] };
-			expect(body.research_urls).toEqual([]);
-		});
-
-		it("returns 400 when the subject has no published claims", async () => {
-			const empty = await buildTestServer({ subjectVerified: true, claims: [] });
-			try {
-				const res = await empty.adminFetch("/admin/api/cv/compose", {
-					method: "POST",
-					headers: { "content-type": "application/json" },
-					body: JSON.stringify({ job_description: "any role" }),
-				});
-				expect(res.status).toBe(400);
-			} finally {
-				empty.close();
-			}
-		});
-
-		it("excludes private claims from the visible set (§9 hard rule)", async () => {
-			const privateOnly = await buildTestServer({
-				subjectVerified: true,
-				claims: [
-					selfAttestedClaim("clm_priv", SUBJECT, "skill", { name: "secret skill" }, "private"),
-				],
-			});
-			try {
-				const res = await privateOnly.adminFetch("/admin/api/cv/compose", {
-					method: "POST",
-					headers: { "content-type": "application/json" },
-					body: JSON.stringify({ job_description: "any role" }),
-				});
-				// With only private claims seeded, the visible set is empty and
-				// the route refuses rather than letting the synthesizer invent.
-				expect(res.status).toBe(400);
-			} finally {
-				privateOnly.close();
-			}
-		});
+	it("keeps the token in the page only", async () => {
+		// WHY: the origin also serves text and files from strangers. A stored token is there for
+		// every script that ever runs on it, and a named field ends up in the address.
+		const script = readFileSync(new URL("../../../../web/cv.js", import.meta.url), "utf8");
+		const html = readFileSync(new URL("../../../../web/cv.html", import.meta.url), "utf8");
+		expect(script).not.toMatch(/Storage|indexedDB|cookie|location|history/);
+		expect(html.match(/<(input|textarea)\b[^>]*\sname=/g)).toBeNull();
+		// The script finds every element it asks for.
+		const wanted = [...script.matchAll(/\$\("([^"]+)"\)/g)].map((m) => m[1]);
+		expect(wanted).toContain("token");
+		for (const id of wanted) expect(html).toContain(`id="${id}"`);
 	});
 });

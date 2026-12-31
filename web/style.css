@@ -69,7 +69,7 @@ a { color: var(--blue); }
 .request b { color: var(--cyan); }
 
 form label { display: block; font-weight: 600; margin-bottom: .4rem; }
-input[type="url"], textarea {
+input[type="url"], input[type="password"], textarea {
 	width: 100%;
 	font: inherit;
 	color: inherit;

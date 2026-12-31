@@ -135,15 +135,7 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 
 	mountAdminExtractRoutes(app);
 
-	mountAdminCvRoutes(app, {
-		adminTokens: deps.adminTokens,
-		subjects: deps.subjects,
-		claims: deps.claims,
-		synthesizer: deps.synthesizer,
-		wikiReader: deps.wikiReader,
-		defaultSubject: deps.subject,
-		operatorUrl: deps.operatorUrl,
-	});
+	mountAdminCvRoutes(app, { adminTokens: deps.adminTokens, claims: deps.claims });
 
 	mountAdminWikiProposalsRoutes(app, {
 		adminTokens: deps.adminTokens,
