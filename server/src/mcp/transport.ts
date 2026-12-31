@@ -9,20 +9,14 @@ import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
 import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { AuditRepo } from "../storage/audit.repo.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
-import type { ClaimDraftsRepo } from "../storage/claim_drafts.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
 import type { TokensRepo } from "../storage/tokens.repo.js";
-import type { OAuthProvider } from "../adapters/oauth.js";
 import type { PdfParser } from "../adapters/pdf_parser.js";
-import type { Structurer } from "../adapters/structurer.js";
-import type { EvidenceStore } from "../adapters/evidence_store.js";
 import type { Mailer } from "../adapters/mailer.js";
 import type { Synthesizer } from "../adapters/synthesizer.js";
 import type { PendingWikiProposalsRepo } from "../storage/pending_wiki_proposals.repo.js";
-import type { ConflictsRepo } from "../storage/conflicts.repo.js";
 import type { WikiReader } from "../wiki/reader.js";
 import type { WikiRepo } from "../wiki/repo.js";
-import type { ImportPipeline } from "../pipeline/import_pipeline.js";
 import type { Llm } from "../adapters/llm.js";
 import type { PublicFetch } from "../adapters/public_fetch.js";
 import type { IpGuardRepo } from "../storage/ip_guard.repo.js";
@@ -104,18 +98,12 @@ export interface BuildAppDeps {
 	subjects: SubjectRepo;
 	adminTokens: AdminTokensRepo;
 	adminAudit: AdminAuditRepo;
-	drafts: ClaimDraftsRepo;
-	evidenceStore: EvidenceStore;
 	mailer: Mailer;
 	synthesizer: Synthesizer;
-	structurer: Structurer;
-	oauthProviders: Map<string, OAuthProvider>;
 	pdfParser: PdfParser;
-	pipeline: ImportPipeline;
 	wikiProposals: PendingWikiProposalsRepo;
 	wikiReader: WikiReader;
 	wikiRepo: WikiRepo;
-	conflicts: ConflictsRepo;
 	rateLimit: { window_ms: number; max: number };
 	corsOrigins: string[];
 	matches: MatchesRepo;
@@ -192,16 +180,9 @@ export function buildApp(depsIn: BuildAppDeps) {
 		claims: deps.claims,
 		tokens: deps.tokens,
 		audit: deps.audit,
-		drafts: deps.drafts,
 		mailer: deps.mailer,
-		evidenceStore: deps.evidenceStore,
-		pipeline: deps.pipeline,
-		oauthProviders: deps.oauthProviders,
-		synthesizer: deps.synthesizer,
-		wikiReader: deps.wikiReader,
 		wikiProposals: deps.wikiProposals,
 		wikiRepo: deps.wikiRepo,
-		conflicts: deps.conflicts,
 	});
 
 	// MCP transport: POST to /mcp, /mcp?t=, or /mcp/t/<token>

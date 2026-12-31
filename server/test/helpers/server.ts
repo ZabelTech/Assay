@@ -14,23 +14,9 @@ import type { CapturedEmail } from "../../src/adapters/mailer.js";
 import { buildApp } from "../../src/mcp/transport.js";
 import { CaptureMailer } from "../../src/adapters/mailer.js";
 import { StubSynthesizer } from "../../src/adapters/synthesizer.js";
-import { MemoryEvidenceStore } from "../../src/adapters/evidence_store.js";
-import { MockOAuthProvider, type OAuthProvider } from "../../src/adapters/oauth.js";
 import type { Llm } from "../../src/adapters/llm.js";
 import { MockPdfParser } from "../../src/adapters/pdf_parser.js";
 import type { PublicFetch } from "../../src/adapters/public_fetch.js";
-import { MockStructurer } from "../../src/adapters/structurer.js";
-import { MockWebSearch } from "../../src/adapters/web_search.js";
-import { PassThroughVerifier, type Verifier } from "../../src/adapters/verifier.js";
-import {
-	GithubNormalizer,
-	LinkedinNormalizer,
-	PasteNormalizer,
-	PdfNormalizer,
-	UrlSnapshotNormalizer,
-	type SourceNormalizerRegistry,
-} from "../../src/adapters/source_normalizer.js";
-import { ClaimDraftsRepo } from "../../src/storage/claim_drafts.repo.js";
 import { openDatabase } from "../../src/storage/db.js";
 import { AdminAuditRepo } from "../../src/storage/admin_audit.repo.js";
 import { AdminTokensRepo } from "../../src/storage/admin_tokens.repo.js";
@@ -41,11 +27,6 @@ import { SubjectRepo } from "../../src/storage/subject.repo.js";
 import { IpGuardRepo, type IpLimits } from "../../src/storage/ip_guard.repo.js";
 import { MatchesRepo } from "../../src/storage/matches.repo.js";
 import { PendingWikiProposalsRepo } from "../../src/storage/pending_wiki_proposals.repo.js";
-import { ConflictsRepo } from "../../src/storage/conflicts.repo.js";
-import { CorpusMetadataRepo } from "../../src/storage/corpus_metadata.repo.js";
-import { WikiPageUsesRepo } from "../../src/storage/wiki_page_uses.repo.js";
-import { CorpusStore } from "../../src/corpus/store.js";
-import { ImportPipeline } from "../../src/pipeline/import_pipeline.js";
 import { EmptyWikiReader, type WikiReader } from "../../src/wiki/reader.js";
 import { WikiRepo } from "../../src/wiki/repo.js";
 
@@ -58,11 +39,6 @@ export interface BuildTestServerOpts {
 	operatorUrl?: string;
 	operatorType?: "hosted" | "self_hosted" | "experimental";
 	rateLimit?: { window_ms: number; max: number };
-	// Defaults to PassThroughVerifier so existing #7 tests (which register
-	// fixture values that aren't substrings of the raw input) don't trip the
-	// #15 SubstringVerifier. New PR C tests that exercise verification
-	// semantics override this with `SubstringVerifier`.
-	verifier?: Verifier;
 	// Defaults to EmptyWikiReader. PR C tests that need the structurer to
 	// see real wiki pages substitute `FsWikiReader.load(projectWiki)` or a
 	// stub.
@@ -87,20 +63,10 @@ export interface TestServer {
 	subjects: SubjectRepo;
 	adminTokens: AdminTokensRepo;
 	adminAudit: AdminAuditRepo;
-	drafts: ClaimDraftsRepo;
-	structurer: MockStructurer;
-	web: MockWebSearch;
-	oauthProviders: Map<string, OAuthProvider>;
 	pdfParser: MockPdfParser;
 	wikiProposals: PendingWikiProposalsRepo;
 	wikiRepo: WikiRepo;
 	wikiRepoDir: string;
-	conflicts: ConflictsRepo;
-	corpusMetadata: CorpusMetadataRepo;
-	corpusStore: CorpusStore;
-	corpusDir: string;
-	pipeline: ImportPipeline;
-	evidenceStore: MemoryEvidenceStore;
 	adminToken: string;
 	ipGuard: IpGuardRepo;
 	matches: MatchesRepo;
@@ -136,48 +102,11 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 	const subjects = new SubjectRepo(db);
 	const adminTokens = new AdminTokensRepo(db);
 	const adminAudit = new AdminAuditRepo(db);
-	const drafts = new ClaimDraftsRepo(db);
-	const evidenceStore = new MemoryEvidenceStore();
-	const structurer = new MockStructurer();
 	const pdfParser = new MockPdfParser();
-	const oauthProviders = new Map<string, OAuthProvider>([
-		["linkedin", new MockOAuthProvider("linkedin")],
-		["github", new MockOAuthProvider("github")],
-	]);
 	const mailer = new CaptureMailer();
 	const synthesizer = new StubSynthesizer();
 	const wikiProposals = new PendingWikiProposalsRepo(db);
-	const conflictsRepo = new ConflictsRepo(db);
-	const corpusMetadata = new CorpusMetadataRepo(db);
-	const wikiPageUses = new WikiPageUsesRepo(db);
-	const corpusDir = mkdtempSync(join(tmpdir(), "assay-corpus-"));
-	const corpusStore = new CorpusStore(corpusDir);
-	const web = new MockWebSearch();
-	const verifier = opts.verifier ?? new PassThroughVerifier();
 	const wikiReader = opts.wikiReader ?? new EmptyWikiReader();
-	const normalizers: SourceNormalizerRegistry = {
-		paste: new PasteNormalizer(),
-		pdf: new PdfNormalizer(pdfParser),
-		linkedin: new LinkedinNormalizer(),
-		github: new GithubNormalizer(),
-		"url-snapshot": new UrlSnapshotNormalizer(),
-	};
-	const pipeline = new ImportPipeline({
-		db,
-		corpusStore,
-		corpusMetadata,
-		evidenceStore,
-		claims,
-		drafts,
-		conflicts: conflictsRepo,
-		wikiProposals,
-		wikiPageUses,
-		wikiReader,
-		web,
-		normalizers,
-		structurer,
-		verifier,
-	});
 	// Each test gets an isolated tmpdir for the wiki repo. Cleanup happens in
 	// close(). Tests that actually exercise promote() must call
 	// `await ts.wikiRepo.initIfMissing()` first; the constructor is cheap so
@@ -229,18 +158,12 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 		subjects,
 		adminTokens,
 		adminAudit,
-		drafts,
-		evidenceStore,
 		mailer,
 		synthesizer,
-		structurer,
-		oauthProviders,
 		pdfParser,
 		wikiProposals,
 		wikiReader,
 		wikiRepo,
-		conflicts: conflictsRepo,
-		pipeline,
 		rateLimit: opts.rateLimit ?? { window_ms: 60_000, max: 60 },
 		corsOrigins: ["*"],
 		matches,
@@ -279,20 +202,10 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 		subjects,
 		adminTokens,
 		adminAudit,
-		drafts,
-		structurer,
-		web,
-		oauthProviders,
 		pdfParser,
 		wikiProposals,
 		wikiRepo,
 		wikiRepoDir,
-		conflicts: conflictsRepo,
-		corpusMetadata,
-		corpusStore,
-		corpusDir,
-		pipeline,
-		evidenceStore,
 		adminToken,
 		ipGuard,
 		matches,
@@ -357,7 +270,6 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 		close() {
 			db.close();
 			rmSync(wikiRepoDir, { recursive: true, force: true });
-			rmSync(corpusDir, { recursive: true, force: true });
 		},
 	};
 }

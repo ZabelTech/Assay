@@ -7,30 +7,19 @@ import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
 import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { AuditRepo } from "../storage/audit.repo.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
-import type { ClaimDraftsRepo } from "../storage/claim_drafts.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
 import type { TokensRepo } from "../storage/tokens.repo.js";
 import type { Mailer } from "../adapters/mailer.js";
-import type { EvidenceStore } from "../adapters/evidence_store.js";
-import type { OAuthProvider } from "../adapters/oauth.js";
-import type { Synthesizer } from "../adapters/synthesizer.js";
 import type { PendingWikiProposalsRepo } from "../storage/pending_wiki_proposals.repo.js";
-import type { ConflictsRepo } from "../storage/conflicts.repo.js";
-import type { WikiReader } from "../wiki/reader.js";
 import type { WikiRepo } from "../wiki/repo.js";
-import type { ImportPipeline } from "../pipeline/import_pipeline.js";
 import { requireAdmin } from "./auth.js";
 import { mountAdminAuditRoutes } from "./audit.js";
 import { mountAdminClaimRoutes } from "./claims.js";
 import { mountAdminCvRoutes } from "./cv.js";
 import { mountAdminEndorsementRoutes } from "./endorsement.js";
-import { mountAdminEvidenceRoutes } from "./evidence.js";
-import { mountAdminExtractRoutes } from "./extract.js";
-import { mountAdminImportsRoutes } from "./imports.js";
 import { mountAdminSubjectRoutes } from "./subject.js";
 import { mountAdminTokenRoutes } from "./tokens.js";
 import { mountAdminWikiProposalsRoutes } from "./wiki_proposals.js";
-import { mountAdminConflictsRoutes } from "./conflicts.js";
 
 export interface AdminRouteDeps {
 	subject: string;
@@ -42,16 +31,9 @@ export interface AdminRouteDeps {
 	claims: ClaimsRepo;
 	tokens: TokensRepo;
 	audit: AuditRepo;
-	drafts: ClaimDraftsRepo;
 	mailer: Mailer;
-	evidenceStore: EvidenceStore;
-	pipeline: ImportPipeline;
-	oauthProviders: Map<string, OAuthProvider>;
-	synthesizer: Synthesizer;
-	wikiReader: WikiReader;
 	wikiProposals: PendingWikiProposalsRepo;
 	wikiRepo: WikiRepo;
-	conflicts: ConflictsRepo;
 }
 
 export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
@@ -83,12 +65,6 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 		defaultSubject: deps.subject,
 	});
 
-	mountAdminEvidenceRoutes(app, {
-		claims: deps.claims,
-		adminTokens: deps.adminTokens,
-		evidenceStore: deps.evidenceStore,
-	});
-
 	mountAdminEndorsementRoutes(app, {
 		adminTokens: deps.adminTokens,
 		subjects: deps.subjects,
@@ -112,17 +88,6 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 		adminAudit: deps.adminAudit,
 	});
 
-	mountAdminImportsRoutes(app, {
-		adminTokens: deps.adminTokens,
-		subjects: deps.subjects,
-		drafts: deps.drafts,
-		pipeline: deps.pipeline,
-		oauthProviders: deps.oauthProviders,
-		defaultSubject: deps.subject,
-	});
-
-	mountAdminExtractRoutes(app);
-
 	mountAdminCvRoutes(app, { adminTokens: deps.adminTokens, claims: deps.claims });
 
 	mountAdminWikiProposalsRoutes(app, {
@@ -130,15 +95,5 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 		adminAudit: deps.adminAudit,
 		proposals: deps.wikiProposals,
 		wikiRepo: deps.wikiRepo,
-	});
-
-	mountAdminConflictsRoutes(app, {
-		adminTokens: deps.adminTokens,
-		adminAudit: deps.adminAudit,
-		conflicts: deps.conflicts,
-		subjects: deps.subjects,
-		claims: deps.claims,
-		drafts: deps.drafts,
-		defaultSubject: deps.subject,
 	});
 }
