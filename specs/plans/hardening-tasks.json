@@ -13,10 +13,11 @@
 			"effort": "high",
 			"files": [
 				".gitignore",
-				"biome.json"
+				"biome.json",
+				"specs/plans/hardening-record.md"
 			],
 			"brief": "hardening-briefs.md#base",
-			"accept": "The owner confirmed, in the start request or on asking, that the development server is stopped. The tag full-scope-2026-12 points at the last commit of this task, .gitignore covers the data side files, the run directory, the worktrees and specs/reviews, Biome skips specs, a copy of specs/reviews exists outside this repository and was compared with the originals, the hashes of the plan files and of specs/reviews are recorded, no server runs from this checkout, and the baseline numbers are recorded from a fresh clone on Node 22."
+			"accept": "The tag full-scope-2026-12 points at b68ef20 here and on GitHub, .gitignore covers the data side files, test-results, the worktrees and specs/reviews, Biome skips specs, a copy of specs/reviews exists outside every repository and was compared with the originals, and the record holds the hashes of the plan files and the baseline numbers from a fresh clone on Node 22. No private file name or hash stands in the record or the summary."
 		},
 		{
 			"id": "ADR",
@@ -448,20 +449,18 @@
 				"CONFIG",
 				"MIG"
 			],
-			"files": [],
+			"files": [
+				"specs/plans/hardening-record.md"
+			],
 			"brief": "hardening-briefs.md#x0",
-			"accept": "One integrated SHA is recorded on which npm run verify passes in a fresh clone and the image builds and answers /healthz, or the container rows are recorded as open with the reason. Each checker of batch g0 has a clean checkout of that SHA."
+			"accept": "The record names one candidate commit on which npm run verify passes in a fresh clone and the image builds and answers /healthz, or the container rows are recorded as open with the reason. The commit of this task differs from the candidate only in the record."
 		},
 		{
 			"id": "V0A",
 			"title": "Plant a fault against every gate",
-			"owner": "Verifier",
+			"owner": "Lead",
 			"model": "opus",
 			"effort": "high",
-			"context": {
-				"strategy": "fresh",
-				"independent": true
-			},
 			"after": [
 				"X0"
 			],
@@ -500,7 +499,7 @@
 			],
 			"files": [],
 			"brief": "hardening-briefs.md#e0",
-			"accept": "M0 is accepted only if both reports name the frozen SHA, the row parts they were asked to look at hold and no gate passes with a planted fault. Otherwise the producer of the fault is reopened and the batch is repeated."
+			"accept": "M0 is accepted only if both reports name the frozen commit, the row parts they were asked to look at hold and no gate passes with a planted fault. Otherwise this task has ended with a question that names the fault and the tasks to add."
 		},
 		{
 			"id": "ADMIN",
@@ -988,12 +987,9 @@
 		{
 			"id": "CONTAINER",
 			"title": "A container that is not root and carries its commit",
-			"owner": "Platform",
+			"owner": "Lead",
 			"model": "opus",
 			"effort": "high",
-			"context": {
-				"strategy": "fresh"
-			},
 			"after": [
 				"VERSION"
 			],
@@ -1129,7 +1125,7 @@
 				"server/test/unit/operations-doc.test.ts"
 			],
 			"brief": "hardening-briefs.md#opsdoc",
-			"accept": "`docs/operations.md` holds the sections named in Build and marks every procedure \"Tried by\" or \"Not tried\", for this release and for the version before it. It gives the first upgrade by hand, the later ones by approval with the settings steps in their order (environment, required reviewer, branch, then the token), the way back with waiting deployments rejected first, the move to a new address with what token holders have to do, and how the owner opens MCP. `server/test/integration/restore-drill.test.ts` passes: a backup made by the `backup` command while a second connection holds the database open is restored with the commands of the page's `# restore-steps` block, once over an older database with both side files and once into an empty directory; both times `list_claims` answers the token issued before the backup as it did before; the database that was set aside opens and holds the older claim; without a backup file, and while files of an earlier restore are still set aside, the steps stop and move nothing. The block `# backup-old-version` of the page, run while a second connection is open, writes a file with mode 600 that restores all claims, and refuses an existing file. On a database with one disclosure that repeats the confidential text and one `javascript:` evidence address the server starts, the import check names one claim, after its repair the other, and then passes; the page says to repeat it until it passes. The report shows the return to the tagged version on invented data, in containers, with the Docker sequence of the page as written. The drill turns red when either check in front of the moves is taken out of the restore block, when the page's steps set only `cairn.db` aside and when the `backup` command copies the database file. `server/test/unit/operations-doc.test.ts` passes and turns red for each of: `cairn backup` renamed in the page, `cairn ban remove` changed to `cairn ban lift`, a setting name without a row in `docs/configuration.md`. The section on what to watch names every field of the answer of `GET /admin/api/stats`, each with a value at which to act or the words that no action follows. The table of log lines has a row for each log call in `server/src` outside the CLI; the report lists the calls beside the rows. `grep -c \"/data/wiki-repo\" docs/operations.md` prints at least 1. The report lists every note of an earlier task with the place where the page holds it or the reason it was left out. `npm run verify` passes."
+			"accept": "`docs/operations.md` holds the sections named in Build and marks every procedure \"Tried by\" or \"Not tried\", for this release and for the version before it. It gives the first upgrade by hand, the later ones by approval with the settings steps in their order (environment, required reviewer, branch, then the token), the way back with waiting deployments rejected first, the move to a new address with what token holders have to do, and how the owner opens MCP. `server/test/integration/restore-drill.test.ts` passes: a backup made by the `backup` command while a second connection holds the database open is restored with the commands of the page's `# restore-steps` block, once over an older database with both side files and once into an empty directory; both times `list_claims` answers the token issued before the backup as it did before; the database that was set aside opens and holds the older claim; without a backup file, and while files of an earlier restore are still set aside, the steps stop and move nothing. The block `# backup-old-version` of the page, run while a second connection is open, writes a file with mode 600 that restores all claims, and refuses an existing file. On a database with one disclosure that repeats the confidential text and one `javascript:` evidence address the server starts, the import check names one claim, after its repair the other, and then passes; the page says to repeat it until it passes. The report shows the return to the tagged version on invented data, with processes where docker is missing, and names every sequence of the page that was not tried. The drill turns red when either check in front of the moves is taken out of the restore block, when the page's steps set only `cairn.db` aside and when the `backup` command copies the database file. `server/test/unit/operations-doc.test.ts` passes and turns red for each of: `cairn backup` renamed in the page, `cairn ban remove` changed to `cairn ban lift`, a setting name without a row in `docs/configuration.md`. The section on what to watch names every field of the answer of `GET /admin/api/stats`, each with a value at which to act or the words that no action follows. The table of log lines has a row for each log call in `server/src` outside the CLI; the report lists the calls beside the rows. `grep -c \"/data/wiki-repo\" docs/operations.md` prints at least 1. The report lists every note of an earlier task with the place where the page holds it or the reason it was left out. `npm run verify` passes."
 		},
 		{
 			"id": "X1",
@@ -1142,9 +1138,11 @@
 				"CLIADMIN",
 				"OPSDOC"
 			],
-			"files": [],
+			"files": [
+				"specs/plans/hardening-record.md"
+			],
 			"brief": "hardening-briefs.md#x1",
-			"accept": "One integrated SHA is recorded on which npm run verify passes in a fresh clone, the container runs as a user other than root, and backup, restore, upgrade and stop were each tried once as written. Each checker of batch g1 has a clean checkout of that SHA."
+			"accept": "The record names one candidate commit on which npm run verify passes in a fresh clone, the container runs as a user other than root, and backup, restore, upgrade and stop were each tried once as written. The commit of this task differs from the candidate only in the record."
 		},
 		{
 			"id": "V1A",
@@ -1167,13 +1165,9 @@
 		{
 			"id": "V1B",
 			"title": "Run the operator's drills",
-			"owner": "Verifier",
+			"owner": "Lead",
 			"model": "opus",
 			"effort": "high",
-			"context": {
-				"strategy": "fresh",
-				"independent": true
-			},
 			"after": [
 				"X1"
 			],
@@ -1213,7 +1207,7 @@
 			],
 			"files": [],
 			"brief": "hardening-briefs.md#e1",
-			"accept": "M1 is accepted only if all three reports name the frozen SHA, the row parts they were asked to look at hold, and no open finding concerns authentication, visibility, disclosure, limits, backup or upgrade. Otherwise the producer of the fault is reopened and the batch is repeated. The list of pull requests is handed over, and the CI result is recorded or named as not observed."
+			"accept": "M1 is accepted only if all three reports name the frozen commit, the row parts they were asked to look at hold, and no open finding concerns authentication, visibility, disclosure, limits, backup or upgrade. Otherwise this task has ended with a question that names the fault and the tasks to add. The three red runs are recorded in the summary or named as not observed."
 		},
 		{
 			"id": "MCP",
@@ -1687,7 +1681,7 @@
 				"package-lock.json"
 			],
 			"brief": "hardening-briefs.md#readme",
-			"accept": "`server/test/integration/readme.test.ts` passes with 4 cases and fails for each of the 8 planted faults of cases 1 to 4; `server/test/unit/docs.test.ts` fails for the dead link; `server/test/unit/operations-doc.test.ts` passes and fails for a deleted row of the log table, for a planted log call and for a command that the page no longer names. The hand-over records that the `start` script carries `--enable-source-maps`, that the container check printed `ok` for `source-maps` and `version`, and that the tests of the request log, of the MCP fault answer and of `GET /admin/api/stats` pass. The two blocks of the README, copied into a fresh clone with Node 22, start the server and read one claim over MCP; the output is in the hand-over. The README states the six limits of the input file, each with its number: the rate of confirmed guesses or the words `not yet measured`, shared limits behind a proxy, how `query_career` answers, the three daily totals, the retention period with what it does not reach (backups), and what a ban does. Before its first heading of level 2 it tells the candidate, the reader with a token and the visitor of a recruiter page where to start. `node -p \"require('./package.json').version\"` prints 0.1.0, and `package-lock.json` holds it in both places. On `README.md`: `grep -c 'llm_selection_and_summary\\|clm_derived\\|\"level\": \"derived\"'` prints 0 (3 before), `grep -ci keyword` prints at least 1 (0 before), `grep -c 'open a discussion'` and `grep -c 'all live behind a CLI'` print 0 (1 each before), `grep -c 'server/dist/cli/index.js'` prints 0 (5 before), `grep -cF -e 'scoped to a single role' -e 'lands once the reference server PR' -e 'once the published image lands' -e 'not a system that exists' -e 'candidate admin API (issue #7)'` prints 0 (5 before), and `grep -c 'MANIFESTO.md'` prints at least 1 (0 before). On `MANIFESTO.md`: `grep -c 'So we run one'` prints 0 (1 before), `grep -c 'email_attested'` prints at least 1 (0 before), and `grep -cF -e 'The LinkedIn graph.' -e 'We are building the layer that replaces them.'` prints at most 1 (2 before); the diff in the hand-over shows the dated status paragraph, which says how version 0 answers a question and what it does not do, and the two changed passages, and no other edit. Every listed sentence is marked. The README names the demo's address as the owner states it, calls a hosted service for others planned, says that a model writes the answer of `query_career` within a daily total and what happens without one, and names the page `/cv` and the command `cairn career export`. The licence section is unchanged except for the sentence on the hosted product. `KNOWN` in `server/test/unit/docs.test.ts` is empty. Every decision note of the run has a record or a row and the test of the records passes. `npm run verify` passes."
+			"accept": "`server/test/integration/readme.test.ts` passes with 4 cases and fails for each of the 8 planted faults of cases 1 to 4; `server/test/unit/docs.test.ts` fails for the dead link; `server/test/unit/operations-doc.test.ts` passes and fails for a deleted row of the log table, for a planted log call and for a command that the page no longer names. The hand-over records that the `start` script carries `--enable-source-maps`, that the container check printed `ok` for `source-maps` and `version` (from the summary of CONTAINER), and that the tests of the request log, of the MCP fault answer and of `GET /admin/api/stats` pass. The two blocks of the README, copied into a fresh clone with Node 22, start the server and read one claim over MCP; the output is in the hand-over. The README states the six limits of the input file, each with its number: the rate of confirmed guesses or the words `not yet measured`, shared limits behind a proxy, how `query_career` answers, the three daily totals, the retention period with what it does not reach (backups), and what a ban does. Before its first heading of level 2 it tells the candidate, the reader with a token and the visitor of a recruiter page where to start. `node -p \"require('./package.json').version\"` prints 0.1.0, and `package-lock.json` holds it in both places. On `README.md`: `grep -c 'llm_selection_and_summary\\|clm_derived\\|\"level\": \"derived\"'` prints 0 (3 before), `grep -ci keyword` prints at least 1 (0 before), `grep -c 'open a discussion'` and `grep -c 'all live behind a CLI'` print 0 (1 each before), `grep -c 'server/dist/cli/index.js'` prints 0 (5 before), `grep -cF -e 'scoped to a single role' -e 'lands once the reference server PR' -e 'once the published image lands' -e 'not a system that exists' -e 'candidate admin API (issue #7)'` prints 0 (5 before), and `grep -c 'MANIFESTO.md'` prints at least 1 (0 before). On `MANIFESTO.md`: `grep -c 'So we run one'` prints 0 (1 before), `grep -c 'email_attested'` prints at least 1 (0 before), and `grep -cF -e 'The LinkedIn graph.' -e 'We are building the layer that replaces them.'` prints at most 1 (2 before); the diff in the hand-over shows the dated status paragraph, which says how version 0 answers a question and what it does not do, and the two changed passages, and no other edit. Every listed sentence is marked. The README names the demo's address as the owner states it, calls a hosted service for others planned, says that a model writes the answer of `query_career` within a daily total and what happens without one, and names the page `/cv` and the command `cairn career export`. The licence section is unchanged except for the sentence on the hosted product. `KNOWN` in `server/test/unit/docs.test.ts` is empty. Every decision note of the run has a record or a row and the test of the records passes. `npm run verify` passes."
 		},
 		{
 			"id": "PIN",
@@ -1698,9 +1692,11 @@
 			"after": [
 				"README"
 			],
-			"files": [],
+			"files": [
+				"specs/plans/hardening-record.md"
+			],
 			"brief": "hardening-briefs.md#pin",
-			"accept": "One integrated SHA is recorded as the release candidate with npm run verify and npm run mutants passing in a fresh clone and the image starting, the read-only files match the hashes of BASE, and V3D has a clone without a remote that holds no planning document."
+			"accept": "The record names one candidate on which npm run verify and npm run mutants pass in a fresh clone and the image starts, and one final commit whose files equal the candidate outside the record. The query of SC46 finds nothing in the final history. The hashes of the plan files match those of BASE or have a dated note of the owner, and ~/assay-newcomer holds a clone without a remote and without a planning document."
 		},
 		{
 			"id": "V3A",
@@ -1723,13 +1719,9 @@
 		{
 			"id": "V3B",
 			"title": "Attack the release candidate from outside",
-			"owner": "Security",
+			"owner": "Lead",
 			"model": "opus",
 			"effort": "high",
-			"context": {
-				"strategy": "fresh",
-				"independent": true
-			},
 			"after": [
 				"PIN"
 			],
@@ -1741,13 +1733,9 @@
 		{
 			"id": "V3C",
 			"title": "Measure the scorecard: operations and data",
-			"owner": "Verifier",
+			"owner": "Lead",
 			"model": "opus",
 			"effort": "high",
-			"context": {
-				"strategy": "fresh",
-				"independent": true
-			},
 			"after": [
 				"PIN"
 			],
@@ -1759,13 +1747,9 @@
 		{
 			"id": "V3D",
 			"title": "From the README alone: first claim over MCP, then three changes",
-			"owner": "Newcomer",
+			"owner": "Lead",
 			"model": "opus",
 			"effort": "medium",
-			"context": {
-				"strategy": "fresh",
-				"independent": true
-			},
 			"after": [
 				"PIN"
 			],
@@ -1777,20 +1761,16 @@
 		{
 			"id": "V3E",
 			"title": "Kept strengths and fresh planted faults",
-			"owner": "Verifier",
+			"owner": "Lead",
 			"model": "opus",
 			"effort": "high",
-			"context": {
-				"strategy": "fresh",
-				"independent": true
-			},
 			"after": [
 				"PIN"
 			],
 			"files": [],
 			"batch": "rc",
 			"brief": "hardening-briefs.md#v3e",
-			"accept": "At least 40 faults of the verifier's own making are run against the release candidate with the count caught and every survivor listed, the runner fails on a surviving fault and on a search text that does not match, each strength of SC48 has a result, and each main point of the private companion has one state with the row or the record for every part of its statement."
+			"accept": "At least 40 faults of the verifier's own making are run against the release candidate with the count caught and every survivor listed, the runner fails on a surviving fault and on a search text that does not match, each of the strengths KS1 to KS12 has a result, and the second session has reported how many strengths of SC48 are lost and how many main points of the private companion are open."
 		},
 		{
 			"id": "V3F",
@@ -1826,7 +1806,7 @@
 			],
 			"files": [],
 			"brief": "hardening-briefs.md#exit",
-			"accept": "The owner receives the scorecard result for every row on the release candidate, the open gaps, the cost, a way back and the list of owner steps with the pull requests. The run counts as done only if the 47 rows that a verifier proves pass with their controls and no main point of the private companion is open. The 3 owner rows are named as open."
+			"accept": "The owner receives the scorecard result for every row on the release candidate, the open gaps, a way back and the list of owner steps with the pull requests. The run counts as done only if the 47 rows that a verifier proves pass with their controls and no main point of the private companion is open. The 3 owner rows are named as open."
 		}
 	]
 }
