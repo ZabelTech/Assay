@@ -36,10 +36,12 @@ describe("htmlToText", () => {
 
 	it("stays fast on hostile markup", () => {
 		// WHY: anyone can submit a link; a slow parse blocks the only thread for every visitor.
-		const started = performance.now();
+		// Processor time, not wall time: a busy host makes the wall clock run on while nothing is parsed.
+		const started = process.cpuUsage();
 		for (const unit of ["<script", "<script>", "<", "<a ", "&#", "\n "])
 			htmlToText(unit.repeat(500_000));
-		expect(performance.now() - started).toBeLessThan(5000);
+		const { user, system } = process.cpuUsage(started);
+		expect((user + system) / 1000).toBeLessThan(5000);
 	});
 });
 
