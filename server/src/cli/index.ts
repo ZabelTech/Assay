@@ -101,7 +101,7 @@ visibility: public | permissioned | confidential (needs a disclosure) | private
 		io.stdout(`revoked ${rest[0]}`);
 	} else if (verb === "claim" && noun === "add") {
 		if (!rest[0]) usage();
-		// The only command that needs a subject. The others must not create one.
+		// The only command that takes the subject from the setting. One that only reads creates none.
 		if (config.subject) subjects.seedSubject(config.subject);
 		const now = new Date().toISOString();
 		const parsed = parseOwnClaim({
