@@ -131,6 +131,11 @@ class RateLimiter {
 	}
 }
 
+// Every answer under these paths is JSON-RPC, also the one to a fault or to an unknown path.
+export function isMcpPath(path: string): boolean {
+	return path === "/mcp" || path.startsWith("/mcp/");
+}
+
 export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 	const limiter = new RateLimiter(deps.rateLimit.window_ms, deps.rateLimit.max);
 
@@ -146,20 +151,15 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 
 		const extracted = extractToken(c.req.raw);
 		if (extracted.mismatch) {
-			return c.json(
-				rpcError(null, new CairnError("token_mismatch", "tokens disagree across transport forms")),
-				400,
-			);
+			throw new CairnError("token_mismatch", "tokens disagree across transport forms");
 		}
 
 		const authResult = resolveAuth(deps, extracted.token);
 		// Checked before the method is even read, so new methods are closed too. 401 per §10.4.
 		if (!deps.mcpPublic && (authResult instanceof CairnError || !authResult.authenticated)) {
-			const err =
-				authResult instanceof CairnError
-					? authResult
-					: new CairnError("token_invalid", "this server requires a token");
-			return c.json(rpcError(null, err), 401);
+			throw authResult instanceof CairnError
+				? authResult
+				: new CairnError("token_invalid", "this server requires a token");
 		}
 
 		let payload: RpcPayload;
@@ -348,7 +348,7 @@ function isAuthSensitive(payload: RpcPayload): boolean {
 	return false;
 }
 
-function rpcError(id: string | number | null, err: CairnError) {
+export function rpcError(id: string | number | null, err: CairnError) {
 	return { jsonrpc: "2.0", id, error: err.toRpcError() };
 }
 
