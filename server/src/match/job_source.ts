@@ -14,7 +14,8 @@ export async function jobTextFromPdf(pdf: Buffer, parser: PdfParser): Promise<st
 	let text: string;
 	try {
 		text = await parser.extractText(pdf);
-	} catch {
+	} catch (err) {
+		console.warn(`PDF parsing failed: ${err instanceof Error ? err.message : String(err)}`);
 		throw new MatchError("This file could not be read as a PDF.");
 	}
 	return checked(text, "This PDF contains no readable text. It may be a scan.");

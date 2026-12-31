@@ -1,6 +1,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { deflateSync } from "node:zlib";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { UnpdfParser } from "../../../src/adapters/pdf_parser.js";
 import { createPublicFetch, isPublicAddress } from "../../../src/adapters/public_fetch.js";
 import { htmlToText, jobTextFromPdf } from "../../../src/match/job_source.js";
@@ -99,12 +100,15 @@ describe("PDF", () => {
 	function pdfWith(text: string): Buffer {
 		// One Tj per line: pdf.js skips text that runs off the page.
 		const lines = (text.match(/.{1,60}/g) ?? []).map((line) => `(${line}) Tj 0 -14 Td`);
-		const stream = `BT /F1 12 Tf 40 700 Td ${lines.join(" ")} ET`;
+		return pdfOf(`BT /F1 12 Tf 40 700 Td ${lines.join(" ")} ET`);
+	}
+
+	function pdfOf(stream: string, filter = ""): Buffer {
 		const objects = [
 			"<</Type/Catalog/Pages 2 0 R>>",
 			"<</Type/Pages/Kids[3 0 R]/Count 1>>",
 			"<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
-			`<</Length ${stream.length}>>\nstream\n${stream}\nendstream`,
+			`<</Length ${stream.length}${filter}>>\nstream\n${stream}\nendstream`,
 			"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
 		];
 		let body = "%PDF-1.4\n";
@@ -126,5 +130,34 @@ describe("PDF", () => {
 	it("explains unreadable and empty PDFs", async () => {
 		await expect(jobTextFromPdf(Buffer.from("not a pdf"), new UnpdfParser())).rejects.toThrow("could not be read");
 		await expect(jobTextFromPdf(pdfWith(""), new UnpdfParser())).rejects.toThrow("scan");
+	});
+
+	it("logs why a PDF could not be read", async () => {
+		// WHY: on Node 20 the parser itself was broken, and the logs showed nothing.
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const parser = { extractText: () => Promise.reject(new Error("Iterator is not defined")) };
+		await expect(jobTextFromPdf(Buffer.from("x"), parser)).rejects.toThrow("could not be read");
+		expect(warn).toHaveBeenCalledWith(expect.stringContaining("Iterator is not defined"));
+		await expect(jobTextFromPdf(Buffer.from("not a pdf"), new UnpdfParser())).rejects.toThrow("could not be read");
+		expect(warn).toHaveBeenLastCalledWith(expect.stringContaining("Invalid PDF structure"));
+		warn.mockRestore();
+	});
+
+	it("stops a small file that inflates far beyond its size, then reads the next one", async () => {
+		// WHY: anyone can upload, and running out of memory takes the whole server down.
+		const bomb = pdfOf(deflateSync(Buffer.alloc(150 * 1024 * 1024, " ")).toString("latin1"), "/Filter/FlateDecode");
+		expect(bomb.length).toBeLessThan(1024 * 1024);
+		const parser = new UnpdfParser({ timeoutMs: 9_000, memoryMb: 80 });
+		await expect(parser.extractText(bomb)).rejects.toThrow("80 MB");
+		expect(await parser.extractText(pdfWith("Still working"))).toContain("Still working");
+	});
+
+	it("keeps the server responsive and gives up on a file that takes too long", async () => {
+		const slow = pdfWith("hello world ".repeat(200_000));
+		let ticks = 0;
+		const ticker = setInterval(() => ticks++, 10);
+		await expect(new UnpdfParser({ timeoutMs: 300, memoryMb: 1_000 }).extractText(slow)).rejects.toThrow("300 ms");
+		clearInterval(ticker);
+		expect(ticks).toBeGreaterThan(10);
 	});
 });
