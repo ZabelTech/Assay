@@ -11,7 +11,6 @@ import type { ClaimDraftsRepo } from "../storage/claim_drafts.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
 import type { TokensRepo } from "../storage/tokens.repo.js";
 import type { Mailer } from "../adapters/mailer.js";
-import type { EvidenceStore } from "../adapters/evidence_store.js";
 import type { OAuthProvider } from "../adapters/oauth.js";
 import type { Synthesizer } from "../adapters/synthesizer.js";
 import type { PendingWikiProposalsRepo } from "../storage/pending_wiki_proposals.repo.js";
@@ -24,7 +23,6 @@ import { mountAdminAuditRoutes } from "./audit.js";
 import { mountAdminClaimRoutes } from "./claims.js";
 import { mountAdminCvRoutes } from "./cv.js";
 import { mountAdminEndorsementRoutes } from "./endorsement.js";
-import { mountAdminEvidenceRoutes } from "./evidence.js";
 import { mountAdminExtractRoutes } from "./extract.js";
 import { mountAdminImportsRoutes } from "./imports.js";
 import { mountAdminSubjectRoutes } from "./subject.js";
@@ -44,7 +42,6 @@ export interface AdminRouteDeps {
 	audit: AuditRepo;
 	drafts: ClaimDraftsRepo;
 	mailer: Mailer;
-	evidenceStore: EvidenceStore;
 	pipeline: ImportPipeline;
 	oauthProviders: Map<string, OAuthProvider>;
 	synthesizer: Synthesizer;
@@ -81,12 +78,6 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 		adminTokens: deps.adminTokens,
 		adminAudit: deps.adminAudit,
 		defaultSubject: deps.subject,
-	});
-
-	mountAdminEvidenceRoutes(app, {
-		claims: deps.claims,
-		adminTokens: deps.adminTokens,
-		evidenceStore: deps.evidenceStore,
 	});
 
 	mountAdminEndorsementRoutes(app, {

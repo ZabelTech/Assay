@@ -141,7 +141,6 @@ const app = buildApp({
 	adminTokens: new AdminTokensRepo(db),
 	adminAudit: new AdminAuditRepo(db),
 	drafts,
-	evidenceStore,
 	wikiProposals,
 	wikiRepo,
 	conflicts: conflictsRepo,

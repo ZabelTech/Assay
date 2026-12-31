@@ -15,7 +15,6 @@ import type { TokensRepo } from "../storage/tokens.repo.js";
 import type { OAuthProvider } from "../adapters/oauth.js";
 import type { PdfParser } from "../adapters/pdf_parser.js";
 import type { Structurer } from "../adapters/structurer.js";
-import type { EvidenceStore } from "../adapters/evidence_store.js";
 import type { Mailer } from "../adapters/mailer.js";
 import type { Synthesizer } from "../adapters/synthesizer.js";
 import type { PendingWikiProposalsRepo } from "../storage/pending_wiki_proposals.repo.js";
@@ -105,7 +104,6 @@ export interface BuildAppDeps {
 	adminTokens: AdminTokensRepo;
 	adminAudit: AdminAuditRepo;
 	drafts: ClaimDraftsRepo;
-	evidenceStore: EvidenceStore;
 	mailer: Mailer;
 	synthesizer: Synthesizer;
 	structurer: Structurer;
@@ -194,7 +192,6 @@ export function buildApp(depsIn: BuildAppDeps) {
 		audit: deps.audit,
 		drafts: deps.drafts,
 		mailer: deps.mailer,
-		evidenceStore: deps.evidenceStore,
 		pipeline: deps.pipeline,
 		oauthProviders: deps.oauthProviders,
 		synthesizer: deps.synthesizer,

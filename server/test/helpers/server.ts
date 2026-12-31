@@ -230,7 +230,6 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 		adminTokens,
 		adminAudit,
 		drafts,
-		evidenceStore,
 		mailer,
 		synthesizer,
 		structurer,
