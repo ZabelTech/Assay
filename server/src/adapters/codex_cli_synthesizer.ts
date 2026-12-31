@@ -16,11 +16,11 @@
 // selection to the LLM is a follow-up; this PR only adds the LLM-backed
 // `composeCv`.
 
-import { spawn as nodeSpawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { Readable, Writable } from "node:stream";
+import type { Readable } from "node:stream";
 import type { Claim, DerivedAttestation } from "../domain/types.js";
+import { type Spawner, spawnCodex } from "./codex_process.js";
 import type {
 	CvComposeRequest,
 	CvComposeResult,
@@ -72,34 +72,6 @@ export class CodexFabricationError extends Error {
 	}
 }
 
-// ---------------- Spawner test seam ----------------
-
-export interface SpawnedProcess {
-	stdin: Writable;
-	stdout: Readable;
-	stderr: Readable;
-	waitForExit(): Promise<{ code: number | null; signal: string | null }>;
-}
-
-export type Spawner = (command: string, args: string[]) => SpawnedProcess;
-
-const defaultSpawner: Spawner = (command, args) => {
-	const child = nodeSpawn(command, args, { stdio: ["pipe", "pipe", "pipe"] });
-	if (!child.stdin || !child.stdout || !child.stderr) {
-		throw new Error("codex spawn did not produce piped stdio streams");
-	}
-	const { stdin, stdout, stderr } = child;
-	return {
-		stdin,
-		stdout,
-		stderr,
-		waitForExit: () =>
-			new Promise((resolve) => {
-				child.on("exit", (code, signal) => resolve({ code, signal }));
-			}),
-	};
-};
-
 // ---------------- Synthesizer impl ----------------
 
 export interface CodexCliSynthesizerOptions {
@@ -117,7 +89,7 @@ export class CodexCliSynthesizer implements Synthesizer {
 	constructor(opts: CodexCliSynthesizerOptions = {}) {
 		this.codexBinary = opts.codexBinary ?? "codex";
 		this.model = opts.model ?? "gpt-5.5";
-		this.spawner = opts.spawner ?? defaultSpawner;
+		this.spawner = opts.spawner ?? spawnCodex;
 
 		if (!opts.skipBinaryCheck && !opts.spawner) {
 			if (!findOnPath(this.codexBinary)) {

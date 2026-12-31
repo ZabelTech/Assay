@@ -7,11 +7,10 @@ import {
 	CodexCliStructurer,
 	CodexQuotaExceededError,
 	CodexSchemaViolationError,
-	type SpawnedProcess,
-	type Spawner,
 	buildPrompt,
 	selectInScopeOrigins,
 } from "../../../src/adapters/codex_cli_structurer.js";
+import type { SpawnedProcess, Spawner } from "../../../src/adapters/codex_process.js";
 import { MockWebSearch } from "../../../src/adapters/web_search.js";
 import type { CorpusFile, CorpusListEntry, CorpusReader } from "../../../src/pipeline/types.js";
 import { EmptyWikiReader, type WikiReader } from "../../../src/wiki/reader.js";

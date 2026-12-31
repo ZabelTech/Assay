@@ -12,10 +12,9 @@
 // from `codex exec --json` is stable per OpenAI's docs; the parser tolerates
 // unknown event types.
 
-import { spawn as nodeSpawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { Readable, Writable } from "node:stream";
+import type { Readable } from "node:stream";
 import type {
 	CorpusFile,
 	CorpusListEntry,
@@ -27,6 +26,7 @@ import type {
 	WikiProposalDraft,
 } from "../pipeline/types.js";
 import type { WikiReader } from "../wiki/reader.js";
+import { type Spawner, spawnCodex } from "./codex_process.js";
 import type { Structurer } from "./structurer.js";
 import type { WebSearch } from "./web_search.js";
 
@@ -60,40 +60,6 @@ export class CodexSchemaViolationError extends Error {
 	}
 }
 
-// ---------------- Spawner test seam ----------------
-
-// Minimal shape of a spawned process this module needs. Real implementation
-// is `child_process.spawn`; tests pass a stub that returns canned streams.
-// Designed so callers can pipe to stdin (prompt) and read line-delimited
-// JSONL from stdout, with an exit promise to know when to stop.
-export interface SpawnedProcess {
-	stdin: Writable;
-	stdout: Readable;
-	stderr: Readable;
-	waitForExit(): Promise<{ code: number | null; signal: string | null }>;
-}
-
-export type Spawner = (command: string, args: string[]) => SpawnedProcess;
-
-const defaultSpawner: Spawner = (command, args) => {
-	const child = nodeSpawn(command, args, { stdio: ["pipe", "pipe", "pipe"] });
-	// stdio "pipe" on all three fds guarantees the streams are non-null; the
-	// throw is defensive against future Node changes / corrupted spawn calls.
-	if (!child.stdin || !child.stdout || !child.stderr) {
-		throw new Error("codex spawn did not produce piped stdio streams");
-	}
-	const { stdin, stdout, stderr } = child;
-	return {
-		stdin,
-		stdout,
-		stderr,
-		waitForExit: () =>
-			new Promise((resolve) => {
-				child.on("exit", (code, signal) => resolve({ code, signal }));
-			}),
-	};
-};
-
 // ---------------- Structurer impl ----------------
 
 export interface CodexCliStructurerOptions {
@@ -117,7 +83,7 @@ export class CodexCliStructurer implements Structurer {
 		// doesn't yet have 5.5 in the model picker. Override with CODEX_MODEL
 		// (handled in selectStructurer) or the `model` constructor option.
 		this.model = opts.model ?? "gpt-5.5";
-		this.spawner = opts.spawner ?? defaultSpawner;
+		this.spawner = opts.spawner ?? spawnCodex;
 
 		if (!opts.skipBinaryCheck && !opts.spawner) {
 			// Fail fast at construction so misconfigured deployments surface in

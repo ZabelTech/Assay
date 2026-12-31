@@ -13,10 +13,9 @@ import {
 	CodexFabricationError,
 	CodexQuotaExceededError,
 	CodexSchemaViolationError,
-	type SpawnedProcess,
-	type Spawner,
 	buildCvPrompt,
 } from "../../../src/adapters/codex_cli_synthesizer.js";
+import type { SpawnedProcess, Spawner } from "../../../src/adapters/codex_process.js";
 import type { Claim } from "../../../src/domain/types.js";
 
 // ---------------- Test doubles ----------------
