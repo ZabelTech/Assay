@@ -1,6 +1,6 @@
 // Composition root: builds every repository and adapter from the configuration and returns the app.
 import { type Llm, selectLlm } from "./adapters/llm.js";
-import { CaptureMailer, type Mailer, SmtpMailer } from "./adapters/mailer.js";
+import { type Mailer, SmtpMailer } from "./adapters/mailer.js";
 import { type PdfParser, UnpdfParser } from "./adapters/pdf_parser.js";
 import { type PublicFetch, createPublicFetch } from "./adapters/public_fetch.js";
 import { type LogLine, buildApp } from "./app.js";
@@ -29,8 +29,7 @@ export interface Overrides {
 export function composeApp(config: Config, overrides: Overrides = {}) {
 	const db = openDatabase(config.dbPath);
 
-	const mailer =
-		overrides.mailer ?? (config.smtp ? new SmtpMailer(config.smtp) : new CaptureMailer());
+	const mailer = overrides.mailer ?? (config.smtp ? new SmtpMailer(config.smtp) : undefined);
 	const llm = overrides.llm ?? selectLlm(config.llm);
 
 	const claims = new ClaimsRepo(db);

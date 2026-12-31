@@ -37,7 +37,7 @@ export interface BuildAppDeps {
 	subjects: SubjectRepo;
 	adminTokens: AdminTokensRepo;
 	adminAudit: AdminAuditRepo;
-	mailer: Mailer;
+	mailer: Mailer | undefined;
 	pdfParser: PdfParser;
 	rateLimit: { window_ms: number; max: number };
 	corsOrigins: string[];
