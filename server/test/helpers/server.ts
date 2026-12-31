@@ -49,7 +49,6 @@ export interface TestServer extends Omit<Composed, "mailer"> {
 		expires_at?: string;
 		audience_hint?: string;
 		purpose?: string;
-		revoked?: boolean;
 	}): {
 		token: string;
 		token_id: string;
@@ -106,11 +105,10 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 
 	const { token: adminToken } = adminTokens.issue();
 
-	// Seed the subject row + current_subject pointer so the dynamic-subject MCP gate works
-	// from the start. seedSubject is idempotent and does not flip verification state.
-	subjects.seedSubject(config.subject);
+	// composeApp has named the subject of a new database; an existing one keeps its own.
+	const subject = subjects.currentSubject();
 	if (opts.subjectVerified ?? true) {
-		subjects.markVerified(config.subject, { challenge_method: "click_through_link" });
+		subjects.markVerified(subject, { challenge_method: "click_through_link" });
 	}
 	for (const claim of opts.claims ?? []) {
 		claims.insert(claim);
@@ -134,7 +132,7 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 
 	return {
 		...composed,
-		subject: config.subject,
+		subject,
 		operatorUrl: config.operatorUrl,
 		mailer,
 		pdfParser,
@@ -145,7 +143,6 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 				expires_at: o.expires_at ?? new Date(Date.now() + 86400000).toISOString(),
 				audience_hint: o.audience_hint,
 				purpose: o.purpose,
-				revoked: o.revoked ?? false,
 			});
 		},
 		async request(req) {

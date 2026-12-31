@@ -10,7 +10,7 @@ import { clientIp } from "../mcp/client_ip.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
 import type { IpGuardRepo, LimitedAction } from "../storage/ip_guard.repo.js";
 import type { JobSource, MatchesRepo } from "../storage/matches.repo.js";
-import { MatchError, type MatchResult, answerQuestion, evaluateJob } from "./evaluate.js";
+import { MatchError, answerQuestion, evaluateJob } from "./evaluate.js";
 import { jobTextFromPaste, jobTextFromPdf, jobTextFromUrl } from "./job_source.js";
 
 export interface MatchRouteDeps {

@@ -3,7 +3,6 @@
 
 import { randomBytes } from "node:crypto";
 import type { Context, Hono } from "hono";
-import type { Synthesizer } from "../adapters/synthesizer.js";
 import { CairnError } from "../domain/errors.js";
 import { readIdentityResource } from "../resources/identity.js";
 import { readSchemaResource } from "../resources/schema.js";
@@ -13,6 +12,7 @@ import type { ClaimsRepo } from "../storage/claims.repo.js";
 import type { IpGuardRepo } from "../storage/ip_guard.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
 import type { TokensRepo } from "../storage/tokens.repo.js";
+import type { RequestAuth, ToolContext } from "../tools/context.js";
 import { handleGetClaim } from "../tools/get_claim.js";
 import { handleListClaims } from "../tools/list_claims.js";
 import { handleQueryCareer } from "../tools/query_career.js";
@@ -86,27 +86,18 @@ const RESOURCES = [
 
 // What the MCP routes read. The app's deps object carries more.
 export interface McpRouteDeps {
-	subject: string;
 	operatorUrl: string;
 	operatorType: "hosted" | "self_hosted" | "experimental";
 	claims: ClaimsRepo;
 	tokens: TokensRepo;
 	audit: AuditRepo;
 	subjects: SubjectRepo;
-	synthesizer: Synthesizer;
 	rateLimit: { window_ms: number; max: number };
 	ipGuard: IpGuardRepo;
 	clientIpHeader?: string;
 	mcpPublic: boolean;
 	now: () => number;
 	version: string;
-}
-
-interface AuthState {
-	authenticated: boolean;
-	token_id: string | null;
-	audience_hint?: string;
-	purpose?: string;
 }
 
 // Simple in-memory token bucket per source (IP for unauth; token_id for auth).
@@ -176,7 +167,7 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 		if (authResult instanceof CairnError && isAuthSensitive(payload)) {
 			return c.json(rpcError(payload.id ?? null, authResult), 200);
 		}
-		const auth: AuthState =
+		const auth: RequestAuth =
 			authResult instanceof CairnError ? { authenticated: false, token_id: null } : authResult;
 
 		// Rate limit unauthenticated query_career; per-token for authenticated.
@@ -219,7 +210,7 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 	app.post("/mcp/t/:token/*", mcpHandler);
 }
 
-function resolveAuth(deps: McpRouteDeps, token: string | undefined): AuthState | CairnError {
+function resolveAuth(deps: McpRouteDeps, token: string | undefined): RequestAuth | CairnError {
 	if (!token) return { authenticated: false, token_id: null };
 	const status = deps.tokens.check(token);
 	switch (status.kind) {
@@ -242,7 +233,7 @@ function resolveAuth(deps: McpRouteDeps, token: string | undefined): AuthState |
 async function dispatch(
 	deps: McpRouteDeps,
 	payload: RpcPayload,
-	auth: AuthState,
+	auth: RequestAuth,
 ): Promise<unknown> {
 	const method = payload.method;
 
@@ -259,17 +250,23 @@ async function dispatch(
 	if (method === "resources/list") {
 		return { resources: RESOURCES };
 	}
-	// #7 change-email: the current subject may differ from the config-time `deps.subject`
-	// (initial bootstrap value) after a change-email cascade. Honour the dynamic pointer.
-	const currentSubject = deps.subjects.getCurrentSubject() ?? deps.subject;
+	// Built per request: the subject may have changed since the process started.
+	const ctx: ToolContext = {
+		subject: deps.subjects.currentSubject(),
+		operatorUrl: deps.operatorUrl,
+		claims: deps.claims,
+		audit: deps.audit,
+		auth,
+		requestId: String(payload.id),
+	};
 
 	if (method === "tools/call") {
 		// Subject verification gate (§4.1).
-		if (!deps.subjects.isVerified(currentSubject)) {
+		if (!deps.subjects.isVerified(ctx.subject)) {
 			throw new CairnError("subject_unverified", "subject email not yet verified");
 		}
 		const { name, arguments: args } = payload.params ?? {};
-		return await callTool(deps, name, args, auth, payload.id);
+		return await callTool(ctx, name, args);
 	}
 	if (method === "resources/read") {
 		// Resources read does NOT require subject verification for server_info / schema
@@ -282,10 +279,10 @@ async function dispatch(
 			return readSchemaResource();
 		}
 		if (uri === "cairn://identity") {
-			if (!deps.subjects.isVerified(currentSubject)) {
+			if (!deps.subjects.isVerified(ctx.subject)) {
 				throw new CairnError("subject_unverified", "subject email not yet verified");
 			}
-			return readIdentityResource({ ...deps, subject: currentSubject }, auth);
+			return readIdentityResource(ctx);
 		}
 		throw new CairnError("malformed_input", `unknown resource uri: ${uri}`);
 	}
@@ -293,21 +290,14 @@ async function dispatch(
 }
 
 async function callTool(
-	deps: McpRouteDeps,
+	ctx: ToolContext,
 	name: string | undefined,
 	args: unknown,
-	auth: AuthState,
-	requestId: string | number | undefined,
 ): Promise<{
 	content: { type: string; text: string }[];
 	structuredContent: unknown;
 	isError?: boolean;
 }> {
-	const ctx = {
-		deps,
-		auth,
-		requestId: typeof requestId === "string" ? requestId : String(requestId),
-	};
 	switch (name) {
 		case "query_career": {
 			const out = await handleQueryCareer(ctx, args);
@@ -350,12 +340,6 @@ function isAuthSensitive(payload: RpcPayload): boolean {
 
 export function rpcError(id: string | number | null, err: CairnError) {
 	return { jsonrpc: "2.0", id, error: err.toRpcError() };
-}
-
-export interface ToolContext {
-	deps: McpRouteDeps;
-	auth: AuthState;
-	requestId: string;
 }
 
 export function makeRequestId(): string {

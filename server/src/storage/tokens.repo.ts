@@ -10,7 +10,6 @@ export class TokensRepo {
 		expires_at: string;
 		audience_hint?: string;
 		purpose?: string;
-		revoked?: boolean;
 	}): { token: string; token_id: string } {
 		// 16 random bytes = 128 bits, encoded base64url for URL-safe transport.
 		const token = randomBytes(16).toString("base64url");
@@ -19,7 +18,7 @@ export class TokensRepo {
 		this.db
 			.prepare(
 				`INSERT INTO tokens (token_id, token_hash, expires_at, audience_hint, purpose, revoked, created_at)
-				 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+				 VALUES (?, ?, ?, ?, ?, 0, ?)`,
 			)
 			.run(
 				token_id,
@@ -27,7 +26,6 @@ export class TokensRepo {
 				opts.expires_at,
 				opts.audience_hint ?? null,
 				opts.purpose ?? null,
-				opts.revoked ? 1 : 0,
 				new Date().toISOString(),
 			);
 		return { token, token_id };

@@ -19,7 +19,6 @@ import { mountAdminSubjectRoutes } from "./subject.js";
 import { mountAdminTokenRoutes } from "./tokens.js";
 
 export interface AdminRouteDeps {
-	subject: string;
 	operatorUrl: string;
 	db: Database;
 	adminTokens: AdminTokensRepo;
@@ -35,7 +34,7 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 	const admin = requireAdmin(deps.adminTokens);
 
 	app.get("/admin/api/whoami", admin, (c) => {
-		const current = deps.subjects.getCurrentSubject() ?? deps.subject;
+		const current = deps.subjects.currentSubject();
 		return c.json({
 			subject: current,
 			verified: deps.subjects.isVerified(current),
@@ -49,7 +48,6 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 		adminTokens: deps.adminTokens,
 		mailer: deps.mailer,
 		operatorUrl: deps.operatorUrl,
-		defaultSubject: deps.subject,
 	});
 
 	mountAdminClaimRoutes(app, {
@@ -57,7 +55,6 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 		subjects: deps.subjects,
 		adminTokens: deps.adminTokens,
 		adminAudit: deps.adminAudit,
-		defaultSubject: deps.subject,
 	});
 
 	mountAdminEndorsementRoutes(app, {
@@ -66,7 +63,6 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 		claims: deps.claims,
 		mailer: deps.mailer,
 		operatorUrl: deps.operatorUrl,
-		defaultSubject: deps.subject,
 	});
 
 	mountAdminTokenRoutes(app, {
@@ -74,7 +70,6 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 		adminAudit: deps.adminAudit,
 		subjects: deps.subjects,
 		tokens: deps.tokens,
-		defaultSubject: deps.subject,
 	});
 
 	mountAdminAuditRoutes(app, {

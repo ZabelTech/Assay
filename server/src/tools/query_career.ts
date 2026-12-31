@@ -1,9 +1,10 @@
 // §10.1.1 — query_career. Returns Claim[] (no answer/confidence), with optional derived synthesis.
 import { z } from "zod";
+import { StubSynthesizer } from "../adapters/synthesizer.js";
 import { CairnError } from "../domain/errors.js";
 import type { Claim } from "../domain/types.js";
 import { filterByVisibility } from "../domain/visibility.js";
-import type { ToolContext } from "../mcp/transport.js";
+import type { ToolContext } from "./context.js";
 
 const ArgsZ = z.object({
 	information_needed: z.string().min(1),
@@ -17,6 +18,8 @@ const ArgsZ = z.object({
 	max_claims: z.number().int().positive().max(500).optional(),
 });
 
+const synthesizer = new StubSynthesizer();
+
 export async function handleQueryCareer(ctx: ToolContext, args: unknown) {
 	const parsed = ArgsZ.safeParse(args);
 	if (!parsed.success) {
@@ -24,16 +27,16 @@ export async function handleQueryCareer(ctx: ToolContext, args: unknown) {
 	}
 	const { information_needed, client, max_claims } = parsed.data;
 
-	const all = ctx.deps.claims.list();
+	const all = ctx.claims.list();
 	const visible = filterByVisibility(all, { authenticated: ctx.auth.authenticated });
 
 	// Selection + synthesis. The Synthesizer is responsible for the §7.3 anti-fabrication invariant:
 	// derived_from MUST only reference IDs in `visible`.
-	const result = ctx.deps.synthesizer.select({
+	const result = synthesizer.select({
 		information_needed,
 		visible_claims: visible,
-		subject: ctx.deps.subject,
-		derived_by: ctx.deps.operatorUrl,
+		subject: ctx.subject,
+		derived_by: ctx.operatorUrl,
 		role_context: client?.role_context,
 	});
 
@@ -43,7 +46,7 @@ export async function handleQueryCareer(ctx: ToolContext, args: unknown) {
 	const output: Claim[] = [...storedSelected, ...result.derived];
 	const capped = max_claims ? output.slice(0, max_claims) : output;
 
-	ctx.deps.audit.record({
+	ctx.audit.record({
 		request_id: ctx.requestId,
 		token_id: ctx.auth.token_id,
 		audience_hint: ctx.auth.audience_hint,

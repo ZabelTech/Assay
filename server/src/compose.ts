@@ -3,7 +3,6 @@ import type { Llm } from "./adapters/llm.js";
 import { CaptureMailer, type Mailer, SmtpMailer } from "./adapters/mailer.js";
 import { type PdfParser, UnpdfParser } from "./adapters/pdf_parser.js";
 import { type PublicFetch, createPublicFetch } from "./adapters/public_fetch.js";
-import { StubSynthesizer } from "./adapters/synthesizer.js";
 import { type LogLine, buildApp } from "./app.js";
 import type { Config } from "./config.js";
 import { AdminAuditRepo } from "./storage/admin_audit.repo.js";
@@ -47,6 +46,8 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 	const tokens = new TokensRepo(db);
 	const audit = new AuditRepo(db);
 	const subjects = new SubjectRepo(db);
+	// The setting names the subject of a new database. After that the stored one counts.
+	if (config.subject) subjects.seedSubject(config.subject);
 	const adminTokens = new AdminTokensRepo(db);
 	const adminAudit = new AdminAuditRepo(db);
 	const ipGuard = new IpGuardRepo(db, config.ipLimits);
@@ -55,7 +56,6 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 	matches.failInterrupted();
 
 	const app = buildApp({
-		subject: config.subject,
 		operatorUrl: config.operatorUrl,
 		operatorType: config.operatorType,
 		db,
@@ -66,7 +66,6 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 		adminTokens,
 		adminAudit,
 		mailer,
-		synthesizer: new StubSynthesizer(),
 		pdfParser: overrides.pdfParser ?? new UnpdfParser(),
 		rateLimit: config.rateLimit,
 		corsOrigins: config.corsOrigins,

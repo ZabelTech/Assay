@@ -33,7 +33,8 @@ describe("MCP without public access", () => {
 	it("refuses every request without a valid token, discovery included", async () => {
 		// WHY: closed means closed. Discovery methods treat bad tokens as anonymous when MCP is public,
 		// so they are the ones a per-tool check would leave open.
-		const revoked = server.issueToken({ revoked: true }).token;
+		const { token: revoked, token_id } = server.issueToken();
+		server.tokens.revoke(token_id);
 		const expired = server.issueToken({ expires_at: "2020-01-01T00:00:00Z" }).token;
 		for (const token of [undefined, "made-up", revoked, expired]) {
 			for (const request of everyKind) {

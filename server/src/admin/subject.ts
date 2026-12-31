@@ -19,8 +19,6 @@ export interface AdminSubjectDeps {
 	adminTokens: AdminTokensRepo;
 	mailer: Mailer;
 	operatorUrl: string;
-	// Default subject from config — used to seed the current_subject pointer the first time.
-	defaultSubject: string;
 }
 
 interface PendingTarget {
@@ -36,17 +34,13 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
 	// v0; one app == one candidate, so a flat map keyed by current subject is enough.
 	const pendingByCurrent = new Map<string, PendingTarget>();
 
-	// Ensure the current_subject pointer is seeded — required for the rest of the flow to work.
-	// Idempotent.
-	deps.subjects.seedSubject(deps.defaultSubject);
-
 	app.get("/admin/api/subject", admin, (c) => {
-		const email = deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
+		const email = deps.subjects.currentSubject();
 		const verified = deps.subjects.isVerified(email);
 		return c.json({ email, verified });
 	});
 
-	const currentKey = (): string => deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
+	const currentKey = (): string => deps.subjects.currentSubject();
 
 	const peekChallengeEmail = (body: { challenge?: string; email?: string; code?: string }):
 		| string
@@ -102,7 +96,7 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
 			email?: string;
 			method?: "click_through_link" | "code_return";
 		};
-		const email = body.email ?? deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
+		const email = body.email ?? deps.subjects.currentSubject();
 		const method = body.method ?? "click_through_link";
 		const result = await handleSubjectVerifyStart(deps, { email, method });
 		if (!result.ok) throw new CairnError("malformed_input", "email and a known method required");
