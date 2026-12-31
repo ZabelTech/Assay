@@ -3,7 +3,7 @@
 
 import { randomBytes } from "node:crypto";
 import type { Database } from "better-sqlite3";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import type { Llm } from "../adapters/llm.js";
 import type { Mailer } from "../adapters/mailer.js";
@@ -29,6 +29,13 @@ import { handleQueryCareer } from "../tools/query_career.js";
 import { extractToken } from "./auth.js";
 import { clientIp } from "./client_ip.js";
 import { CairnError } from "./errors.js";
+
+// The JSON-RPC request as the dispatcher reads it. Nothing here is validated.
+interface RpcPayload {
+	id?: string | number;
+	method?: string;
+	params?: { name?: string; arguments?: unknown; uri?: string };
+}
 
 const MAX_REQUEST_BYTES = 5 * 1024 * 1024; // §12 — career objects under 5MB.
 const PROTOCOL_VERSION = "2025-06-18";
@@ -185,7 +192,7 @@ export function buildApp(depsIn: BuildAppDeps) {
 	});
 
 	// MCP transport: POST to /mcp, /mcp?t=, or /mcp/t/<token>
-	const mcpHandler = async (c: any) => {
+	const mcpHandler = async (c: Context) => {
 		const raw = await c.req.raw.clone().text();
 		if (raw.length > MAX_REQUEST_BYTES) {
 			return c.json(
@@ -212,9 +219,9 @@ export function buildApp(depsIn: BuildAppDeps) {
 			return c.json(rpcError(null, err), 401);
 		}
 
-		let payload: any;
+		let payload: RpcPayload;
 		try {
-			payload = JSON.parse(raw);
+			payload = JSON.parse(raw) as RpcPayload;
 		} catch {
 			return c.json(rpcError(null, new CairnError("malformed_input", "invalid JSON")), 200);
 		}
@@ -291,8 +298,12 @@ function resolveAuth(deps: BuildAppDeps, token: string | undefined): AuthState |
 	}
 }
 
-async function dispatch(deps: BuildAppDeps, payload: any, auth: AuthState): Promise<unknown> {
-	const method = payload.method as string;
+async function dispatch(
+	deps: BuildAppDeps,
+	payload: RpcPayload,
+	auth: AuthState,
+): Promise<unknown> {
+	const method = payload.method;
 
 	if (method === "initialize") {
 		return {
@@ -322,7 +333,7 @@ async function dispatch(deps: BuildAppDeps, payload: any, auth: AuthState): Prom
 	if (method === "resources/read") {
 		// Resources read does NOT require subject verification for server_info / schema
 		// (these are bootstrap metadata), but identity DOES.
-		const uri = payload.params?.uri as string | undefined;
+		const uri = payload.params?.uri;
 		if (uri === "cairn://server_info") {
 			return readServerInfoResource({
 				operatorUrl: deps.operatorUrl,
@@ -345,11 +356,15 @@ async function dispatch(deps: BuildAppDeps, payload: any, auth: AuthState): Prom
 
 async function callTool(
 	deps: BuildAppDeps,
-	name: string,
-	args: any,
+	name: string | undefined,
+	args: unknown,
 	auth: AuthState,
-	requestId: string | number,
-): Promise<{ content: any[]; structuredContent: unknown; isError?: boolean }> {
+	requestId: string | number | undefined,
+): Promise<{
+	content: { type: string; text: string }[];
+	structuredContent: unknown;
+	isError?: boolean;
+}> {
 	const ctx = {
 		deps,
 		auth,
@@ -380,11 +395,11 @@ function wrapResult(out: unknown) {
 	};
 }
 
-function isRateLimited(payload: any): boolean {
+function isRateLimited(payload: RpcPayload): boolean {
 	return payload?.method === "tools/call" && payload?.params?.name === "query_career";
 }
 
-function isAuthSensitive(payload: any): boolean {
+function isAuthSensitive(payload: RpcPayload): boolean {
 	if (payload?.method === "tools/call") return true;
 	if (payload?.method === "resources/read") {
 		const uri = payload?.params?.uri;
