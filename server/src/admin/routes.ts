@@ -1,34 +1,22 @@
-import type { Database } from "better-sqlite3";
 // #7 admin routes — mounted at /admin/api/*, gated by the admin bearer middleware where
 // appropriate. Completion endpoints (verify/complete, endorsement/complete) stay
 // unauthenticated because the email-delivered challenge is the credential.
 import type { Hono } from "hono";
-import type { Mailer } from "../adapters/mailer.js";
-import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
-import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
-import type { AuditRepo } from "../storage/audit.repo.js";
-import type { ClaimsRepo } from "../storage/claims.repo.js";
-import type { SubjectRepo } from "../storage/subject.repo.js";
-import type { TokensRepo } from "../storage/tokens.repo.js";
-import { mountAdminAuditRoutes } from "./audit.js";
+import { type AdminAuditDeps, mountAdminAuditRoutes } from "./audit.js";
 import { requireAdmin } from "./auth.js";
-import { mountAdminClaimRoutes } from "./claims.js";
-import { mountAdminCvRoutes } from "./cv.js";
-import { mountAdminEndorsementRoutes } from "./endorsement.js";
-import { mountAdminSubjectRoutes } from "./subject.js";
-import { mountAdminTokenRoutes } from "./tokens.js";
+import { type AdminClaimDeps, mountAdminClaimRoutes } from "./claims.js";
+import { type AdminCvDeps, mountAdminCvRoutes } from "./cv.js";
+import { type AdminEndorsementDeps, mountAdminEndorsementRoutes } from "./endorsement.js";
+import { type AdminSubjectDeps, mountAdminSubjectRoutes } from "./subject.js";
+import { type AdminTokenDeps, mountAdminTokenRoutes } from "./tokens.js";
 
-export interface AdminRouteDeps {
-	operatorUrl: string;
-	db: Database;
-	adminTokens: AdminTokensRepo;
-	adminAudit: AdminAuditRepo;
-	subjects: SubjectRepo;
-	claims: ClaimsRepo;
-	tokens: TokensRepo;
-	audit: AuditRepo;
-	mailer: Mailer;
-}
+// Each module names what it reads, and the app's deps object has to satisfy all of them.
+export type AdminRouteDeps = AdminSubjectDeps &
+	AdminClaimDeps &
+	AdminEndorsementDeps &
+	AdminTokenDeps &
+	AdminAuditDeps &
+	AdminCvDeps;
 
 export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 	const admin = requireAdmin(deps.adminTokens);
@@ -41,42 +29,10 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 		});
 	});
 
-	mountAdminSubjectRoutes(app, {
-		db: deps.db,
-		subjects: deps.subjects,
-		claims: deps.claims,
-		adminTokens: deps.adminTokens,
-		mailer: deps.mailer,
-		operatorUrl: deps.operatorUrl,
-	});
-
-	mountAdminClaimRoutes(app, {
-		claims: deps.claims,
-		subjects: deps.subjects,
-		adminTokens: deps.adminTokens,
-		adminAudit: deps.adminAudit,
-	});
-
-	mountAdminEndorsementRoutes(app, {
-		adminTokens: deps.adminTokens,
-		subjects: deps.subjects,
-		claims: deps.claims,
-		mailer: deps.mailer,
-		operatorUrl: deps.operatorUrl,
-	});
-
-	mountAdminTokenRoutes(app, {
-		adminTokens: deps.adminTokens,
-		adminAudit: deps.adminAudit,
-		subjects: deps.subjects,
-		tokens: deps.tokens,
-	});
-
-	mountAdminAuditRoutes(app, {
-		adminTokens: deps.adminTokens,
-		audit: deps.audit,
-		adminAudit: deps.adminAudit,
-	});
-
-	mountAdminCvRoutes(app, { adminTokens: deps.adminTokens, claims: deps.claims });
+	mountAdminSubjectRoutes(app, deps);
+	mountAdminClaimRoutes(app, deps);
+	mountAdminEndorsementRoutes(app, deps);
+	mountAdminTokenRoutes(app, deps);
+	mountAdminAuditRoutes(app, deps);
+	mountAdminCvRoutes(app, deps);
 }
