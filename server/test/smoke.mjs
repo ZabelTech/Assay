@@ -14,11 +14,16 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const START_TIMEOUT_MS = 15_000;
+// One request or one CLI call. Without a limit a server that accepts and never answers hangs the run.
+const CALL_TIMEOUT_MS = 10_000;
 const BANNED = "203.0.113.9";
 
 function fail(message) {
 	throw new Error(message);
 }
+
+const get = (url) => fetch(url, { signal: AbortSignal.timeout(CALL_TIMEOUT_MS) });
+const hasEnded = (child) => child.exitCode !== null || child.signalCode !== null;
 
 async function freePort() {
 	return new Promise((resolve, reject) => {
@@ -34,9 +39,10 @@ async function freePort() {
 async function waitForHealth(base, child) {
 	const deadline = Date.now() + START_TIMEOUT_MS;
 	while (Date.now() < deadline) {
-		if (child && child.exitCode !== null) fail(`the server exited with code ${child.exitCode}`);
+		if (child && hasEnded(child))
+			fail(`the server ended with ${child.exitCode ?? child.signalCode} before it answered`);
 		try {
-			const res = await fetch(`${base}/healthz`);
+			const res = await get(`${base}/healthz`);
 			if (res.status === 200) return;
 		} catch {
 			// not listening yet
@@ -51,6 +57,7 @@ async function rpc(base, method, params) {
 		method: "POST",
 		headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
 		body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+		signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
 	});
 	if (res.status !== 200) fail(`${method} answered HTTP ${res.status}`);
 	const body = await res.json();
@@ -59,7 +66,7 @@ async function rpc(base, method, params) {
 }
 
 async function checkServer(base) {
-	const page = await fetch(`${base}/`);
+	const page = await get(`${base}/`);
 	const html = await page.text();
 	if (page.status !== 200) fail(`GET / answered ${page.status}`);
 	if (!(page.headers.get("content-type") ?? "").startsWith("text/html")) fail("GET / is not HTML");
@@ -78,6 +85,7 @@ function cli(env, ...args) {
 	const run = spawnSync(process.execPath, [join(ROOT, "server/dist/cli/index.js"), ...args], {
 		env,
 		encoding: "utf8",
+		timeout: CALL_TIMEOUT_MS,
 	});
 	if (run.status !== 0) fail(`cairn ${args.join(" ")} exited with ${run.status}: ${run.stderr}`);
 	return run.stdout;
@@ -99,6 +107,15 @@ async function startAndCheck() {
 		env,
 		stdio: ["ignore", "inherit", "inherit"],
 	});
+	const ended = new Promise((resolve) => child.once("exit", resolve));
+	// `finally` does not run when a signal ends this process, and the server would live on.
+	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+		process.once(signal, () => {
+			child.kill("SIGKILL");
+			rmSync(dir, { recursive: true, force: true });
+			process.exit(1);
+		});
+	}
 	try {
 		const base = `http://127.0.0.1:${port}`;
 		await waitForHealth(base, child);
@@ -108,17 +125,9 @@ async function startAndCheck() {
 		if (!cli(env, "ban", "list").includes(BANNED)) fail("cairn ban list did not print the ban");
 	} finally {
 		child.kill("SIGTERM");
-		await new Promise((resolve) => {
-			const hard = setTimeout(() => child.kill("SIGKILL"), 5_000);
-			child.once("exit", () => {
-				clearTimeout(hard);
-				resolve();
-			});
-			if (child.exitCode !== null) {
-				clearTimeout(hard);
-				resolve();
-			}
-		});
+		const hard = setTimeout(() => child.kill("SIGKILL"), 5_000);
+		await ended;
+		clearTimeout(hard);
 		rmSync(dir, { recursive: true, force: true });
 	}
 }

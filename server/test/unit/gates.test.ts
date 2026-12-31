@@ -1,6 +1,6 @@
 // The gates are files that nothing else reads together: the workflow, the ruleset record, the
 // Node version in four places, the ignore files. Each test here names the drift it stops.
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
@@ -60,10 +60,10 @@ describe("one Node version", () => {
 describe("the workflow", () => {
 	it("runs for every pushed commit and for pull requests", () => {
 		// WHY: with push limited to main, a branch without a pull request was never built or
-		// tested, and such a branch was deployed.
-		expect(triggers).toMatch(/\n {2}push:\n/);
-		expect(triggers).toMatch(/\n {2}pull_request:\n/);
-		expect(triggers).not.toMatch(/branches/);
+		// tested, and such a branch was deployed. No line may stand below either trigger: branches,
+		// paths and tags all narrow it.
+		expect(triggers).toMatch(/\n {2}push:\n(?! {3})/);
+		expect(triggers).toMatch(/\n {2}pull_request:\n(?! {3})/);
 	});
 
 	it("also runs once a week, so a new advisory shows when nobody pushes", () => {
@@ -168,6 +168,7 @@ describe("the verify command", () => {
 	it("keeps each gate strict", () => {
 		expect(scripts.lint).toBe("biome ci --error-on-warnings .");
 		expect(scripts.typecheck).toBe("tsc --noEmit -p tsconfig.json");
+		expect(scripts.build).toBe("tsc -p server/tsconfig.json");
 		expect(scripts["test:coverage"]).toBe("vitest run --root server --coverage");
 		expect(scripts["check:skips"]).toBe("node server/test/check-skips.mjs");
 		expect(scripts.smoke).toBe("node server/test/smoke.mjs");
@@ -180,6 +181,20 @@ describe("the verify command", () => {
 		expect(config).toContain("allowOnly: false,");
 		expect(config).toContain("expect: { requireAssertions: true },");
 		expect(config).toContain('exclude: ["src/index.ts"],');
+	});
+
+	it("keeps a coverage floor for the whole tree and for every source directory", () => {
+		// WHY: a directory without a floor of its own can lose all its tests while the rest of the
+		// tree hides it in the average.
+		const config = lines("server/vitest.config.ts");
+		expect(config.some((line) => /^\.\.\.floor\(\d+, \d+, \d+\),$/.test(line))).toBe(true);
+		const withFloor = config.flatMap(
+			(line) => /^"src\/([^/]+)\/\*\*": floor\(\d+, \d+, \d+\),$/.exec(line)?.[1] ?? [],
+		);
+		const directories = readdirSync(new URL("../../src/", import.meta.url), { withFileTypes: true })
+			.filter((entry) => entry.isDirectory())
+			.map((entry) => entry.name);
+		expect(withFloor.sort()).toEqual(directories.sort());
 	});
 
 	it("starts the server with source maps, so that a logged fault names the source line", () => {
@@ -197,9 +212,18 @@ describe("no job or step is switched off", () => {
 		expect(stepLines("test")).toContain("run: npm ci");
 	});
 
-	it("lets docker skip nothing but the login and the push", () => {
+	it("lets docker skip nothing but the log, the login and the push", () => {
 		const onMain = "if: github.event_name == 'push' && github.ref == 'refs/heads/main'";
 		expect(conditions("docker")).toEqual(["if: always()", onMain, onMain]);
+		const conditional = job("docker")
+			.split(/\n {6}- /)
+			.filter((step) => /^ *if:/m.test(step))
+			.map((step) => step.split("\n")[0]);
+		expect(conditional).toEqual([
+			"name: Container log",
+			"name: Login to GHCR",
+			"name: Push the image that was started (main only)",
+		]);
 	});
 
 	it("lets a failed question to the image fail the job", () => {

@@ -24,8 +24,18 @@ for (const file of report.testResults) {
 		}
 	}
 }
-if (report.numPendingTestSuites > 0)
-	problems.push(`${report.numPendingTestSuites} suite(s) skipped or todo`);
+// The report counts a `describe.todo` but does not name it, so the source line has to.
+if (report.numPendingTestSuites > 0) {
+	problems.push(`${report.numPendingTestSuites} todo suite(s):`);
+	for (const file of report.testResults) {
+		readFileSync(file.name, "utf8")
+			.split("\n")
+			.forEach((line, index) => {
+				if (/\b(describe|suite)\.todo\b/.test(line))
+					problems.push(`  ${relative(SERVER, file.name)}:${index + 1}: ${line.trim()}`);
+			});
+	}
+}
 
 const onDisk = readdirSync(join(SERVER, "test"), { recursive: true })
 	.filter((name) => name.endsWith(".test.ts"))
