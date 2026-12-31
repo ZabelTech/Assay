@@ -1,5 +1,6 @@
 // Mailer adapter. CaptureMailer used in tests; SmtpMailer in production.
 import nodemailer, { type Transporter } from "nodemailer";
+import { parseEmail } from "../domain/address.js";
 
 export interface CapturedEmail {
 	to: string;
@@ -18,6 +19,9 @@ export interface Mailer {
 // follows as more recipients, so `x\r\nBcc: <other@host>` is delivered to
 // other@host (seen with 11.4.1). Some forms fail there because no valid address
 // is left, but only this check refuses every one, before a connection is opened.
+// The library also reads lists, comments and display names in `to` and mails only a
+// part of the string, so the recipient passes the one address rule, whatever the
+// installed mail library accepts.
 export function assertSafeMailHeaders(email: CapturedEmail): void {
 	for (const field of ["to", "subject"] as const) {
 		const v = email[field];
@@ -27,6 +31,11 @@ export function assertSafeMailHeaders(email: CapturedEmail): void {
 		if (/[\r\n\0]/.test(v)) {
 			throw new Error(`mail ${field} contains a forbidden CR/LF/NUL byte`);
 		}
+	}
+	try {
+		parseEmail(email.to);
+	} catch {
+		throw new Error("mail to must be one plain address");
 	}
 }
 
