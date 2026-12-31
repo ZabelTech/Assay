@@ -1,7 +1,7 @@
 // §10.1.2 — list_claims. Type filter, since, limit, cursor. Derived claims absent.
 import { z } from "zod";
+import { CairnError } from "../domain/errors.js";
 import { filterByVisibility } from "../domain/visibility.js";
-import { CairnError } from "../mcp/errors.js";
 import type { ToolContext } from "../mcp/transport.js";
 import { encodeCursor } from "../storage/claims.repo.js";
 

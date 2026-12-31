@@ -2,7 +2,7 @@
 // Strictly separate from MCP token auth: admin tokens MUST NOT authenticate /mcp requests, and
 // MCP tokens (`?t=`, `/t/`, or `Authorization: Bearer` for an MCP token) MUST NOT authenticate here.
 import type { Context, MiddlewareHandler } from "hono";
-import { CairnError } from "../mcp/errors.js";
+import { CairnError } from "../domain/errors.js";
 import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 
 // Local-dev escape hatch: when DEV_BYPASS_ADMIN_AUTH is truthy, the middleware

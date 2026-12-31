@@ -6,9 +6,9 @@ import { randomBytes } from "node:crypto";
 // payload_hash integrity contract; visibility and other non-value fields stay mutable.
 import type { Hono } from "hono";
 import type { Context } from "hono";
+import { CairnError } from "../domain/errors.js";
 import type { Claim, Visibility } from "../domain/types.js";
 import { parseClaim } from "../domain/validators.js";
-import { CairnError } from "../mcp/errors.js";
 import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
 import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";

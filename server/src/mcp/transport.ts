@@ -4,6 +4,7 @@
 import { randomBytes } from "node:crypto";
 import type { Context, Hono } from "hono";
 import type { Synthesizer } from "../adapters/synthesizer.js";
+import { CairnError } from "../domain/errors.js";
 import { readIdentityResource } from "../resources/identity.js";
 import { readSchemaResource } from "../resources/schema.js";
 import { readServerInfoResource } from "../resources/server_info.js";
@@ -17,7 +18,6 @@ import { handleListClaims } from "../tools/list_claims.js";
 import { handleQueryCareer } from "../tools/query_career.js";
 import { extractToken } from "./auth.js";
 import { clientIp } from "./client_ip.js";
-import { CairnError } from "./errors.js";
 
 // The JSON-RPC request as the dispatcher reads it. Nothing here is validated.
 interface RpcPayload {

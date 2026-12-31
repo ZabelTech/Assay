@@ -1,8 +1,8 @@
 // §10.1.1 — query_career. Returns Claim[] (no answer/confidence), with optional derived synthesis.
 import { z } from "zod";
+import { CairnError } from "../domain/errors.js";
 import type { Claim } from "../domain/types.js";
 import { filterByVisibility } from "../domain/visibility.js";
-import { CairnError } from "../mcp/errors.js";
 import type { ToolContext } from "../mcp/transport.js";
 
 const ArgsZ = z.object({

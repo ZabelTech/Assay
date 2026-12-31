@@ -5,7 +5,7 @@
 // unauthenticated — the emailed challenge token is the credential.
 import type { Context, Hono } from "hono";
 import type { Mailer } from "../adapters/mailer.js";
-import { CairnError } from "../mcp/errors.js";
+import { CairnError } from "../domain/errors.js";
 import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";

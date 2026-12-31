@@ -2,8 +2,8 @@
 // The page is /cv (web/cv.html, web/cv.js). The writer is domain/cv.ts; no model is involved.
 import type { Context, Hono } from "hono";
 import { writeCv } from "../domain/cv.js";
+import { CairnError } from "../domain/errors.js";
 import { filterByVisibility } from "../domain/visibility.js";
-import { CairnError } from "../mcp/errors.js";
 import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
 import { requireAdmin } from "./auth.js";
