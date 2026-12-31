@@ -2,6 +2,7 @@
 // `cairn admin bootstrap`, plus claim list/update/remove/export/import and IP bans. Talks to the same SQLite file the server uses. Out-of-protocol.
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { isIP, isIPv6 } from "node:net";
 import type { Database } from "better-sqlite3";
 import { loadConfig, type Config } from "../config.js";
 import { openDatabase } from "../storage/db.js";
@@ -53,6 +54,14 @@ export function runCli(argv: string[], depsIn?: Partial<CliDeps>): void {
 	function fail(message: string): never {
 		io.stderr(message);
 		return io.exit(1);
+	}
+
+	// An address or an IPv6 /64, in any spelling → the key the server looks bans up by.
+	function banKey(input: string): string {
+		const address = input.trim().replace(/\/64$/, "");
+		const valid = address === input.trim() ? isIP(address) : isIPv6(address);
+		if (!valid) fail(`not an IP address or IPv6 /64 network: ${input}`);
+		return normalizeIp(address);
 	}
 
 	const [verb, noun, ...rest] = argv;
@@ -143,12 +152,12 @@ visibility: public | permissioned | confidential (needs a disclosure) | private
 		if (!rest[0]) usage();
 		const hours = Number(parseArgs(rest.slice(1)).hours ?? config.ipLimits.ban_hours);
 		if (!(hours > 0)) usage();
-		bans.ban(normalizeIp(rest[0]), hours, "manual");
-		io.stdout(`banned ${normalizeIp(rest[0])} for ${hours}h`);
+		const ip = banKey(rest[0]);
+		bans.ban(ip, hours, "manual");
+		io.stdout(`banned ${ip} for ${hours}h`);
 	} else if (verb === "ban" && noun === "remove") {
 		if (!rest[0]) usage();
-		// `ban list` prints IPv6 networks as "…::/64"; accept that form as well as an address.
-		const ip = rest[0].endsWith("/64") ? rest[0] : normalizeIp(rest[0]);
+		const ip = banKey(rest[0]);
 		if (!bans.unban(ip)) fail(`${ip} is not banned`);
 		io.stdout(`unbanned ${ip}`);
 	} else if (verb === "subject" && noun === "verify") {

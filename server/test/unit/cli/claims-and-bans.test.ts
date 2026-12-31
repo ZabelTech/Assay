@@ -6,8 +6,10 @@ import type { Database } from "better-sqlite3";
 import { beforeEach, describe, expect, it } from "vitest";
 import { runCli } from "../../../src/cli/index.js";
 import { loadConfig } from "../../../src/config.js";
+import { normalizeIp } from "../../../src/mcp/client_ip.js";
 import { ClaimsRepo } from "../../../src/storage/claims.repo.js";
 import { openDatabase } from "../../../src/storage/db.js";
+import { IpGuardRepo } from "../../../src/storage/ip_guard.repo.js";
 
 const dir = mkdtempSync(join(tmpdir(), "assay-cli-"));
 let db: Database;
@@ -99,6 +101,21 @@ describe("cairn ban", () => {
 		const [line] = cli("ban", "list");
 		expect(line).toContain("2a01:4f8:1:2::/64");
 		cli("ban", "remove", line!.split("\t")[0]!);
+		expect(cli("ban", "list")).toEqual([]);
+	});
+
+	it("bans the network the server sees, however it is spelled", () => {
+		// WHY: a key the server never looks up is a ban that reports success and blocks nobody.
+		cli("ban", "add", "2001:DB8::/64");
+		expect(new IpGuardRepo(db, loadConfig({}).ipLimits).activeBan(normalizeIp("2001:db8::1234"))).toBeDefined();
+		cli("ban", "remove", "2001:db8::/64");
+		expect(cli("ban", "list")).toEqual([]);
+	});
+
+	it("refuses what is not an address or a /64", () => {
+		for (const input of ["1.2.3.4.5", "1.2.3.4/64", "2001:db8::/48", "example.com"]) {
+			expect(() => cli("ban", "add", input), input).toThrow(/not an IP address/);
+		}
 		expect(cli("ban", "list")).toEqual([]);
 	});
 });
