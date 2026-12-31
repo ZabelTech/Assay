@@ -131,6 +131,11 @@ class RateLimiter {
 	}
 }
 
+// Every answer under these paths is JSON-RPC, also the one to a fault or to an unknown path.
+export function isMcpPath(path: string): boolean {
+	return path === "/mcp" || path.startsWith("/mcp/");
+}
+
 export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 	const limiter = new RateLimiter(deps.rateLimit.window_ms, deps.rateLimit.max);
 
@@ -343,7 +348,7 @@ function isAuthSensitive(payload: RpcPayload): boolean {
 	return false;
 }
 
-function rpcError(id: string | number | null, err: CairnError) {
+export function rpcError(id: string | number | null, err: CairnError) {
 	return { jsonrpc: "2.0", id, error: err.toRpcError() };
 }
 

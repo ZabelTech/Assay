@@ -14,7 +14,7 @@ import { mountAdminRoutes } from "./admin/routes.js";
 import { CairnError, HTTP_STATUS } from "./domain/errors.js";
 import { mountMatchRoutes } from "./match/routes.js";
 import { clientIp } from "./mcp/client_ip.js";
-import { mountMcpRoutes } from "./mcp/transport.js";
+import { isMcpPath, mountMcpRoutes, rpcError } from "./mcp/transport.js";
 import type { AdminAuditRepo } from "./storage/admin_audit.repo.js";
 import type { AdminTokensRepo } from "./storage/admin_tokens.repo.js";
 import type { AuditRepo } from "./storage/audit.repo.js";
@@ -54,8 +54,6 @@ export interface BuildAppDeps {
 	log: (line: LogLine) => void;
 	version: string;
 }
-
-const isMcpPath = (path: string) => path === "/mcp" || path.startsWith("/mcp/");
 
 export function buildApp(deps: BuildAppDeps) {
 	const app = new Hono();
@@ -97,9 +95,7 @@ export function buildApp(deps: BuildAppDeps) {
 		const known = isRefusal ? err : new CairnError("internal_error", "internal error");
 		const status = HTTP_STATUS[known.symbol] as ContentfulStatusCode;
 		const path = c.req.path;
-		if (isMcpPath(path)) {
-			return c.json({ jsonrpc: "2.0", id: null, error: known.toRpcError() }, status);
-		}
+		if (isMcpPath(path)) return c.json(rpcError(null, known), status);
 		if (path.startsWith("/admin/")) return c.json({ error: known.toRpcError() }, status);
 		// The public page shows `error` as text.
 		const sentence = isRefusal
