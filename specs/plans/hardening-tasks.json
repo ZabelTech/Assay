@@ -9,8 +9,8 @@
 			"id": "BASE",
 			"title": "Protect the private files and record the baseline",
 			"owner": "Lead",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"files": [
 				".gitignore",
 				"biome.json",
@@ -23,8 +23,8 @@
 			"id": "ADR",
 			"title": "Every decision has a dated record in the repository",
 			"owner": "Docs",
-			"model": "opus",
-			"effort": "medium",
+			"model": "M",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -42,8 +42,8 @@
 			"id": "CV",
 			"title": "Reduce the CV page to its built-in composer",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -70,8 +70,8 @@
 			"id": "CUT",
 			"title": "Remove intake, Codex engines, wiki, the page /app and handle routes",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -146,8 +146,8 @@
 			"id": "LINT",
 			"title": "Bring the linter to zero",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -171,8 +171,8 @@
 			"id": "GATES",
 			"title": "One verify command, and a CI that runs it on every push",
 			"owner": "Platform",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -202,8 +202,8 @@
 			"id": "DEPS",
 			"title": "Upgrade the packages that have open advisories",
 			"owner": "Platform",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -232,8 +232,8 @@
 			"id": "STORE",
 			"title": "Pin the storage rules",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "medium",
+			"model": "M",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -255,8 +255,8 @@
 			"id": "COMPOSE",
 			"title": "One function builds the app for production and for tests",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -283,8 +283,8 @@
 			"id": "ERRORS",
 			"title": "One error model for every answer",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -317,8 +317,8 @@
 			"id": "PLUMB",
 			"title": "One source for the subject, one tool context",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "continue",
 				"from": "ERRORS",
@@ -360,8 +360,8 @@
 			"id": "ADDRESS",
 			"title": "One rule for every mail address",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "medium",
+			"model": "M",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -382,8 +382,8 @@
 			"id": "CONFIG",
 			"title": "Settings validated in one place, and a start that says what is off",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -417,8 +417,8 @@
 			"id": "MIG",
 			"title": "Named migration steps and a fixture for every released layout",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -443,8 +443,8 @@
 			"id": "X0",
 			"title": "Integrate and freeze the ground",
 			"owner": "Lead",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"after": [
 				"CONFIG",
 				"MIG"
@@ -459,8 +459,8 @@
 			"id": "V0A",
 			"title": "Plant a fault against every gate",
 			"owner": "Lead",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"after": [
 				"X0"
 			],
@@ -473,8 +473,8 @@
 			"id": "V0B",
 			"title": "Check the cut and the kept strengths",
 			"owner": "Verifier",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh",
 				"independent": true
@@ -491,8 +491,8 @@
 			"id": "E0",
 			"title": "Decide M0",
 			"owner": "Lead",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"after": [
 				"V0A",
 				"V0B"
@@ -505,8 +505,8 @@
 			"id": "ADMIN",
 			"title": "Close the admin API by default, pinned by a walk over the route list",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -526,8 +526,8 @@
 			"id": "AUDIT",
 			"title": "One audit row per admin change, written in one place",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -555,8 +555,8 @@
 			"id": "AUDITPAGE",
 			"title": "The two audit reads answer in pages",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "medium",
+			"model": "M",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -576,8 +576,8 @@
 			"id": "TOKENS",
 			"title": "Tokens expire, can be listed and revoked, under one rule",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -602,8 +602,8 @@
 			"id": "CLAIMS",
 			"title": "One validated way to write a claim",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -632,8 +632,8 @@
 			"id": "CLAIMDB",
 			"title": "The claims table refuses a level the code does not know",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "medium",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -652,8 +652,8 @@
 			"id": "SUBJECT",
 			"title": "Subject verification that a link preview cannot trigger",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -692,8 +692,8 @@
 			"id": "ENDORSE",
 			"title": "An endorser sees what they attest, and completion is one step",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "handoff",
 				"from": "SUBJECT"
@@ -728,8 +728,8 @@
 			"id": "EDGE1",
 			"title": "One ordered chain at the door: size, credentials, id, log, headers",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -754,8 +754,8 @@
 			"id": "EDGE2",
 			"title": "Bound what a stranger can make the server store or do",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -784,8 +784,8 @@
 			"id": "FORWARD",
 			"title": "Old host names forward to the operator's address",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "medium",
+			"model": "M",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -808,8 +808,8 @@
 			"id": "MATCHIN",
 			"title": "Pin the page's bounds and read strangers' input safely",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -834,8 +834,8 @@
 			"id": "MATCHRES",
 			"title": "Bound concurrency, time and daily spend of an assessment",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "continue",
 				"from": "MATCHIN",
@@ -870,8 +870,8 @@
 			"id": "SHUTDOWN",
 			"title": "Stop cleanly: drain, mark what was cut, close the database",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "medium",
+			"model": "M",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -896,8 +896,8 @@
 			"id": "MATCHKEEP",
 			"title": "Keep little of a stranger's submission, and not for long",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -926,8 +926,8 @@
 			"id": "MATCHDATA",
 			"title": "Public entries go with the claims they used, and the candidate can read and remove each one",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "continue",
 				"from": "MATCHKEEP",
@@ -963,8 +963,8 @@
 			"id": "VERSION",
 			"title": "The server says which build it is",
 			"owner": "Platform",
-			"model": "opus",
-			"effort": "medium",
+			"model": "M",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -988,8 +988,8 @@
 			"id": "CONTAINER",
 			"title": "A container that is not root and carries its commit",
 			"owner": "Lead",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"after": [
 				"VERSION"
 			],
@@ -1007,8 +1007,8 @@
 			"id": "DEPLOY",
 			"title": "GitHub prepares each deployment, the owner approves it",
 			"owner": "Platform",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -1026,8 +1026,8 @@
 			"id": "STATS",
 			"title": "Load, spend and storage in one answer, old mail links gone daily",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "medium",
+			"model": "M",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -1053,8 +1053,8 @@
 			"id": "CLI",
 			"title": "A command line that tells the truth",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -1081,8 +1081,8 @@
 			"id": "CLIADMIN",
 			"title": "Admin token and submissions managed from the shell",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "continue",
 				"from": "CLI",
@@ -1106,8 +1106,8 @@
 			"id": "OPSDOC",
 			"title": "Backup, restore, upgrade and move written down and tried",
 			"owner": "Docs",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -1131,8 +1131,8 @@
 			"id": "X1",
 			"title": "Integrate and freeze the doors",
 			"owner": "Lead",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"after": [
 				"EDGE2",
 				"CLIADMIN",
@@ -1148,8 +1148,8 @@
 			"id": "V1A",
 			"title": "Attack the doors from outside",
 			"owner": "Security",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh",
 				"independent": true
@@ -1166,8 +1166,8 @@
 			"id": "V1B",
 			"title": "Run the operator's drills",
 			"owner": "Lead",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"after": [
 				"X1"
 			],
@@ -1180,8 +1180,8 @@
 			"id": "V1C",
 			"title": "Add a new instance of each class and see it caught",
 			"owner": "Verifier",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh",
 				"independent": true
@@ -1198,8 +1198,8 @@
 			"id": "E1",
 			"title": "Decide M1",
 			"owner": "Lead",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"after": [
 				"V1A",
 				"V1B",
@@ -1213,8 +1213,8 @@
 			"id": "MCP",
 			"title": "MCP answers follow the protocol and server faults leave a trace",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -1236,8 +1236,8 @@
 			"id": "IDENT",
 			"title": "Identity reads are recorded and limited, tool schemas match handlers",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "handoff",
 				"from": "MCP"
@@ -1259,8 +1259,8 @@
 			"id": "QUERY",
 			"title": "query_career finds stored claims by keyword or type and says so",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "medium",
+			"model": "M",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -1282,8 +1282,8 @@
 			"id": "TONE",
 			"title": "Score and tone are pinned, and the page states the tone",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -1307,8 +1307,8 @@
 			"id": "DISC",
 			"title": "The public page reveals only what code allows",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "continue",
 				"from": "TONE",
@@ -1337,8 +1337,8 @@
 			"id": "ANSWER",
 			"title": "A model answers query_career from the claims the caller may see",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "handoff",
 				"from": "QUERY"
@@ -1374,8 +1374,8 @@
 			"id": "EVAL",
 			"title": "Build and gate the evaluation of the match prompts",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -1396,8 +1396,8 @@
 			"id": "PAGETEST",
 			"title": "Browser code is tested: a sink scan and the real page in jsdom",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -1420,8 +1420,8 @@
 			"id": "PAGE",
 			"title": "The page ends its polling and tells the visitor when the view changes",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "continue",
 				"from": "PAGETEST",
@@ -1446,8 +1446,8 @@
 			"id": "CAREER",
 			"title": "Export the career object of the spec",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "medium",
+			"model": "M",
+			"effort": "size",
 			"context": {
 				"strategy": "handoff",
 				"from": "CLIADMIN"
@@ -1469,8 +1469,8 @@
 			"id": "SPEC",
 			"title": "Spec sections on claims and tokens match the server",
 			"owner": "Docs",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -1491,8 +1491,8 @@
 			"id": "SPECAPI",
 			"title": "Spec sections on the protocol surface match the server",
 			"owner": "Docs",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "continue",
 				"from": "SPEC",
@@ -1512,8 +1512,8 @@
 			"id": "ADMINREF",
 			"title": "Every admin route has a reference that a test runs",
 			"owner": "Docs",
-			"model": "opus",
-			"effort": "medium",
+			"model": "M",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -1533,8 +1533,8 @@
 			"id": "REF",
 			"title": "Contribution rules, security contact and a document check",
 			"owner": "Docs",
-			"model": "opus",
-			"effort": "medium",
+			"model": "M",
+			"effort": "size",
 			"context": {
 				"strategy": "continue",
 				"from": "ADMINREF",
@@ -1567,8 +1567,8 @@
 			"id": "TESTS",
 			"title": "Tests that can fail, on any date and on any machine",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -1613,8 +1613,8 @@
 			"id": "FAULTS",
 			"title": "The short list of kept faults, replayed by CI",
 			"owner": "Backend",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "continue",
 				"from": "TESTS",
@@ -1636,8 +1636,8 @@
 			"id": "FIXES",
 			"title": "Correct the small faults the gates left open",
 			"owner": "Lead",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"after": [
 				"E1",
 				"FAULTS"
@@ -1655,8 +1655,8 @@
 			"id": "README",
 			"title": "README and manifesto say only what exists, proven by a test",
 			"owner": "Docs",
-			"model": "opus",
-			"effort": "medium",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh"
 			},
@@ -1687,8 +1687,8 @@
 			"id": "PIN",
 			"title": "Freeze the release candidate",
 			"owner": "Lead",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"after": [
 				"README"
 			],
@@ -1702,8 +1702,8 @@
 			"id": "V3A",
 			"title": "Measure the scorecard: structure, tests, process",
 			"owner": "Verifier",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh",
 				"independent": true
@@ -1720,8 +1720,8 @@
 			"id": "V3B",
 			"title": "Attack the release candidate from outside",
 			"owner": "Lead",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"after": [
 				"PIN"
 			],
@@ -1734,8 +1734,8 @@
 			"id": "V3C",
 			"title": "Measure the scorecard: operations and data",
 			"owner": "Lead",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"after": [
 				"PIN"
 			],
@@ -1748,8 +1748,8 @@
 			"id": "V3D",
 			"title": "From the README alone: first claim over MCP, then three changes",
 			"owner": "Lead",
-			"model": "opus",
-			"effort": "medium",
+			"model": "M",
+			"effort": "size",
 			"after": [
 				"PIN"
 			],
@@ -1762,8 +1762,8 @@
 			"id": "V3E",
 			"title": "Kept strengths and fresh planted faults",
 			"owner": "Lead",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"after": [
 				"PIN"
 			],
@@ -1776,8 +1776,8 @@
 			"id": "V3F",
 			"title": "Measure the scorecard: protocol and model use",
 			"owner": "Verifier",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"context": {
 				"strategy": "fresh",
 				"independent": true
@@ -1794,8 +1794,8 @@
 			"id": "EXIT",
 			"title": "Decide and hand over",
 			"owner": "Lead",
-			"model": "opus",
-			"effort": "high",
+			"model": "L",
+			"effort": "size",
 			"after": [
 				"V3A",
 				"V3B",
