@@ -33,6 +33,26 @@ describe("§6.3 custom claim types", () => {
 			}),
 		).toThrow();
 	});
+	it("reports an unknown type as a real Error, like every other malformed claim", () => {
+		// WHY: callers tell errors apart with `instanceof Error`, and this one is built by hand.
+		let thrown: unknown;
+		try {
+			parseClaim({
+				claim_id: "clm_x",
+				subject: "alice@example.com",
+				type: "security_clearance",
+				value: {},
+				attestation: { level: "self_attested" },
+				visibility: "public",
+				created_at: "2024-01-01T00:00:00Z",
+				updated_at: "2024-01-01T00:00:00Z",
+			});
+		} catch (err) {
+			thrown = err;
+		}
+		expect(thrown).toBeInstanceOf(Error);
+		expect(thrown).toMatchObject({ issues: [{ path: ["type"] }] });
+	});
 });
 
 describe("§8.1 custom evidence types", () => {
