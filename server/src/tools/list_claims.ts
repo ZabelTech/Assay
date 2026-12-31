@@ -39,8 +39,8 @@ export async function handleListClaims(ctx: ToolContext, args: unknown) {
 	const filtered = filterByVisibility(fetched, { authenticated: ctx.auth.authenticated });
 	const window = filtered.slice(0, limit);
 	const hasMore = filtered.length > limit;
-	const next_cursor =
-		hasMore && window.length > 0 ? encodeCursor(window[window.length - 1]!) : undefined;
+	const last = window.at(-1);
+	const next_cursor = hasMore && last ? encodeCursor(last) : undefined;
 
 	ctx.deps.audit.record({
 		request_id: ctx.requestId,

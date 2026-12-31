@@ -11,9 +11,8 @@ export function extractToken(req: Request): ExtractedToken {
 	const fromPath = readPathToken(req);
 
 	const presented = [fromHeader, fromQuery, fromPath].filter((t): t is string => Boolean(t));
-	if (presented.length === 0) return { mismatch: false };
-
-	const first = presented[0]!;
+	const [first] = presented;
+	if (first === undefined) return { mismatch: false };
 	if (presented.some((t) => t !== first)) return { mismatch: true };
 
 	return { token: first, mismatch: false };

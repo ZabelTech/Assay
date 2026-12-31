@@ -214,7 +214,8 @@ function parseOwnClaim(input: unknown): Claim {
 function parseArgs(argv: string[]): Record<string, string> {
 	const out: Record<string, string> = {};
 	for (let i = 0; i < argv.length; i++) {
-		const a = argv[i]!;
+		const a = argv[i];
+		if (a === undefined) continue;
 		if (a.startsWith("--")) {
 			const key = a.slice(2);
 			out[key] = argv[i + 1] ?? "";

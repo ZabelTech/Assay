@@ -290,7 +290,7 @@ export function parseClaim(input: unknown): Claim {
 	const envelope = claimEnvelopeZ.parse(input);
 	// Per-type value validation. Unknown types must be x:-namespaced (§6.3).
 	if (envelope.type in KNOWN_TYPE_VALUE) {
-		KNOWN_TYPE_VALUE[envelope.type]!.parse(envelope.value);
+		(KNOWN_TYPE_VALUE[envelope.type] as z.ZodTypeAny).parse(envelope.value);
 	} else if (!envelope.type.startsWith("x:")) {
 		throw new z.ZodError([
 			{

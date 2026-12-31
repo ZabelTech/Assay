@@ -326,7 +326,7 @@ async function dispatch(deps: BuildAppDeps, payload: any, auth: AuthState): Prom
 		if (uri === "cairn://server_info") {
 			return readServerInfoResource({
 				operatorUrl: deps.operatorUrl,
-				operatorType: deps.operatorType!,
+				operatorType: deps.operatorType ?? "self_hosted",
 			});
 		}
 		if (uri === "cairn://schema") {

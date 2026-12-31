@@ -23,7 +23,7 @@ export function requireAdmin(adminTokens: AdminTokensRepo): MiddlewareHandler {
 		const header = c.req.header("authorization") ?? "";
 		const match = /^Bearer\s+(.+)$/i.exec(header);
 		if (!match) return unauthorized(c, "missing admin bearer");
-		const token = match[1]!.trim();
+		const token = (match[1] ?? "").trim();
 		const status = adminTokens.check(token);
 		if (status !== "valid") return unauthorized(c, "admin token not accepted");
 		await next();
