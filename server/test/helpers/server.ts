@@ -77,6 +77,7 @@ export interface BuildTestServerOpts {
 }
 
 export interface TestServer {
+	app: ReturnType<typeof buildApp>; // lets a test walk app.routes
 	db: ReturnType<typeof openDatabase>;
 	subject: string;
 	operatorUrl: string;
@@ -270,6 +271,7 @@ export async function buildTestServer(opts: BuildTestServerOpts = {}): Promise<T
 	}
 
 	return {
+		app,
 		db,
 		subject,
 		operatorUrl,
