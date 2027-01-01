@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runCli } from "../../src/cli/index.js";
 import { loadConfig } from "../../src/config.js";
 import { openDatabase } from "../../src/storage/db.js";
+import { confirmLastLink } from "../helpers/confirm.js";
 import { type TestServer, buildTestServer } from "../helpers/server.js";
 
 const OLD = "alice@example.com";
@@ -30,9 +31,7 @@ async function changeAddress(s: TestServer): Promise<void> {
 		headers: JSON_HEADERS,
 		body: JSON.stringify({ new_email: NEW }),
 	});
-	const challenge = /challenge=([A-Za-z0-9_-]+)/.exec(s.outbox().at(-1)!.body)![1];
-	const done = await s.rawFetch(`/admin/api/subject/verify/complete?challenge=${challenge}`);
-	expect(done.status).toBe(200);
+	expect((await confirmLastLink(s)).status).toBe(200);
 }
 
 async function addSkill(s: TestServer) {

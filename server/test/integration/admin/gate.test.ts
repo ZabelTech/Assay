@@ -6,13 +6,10 @@ import { ADMIN_MAX_BODY_BYTES, OPEN_ADMIN_ROUTES } from "../../../src/admin/rout
 import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 // Why each open route is open. A route that is open in the code and missing here fails the walk.
-const OPEN: Record<string, string> = {
-	"GET /admin/api/subject/verify/complete": "the challenge mailed to the subject is the credential",
-	"POST /admin/api/subject/verify/complete": "the code mailed to the subject is the credential",
-	"GET /admin/api/endorsement/complete": "the challenge mailed to the endorser is the credential",
-};
-// WHY: a walk over zero routes would pass. There are 19 closed and 3 open routes.
-const MIN_ROUTES = 22;
+// Today none is: the links that the server mails lead to /verify/*.
+const OPEN: Record<string, string> = {};
+// WHY: a walk over zero routes would pass. There are 19 routes, all closed.
+const MIN_ROUTES = 19;
 
 // The limit as a number of its own: the uploads below end at a multiple of it, also on code
 // that does not export the constant yet. With an undefined limit they would never end.
@@ -45,6 +42,9 @@ describe("admin gate", () => {
 			"no bearer": {},
 			"wrong bearer": { authorization: "Bearer wrong" },
 			"revoked bearer": { authorization: `Bearer ${revoked}` },
+			"expired bearer": {
+				authorization: `Bearer ${server.adminTokens.issue(Date.now() - 91 * 86400_000).token}`,
+			},
 			"reader token as bearer": { authorization: `Bearer ${server.issueToken().token}` },
 		};
 	}
@@ -54,7 +54,7 @@ describe("admin gate", () => {
 		expect([...OPEN_ADMIN_ROUTES].sort()).toEqual(Object.keys(OPEN).sort());
 	});
 
-	it("refuses every route outside the open table on all four legs", async () => {
+	it("refuses every route outside the open table on all five legs", async () => {
 		const routes = adminRoutes();
 		expect(routes.length).toBeGreaterThanOrEqual(MIN_ROUTES);
 		for (const [route, why] of Object.entries(OPEN)) {
@@ -78,7 +78,7 @@ describe("admin gate", () => {
 		expect(closedOpen).toEqual([]);
 	});
 
-	it("closes a route that was added without any auth code, on all four legs", async () => {
+	it("closes a route that was added without any auth code, on all five legs", async () => {
 		// WHY: the real routes also carry their own check, so only a route without auth code
 		// shows what the gate itself lets through.
 		// Hono refuses new routes after the first request, so register before fetching.
@@ -104,20 +104,6 @@ describe("admin gate", () => {
 			}
 		}
 		expect(leaked).toEqual([]);
-	});
-
-	it("opens exactly the listed method and path: a longer path or another case stays closed", async () => {
-		// WHY: the open list is compared as a whole string. A prefix match or a lower-cased path
-		// would open every route that someone later puts below or beside a mailed link.
-		server.app.get("/admin/api/endorsement/complete/__probe", (c) => c.json({ ok: true }));
-		server.app.get("/admin/api/Endorsement/complete", (c) => c.json({ ok: true }));
-		for (const path of [
-			"/admin/api/endorsement/complete/__probe",
-			"/admin/api/Endorsement/complete",
-		]) {
-			expect((await server.rawFetch(path, {})).status, path).toBe(401);
-			expect((await server.adminFetch(path, {})).status, `${path} with the token`).toBe(200);
-		}
 	});
 
 	it("has no spelling of a closed path that gets past the gate", async () => {
@@ -151,14 +137,6 @@ describe("admin gate", () => {
 		});
 		expect(res.status).toBe(204);
 		expect(res.headers.get("access-control-allow-origin")).toBeNull();
-	});
-
-	it("answers HEAD on an open completion route with 401, so a link scanner completes nothing", async () => {
-		// WHY: the router answers HEAD with the GET handler, which would use up the mailed challenge.
-		for (const path of ["/admin/api/subject/verify/complete", "/admin/api/endorsement/complete"]) {
-			const res = await server.rawFetch(`${path}?challenge=x`, { method: "HEAD" });
-			expect(res.status, path).toBe(401);
-		}
 	});
 });
 
@@ -251,16 +229,5 @@ describe("admin body limit", () => {
 		});
 		expect(above.status).toBe(413);
 		expect(server.claims.list()).toHaveLength(1);
-	});
-
-	it("limits the open completion route too", async () => {
-		const { body, pulled } = upload(4 * LIMIT);
-		const res = await server.rawFetch("/admin/api/subject/verify/complete", {
-			method: "POST",
-			body,
-			duplex: "half",
-		} as RequestInit);
-		expect(res.status).toBe(413);
-		expect(pulled.bytes).toBeLessThanOrEqual(LIMIT + 16 * 1024);
 	});
 });
