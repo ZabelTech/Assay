@@ -68,6 +68,11 @@ const badOnCreate: Record<string, Record<string, unknown>> = {
 		value: { title: "Paper", url: "javascript:alert(1)" },
 	},
 	"more than 65,536 bytes": { ...good, value: { text: BIG } },
+	// SQLite reads at most 1000 levels, and the rules of the table read the body with it.
+	"a value nested more than 1000 levels deep": {
+		...good,
+		value: { text: SECRET, deep: JSON.parse("[".repeat(1000) + "]".repeat(1000)) },
+	},
 };
 
 // Inputs that need the evidence field, which only the CLI and the repository accept.
