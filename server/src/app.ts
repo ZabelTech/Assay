@@ -112,7 +112,14 @@ export function buildApp(deps: BuildAppDeps) {
 		"*",
 		cors({
 			origin: deps.corsOrigins,
-			allowHeaders: ["Authorization", "Content-Type", "Accept"],
+			allowHeaders: [
+				"Authorization",
+				"Content-Type",
+				"Accept",
+				"MCP-Protocol-Version",
+				"Mcp-Session-Id",
+			],
+			// No PUT and DELETE: only the admin API has them, and no page on another origin uses it.
 			allowMethods: ["GET", "POST", "OPTIONS"],
 			credentials: false,
 		}),
@@ -120,8 +127,26 @@ export function buildApp(deps: BuildAppDeps) {
 
 	app.get("/healthz", (c) => c.text(`ok ${deps.version}`));
 
-	// Credentials and bans need no body, so they come before the limit: the limit reads a body that
-	// has no Content-Length.
+	// The steps up to the ban check need no body, so they come before the limit: the limit reads a
+	// body that has no Content-Length.
+
+	// The recruiter API acts without a credential, so a page on another site could make a visitor's
+	// browser post to it. Not for /mcp, where a listed origin is another site by design.
+	const operatorOrigin = new URL(deps.operatorUrl).origin;
+	app.use("/api/*", async (c, next) => {
+		if (["GET", "HEAD", "OPTIONS"].includes(c.req.method)) return next();
+		const site = c.req.header("sec-fetch-site");
+		const origin = c.req.header("origin");
+		// Sec-Fetch-Site decides alone: a second domain in front of the server is not in OPERATOR_URL.
+		// A client that sends neither header is no browser.
+		const isOurs =
+			site !== undefined
+				? site === "same-origin"
+				: origin === undefined || origin === new URL(c.req.url).origin || origin === operatorOrigin;
+		if (!isOurs) return c.json({ error: "This request came from another site." }, 403);
+		await next();
+	});
+
 	app.use("/mcp/*", mcpCredentials(deps));
 	app.use("*", banCheck(deps));
 
