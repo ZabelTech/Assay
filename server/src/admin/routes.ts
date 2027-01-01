@@ -1,6 +1,5 @@
-// #7 admin routes — mounted at /admin/api/*, gated by the admin bearer middleware where
-// appropriate. Completion endpoints (verify/complete, endorsement/complete) stay
-// unauthenticated because the email-delivered challenge is the credential.
+// #7 admin routes — mounted at /admin/api/*, closed by default: one gate asks for the admin bearer
+// on every path except the completion endpoints in OPEN_ADMIN_ROUTES.
 import type { Hono } from "hono";
 import type { Mailer } from "../adapters/mailer.js";
 import { type AdminAuditDeps, mountAdminAuditRoutes } from "./audit.js";
@@ -30,9 +29,23 @@ const MAIL_OFF: Mailer = {
 	},
 };
 
+// Open by design: the mailed challenge is the credential. Every other method and path under
+// /admin/api/ needs the admin token, including routes added later. The reason for each entry
+// stands in server/test/integration/admin/gate.test.ts and must be added there too.
+export const OPEN_ADMIN_ROUTES: ReadonlySet<string> = new Set([
+	"GET /admin/api/subject/verify/complete",
+	"POST /admin/api/subject/verify/complete",
+	"GET /admin/api/endorsement/complete",
+]);
+
 export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 	const admin = requireAdmin(deps.adminTokens);
 	const mailDeps = { ...deps, mailer: deps.mailer ?? MAIL_OFF };
+
+	// In front of every route. The match is exact, so a spelling nobody listed needs the token.
+	app.use("/admin/api/*", (c, next) =>
+		OPEN_ADMIN_ROUTES.has(`${c.req.method} ${c.req.path}`) ? next() : admin(c, next),
+	);
 
 	app.get("/admin/api/whoami", admin, (c) => {
 		const current = deps.subjects.currentSubject();
