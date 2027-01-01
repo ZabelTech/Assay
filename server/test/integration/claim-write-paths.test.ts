@@ -249,6 +249,9 @@ describe("every way to write a claim", () => {
 			expect(() => s.claims.insert(full(badOnCreate[REPEATS_SECRET]!))).toThrow(
 				/clm_row.*disclosure.*repeats the confidential text/s,
 			);
+			expect(() =>
+				s.claims.insert(full({ ...good, subject: "invalid", visibility: "Private" }, "clm_row\n1")),
+			).toThrow(/^claim clm_row 1: subject: must be an email address; visibility: [^\r\n]+$/);
 		});
 
 		it("stores a disclosure that shares only four words in a row with the confidential text", () => {
@@ -267,8 +270,18 @@ describe("every way to write a claim", () => {
 		});
 
 		it("stores a valid claim with its times in UTC", () => {
-			s.claims.insert(full({ ...good, updated_at: "2026-05-10T01:00:00+02:00" }));
-			expect(s.claims.get("clm_row")?.updated_at).toBe("2026-05-09T23:00:00.000Z");
+			const inserted = s.claims.insert(
+				full({
+					...good,
+					created_at: "2026-05-08T01:00:00-01:00",
+					updated_at: "2026-05-10T01:00:00+02:00",
+				}),
+			);
+			expect(inserted).toEqual(s.claims.get("clm_row"));
+			expect(inserted).toMatchObject({
+				created_at: "2026-05-08T02:00:00.000Z",
+				updated_at: "2026-05-09T23:00:00.000Z",
+			});
 		});
 	});
 

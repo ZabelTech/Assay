@@ -15,6 +15,7 @@ export class ClaimsRepo {
 		return this.db
 			.transaction(() => {
 				const id = typeof input?.claim_id === "string" ? input.claim_id : undefined;
+				const claimName = `claim ${id ?? "(no claim_id)"}`.replace(/[\r\n\u2028\u2029]+/g, " ");
 				const stored = id === undefined ? undefined : this.get(id);
 				if (
 					stored?.attestation.level === "email_attested" &&
@@ -22,7 +23,7 @@ export class ClaimsRepo {
 				) {
 					throw new CairnError(
 						"immutable_field",
-						`claim ${stored.claim_id}: value is immutable on email_attested claims; delete and re-solicit to change`,
+						`${claimName}: value is immutable on email_attested claims; delete and re-solicit to change`,
 						{ claim_id: stored.claim_id, field: "value" },
 					);
 				}
@@ -35,13 +36,13 @@ export class ClaimsRepo {
 					const issues = err.issues
 						.map((issue) => `${issue.path.join(".") || "claim"}: ${issue.message}`)
 						.join("; ");
-					const message = `claim ${id ?? "(no claim_id)"}: ${issues}`;
+					const message = `${claimName}: ${issues}`;
 					throw new CairnError("malformed_input", message.replace(/[\r\n\u2028\u2029]+/g, " "));
 				}
 				if (claim.attestation.level === "derived") {
 					throw new CairnError(
 						"malformed_input",
-						`claim ${claim.claim_id}: attestation.level: a derived claim is never stored`,
+						`${claimName}: attestation.level: a derived claim is never stored`,
 					);
 				}
 				const body = JSON.stringify(claim);
@@ -49,7 +50,7 @@ export class ClaimsRepo {
 				if (bytes > MAX_CLAIM_BYTES) {
 					throw new CairnError(
 						"malformed_input",
-						`claim ${claim.claim_id}: body: exceeds size limit (${bytes} > ${MAX_CLAIM_BYTES} bytes)`,
+						`${claimName}: body: exceeds size limit (${bytes} > ${MAX_CLAIM_BYTES} bytes)`,
 					);
 				}
 				this.db
