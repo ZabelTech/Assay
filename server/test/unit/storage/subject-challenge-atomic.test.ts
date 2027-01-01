@@ -36,6 +36,24 @@ describe("SubjectRepo.consumeChallenge — single-use guarantee", () => {
 	});
 });
 
+describe("SubjectRepo.consumeChallenge — a code belongs to one address", () => {
+	it("refuses the code of another address and leaves it usable for its own", () => {
+		// WHY: a code proves control of the mailbox it was sent to, and of no other. A wrong guess
+		// must not use it up either.
+		const db = openDatabase(":memory:");
+		const subjects = new SubjectRepo(db);
+		const { code } = subjects.createChallenge("alice@example.com", "code_return");
+
+		expect(
+			subjects.consumeChallenge({ email: "mallory@example.com", code: code! }),
+		).toBeUndefined();
+		expect(subjects.consumeChallenge({ email: "alice@example.com", code: code! })?.email).toBe(
+			"alice@example.com",
+		);
+		db.close();
+	});
+});
+
 describe("SubjectRepo.consumeEndorsementChallenge — single-use guarantee", () => {
 	it("returns undefined on the second consume of the same challenge", () => {
 		// WHY: an endorsement is a per-endorser, per-payload credential. Replaying
