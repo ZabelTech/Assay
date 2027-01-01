@@ -11,7 +11,12 @@ export interface StubRequirement {
 }
 
 export class StubLlm implements Llm {
-	readonly prompts = { extract: [] as string[], judge: [] as string[], explain: [] as string[], chat: [] as string[] };
+	readonly prompts = {
+		extract: [] as string[],
+		judge: [] as string[],
+		explain: [] as string[],
+		chat: [] as string[],
+	};
 	summary = "A solid fit.";
 	note = "Has done that before.";
 	betweenTheLines: (StubRequirement & { clue: string })[] = [];
@@ -32,22 +37,32 @@ export class StubLlm implements Llm {
 				company: "Acme",
 				language: "English",
 				between_the_lines: this.betweenTheLines.map(({ verdict, claim_ids, ...r }) => r),
-				requirements: this.requirements.map(({ text, category, priority }) => ({ text, category, priority })),
+				requirements: this.requirements.map(({ text, category, priority }) => ({
+					text,
+					category,
+					priority,
+				})),
 			};
 		}
 		if (req.system.startsWith("Judge")) {
 			this.prompts.judge.push(seen);
 			return {
 				profile_reading: this.profileReading,
-				verdicts: [...this.requirements, ...this.betweenTheLines].map(({ verdict, claim_ids }, i) => ({
-					requirement_id: `r${i + 1}`,
-					verdict,
-					claim_ids,
-				})),
+				verdicts: [...this.requirements, ...this.betweenTheLines].map(
+					({ verdict, claim_ids }, i) => ({
+						requirement_id: `r${i + 1}`,
+						verdict,
+						claim_ids,
+					}),
+				),
 			};
 		}
 		this.prompts.explain.push(seen);
-		return { summary: this.summary, category_notes: [], requirement_notes: [{ requirement_id: "r1", note: this.note }] };
+		return {
+			summary: this.summary,
+			category_notes: [],
+			requirement_notes: [{ requirement_id: "r1", note: this.note }],
+		};
 	}
 
 	async text(req: { system: string; messages: ChatMessage[] }): Promise<string> {

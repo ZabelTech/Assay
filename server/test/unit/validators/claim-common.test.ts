@@ -18,7 +18,16 @@ describe("§6.1 claim envelope", () => {
 		expect(() => parseClaim(base)).not.toThrow();
 	});
 
-	for (const field of ["claim_id", "subject", "type", "value", "attestation", "visibility", "created_at", "updated_at"]) {
+	for (const field of [
+		"claim_id",
+		"subject",
+		"type",
+		"value",
+		"attestation",
+		"visibility",
+		"created_at",
+		"updated_at",
+	]) {
 		it(`rejects when ${field} is missing`, () => {
 			// WHY: §6.1 lists all eight as REQUIRED. A claim without any one of them cannot be reasoned about.
 			const { [field]: _, ...rest } = base as Record<string, unknown>;

@@ -62,7 +62,9 @@ export class AuditRepo {
 			timestamp: r.timestamp,
 			tool: r.tool,
 			claim_ids_returned: JSON.parse(r.claim_ids_returned) as string[],
-			claim_ids_consulted: r.claim_ids_consulted ? (JSON.parse(r.claim_ids_consulted) as string[]) : undefined,
+			claim_ids_consulted: r.claim_ids_consulted
+				? (JSON.parse(r.claim_ids_consulted) as string[])
+				: undefined,
 		}));
 	}
 }

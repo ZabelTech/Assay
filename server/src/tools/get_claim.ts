@@ -1,8 +1,8 @@
 // §10.1.3 — get_claim. Distinct error codes for not_found vs not_visible.
 import { z } from "zod";
-import { CairnError } from "../mcp/errors.js";
-import type { ToolContext } from "../mcp/transport.js";
+import { CairnError } from "../domain/errors.js";
 import { isVisible } from "../domain/visibility.js";
+import type { ToolContext } from "./context.js";
 
 const ArgsZ = z.object({ claim_id: z.string().min(1) });
 
@@ -13,7 +13,7 @@ export async function handleGetClaim(ctx: ToolContext, args: unknown) {
 	}
 	const { claim_id } = parsed.data;
 
-	const claim = ctx.deps.claims.get(claim_id);
+	const claim = ctx.claims.get(claim_id);
 	if (!claim) {
 		throw new CairnError("claim_not_found", `claim ${claim_id} does not exist`);
 	}
@@ -21,7 +21,7 @@ export async function handleGetClaim(ctx: ToolContext, args: unknown) {
 		throw new CairnError("claim_not_visible", `claim ${claim_id} is not visible to this requester`);
 	}
 
-	ctx.deps.audit.record({
+	ctx.audit.record({
 		request_id: ctx.requestId,
 		token_id: ctx.auth.token_id,
 		audience_hint: ctx.auth.audience_hint,

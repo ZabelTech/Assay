@@ -1,0 +1,45 @@
+# Configuration
+
+The server and the `cairn` command line read their settings from environment variables, and `server/src/config.ts` is the only file that reads them. A value that breaks a rule stops the start with one line per setting; the line names the setting and never shows the value. A test keeps this table equal to the settings in that file.
+
+An empty value means unset for free text, for mail addresses, for `LLM_EFFORT` and for `CORS_ORIGINS`. For every other setting an empty value is refused.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PORT` | `3000` | Port the server listens on, 0 to 65535. 0 takes any free port. |
+| `DB_PATH` | `/data/cairn.db` | Path of the SQLite file. The default fits the container. The folder has to exist. |
+| `SUBJECT` | unset | Mail address of the candidate. The server needs it to start, the command line does not. It names the subject of a new database; after that the stored address counts. |
+| `OPERATOR_URL` | `http://localhost:3000` | Public address of this server: http or https, no path. Share links and mail links start with it. |
+| `OPERATOR_TYPE` | `self_hosted` | One of `hosted`, `self_hosted`, `experimental`. The resource `cairn://server_info` reports it. |
+| `MAILER` | `off` | `off` sends no mail, and a request that needs a mail fails. `smtp` sends through `SMTP_HOST`. |
+| `SMTP_HOST` | unset | Mail server. Required when `MAILER` is `smtp`. |
+| `SMTP_PORT` | `25` | Port of the mail server, 1 to 65535. |
+| `SMTP_SECURE` | `false` | `true` opens the connection with TLS. `false` starts in plain text and changes to TLS when the mail server offers it. |
+| `SMTP_USER` | unset | Login name. Set it together with `SMTP_PASS` or not at all. |
+| `SMTP_PASS` | unset | Password. Set it together with `SMTP_USER` or not at all. |
+| `SMTP_FROM` | unset | Sender: one plain mail address, no display name. Unset means `no-reply@` plus the host name of `OPERATOR_URL`. |
+| `CORS_ORIGINS` | unset | Origins whose pages may call the server from a browser, separated by commas, each like `https://app.example.com`. Unset allows none, and `*` is refused. |
+| `RATE_LIMIT_WINDOW_MS` | `60000` | Length of the window for `RATE_LIMIT_MAX` in milliseconds, at least 1. |
+| `RATE_LIMIT_MAX` | `60` | Calls of the MCP tool `query_career` per window, for each token or, without one, each address. At least 1. |
+| `CLIENT_IP_HEADER` | unset | Header your proxy sets to the client address. Unset uses the socket address. Only name one the proxy overwrites, or clients can forge it. |
+| `IP_MATCHES_PER_DAY` | `20` | Job descriptions per address in 24 hours. 0 accepts none. |
+| `IP_QUESTIONS_PER_DAY` | `100` | Follow-up questions per address in 24 hours. 0 accepts none. |
+| `MCP_PUBLIC` | `true` | `false` refuses MCP requests without a valid token. Only `true` and `false` are accepted. |
+| `ANTHROPIC_API_KEY` | unset | Key for the model. Assessments need it and `LLM_MODEL`. |
+| `LLM_MODEL` | unset | Model id. Assessments need it and `ANTHROPIC_API_KEY`. |
+| `LLM_EFFORT` | unset | One of `low`, `medium`, `high`, `xhigh`, `max`, on models that support it. Unset leaves the choice to the model. |
+
+## Variables of the model client
+
+With a key set, the library that calls the model reads eight more variables by itself. The server does not check them. Leave them unset unless you mean to use them.
+
+- `ANTHROPIC_BASE_URL`: requests, with their texts and the key, go to this address.
+- `ANTHROPIC_CUSTOM_HEADERS`: headers added to every request, one `Name: value` per line.
+- `ANTHROPIC_LOG`: how much the client writes to the console: `off`, `error`, `warn` (the default), `info` or `debug`. `debug` writes the address, headers and options of every request, with the key masked and the message texts shortened away.
+- `ANTHROPIC_WEBHOOK_SIGNING_KEY`: read, but without effect here, because this server receives no webhooks.
+- `ANTHROPIC_OPEN_TELEMETRY`: `false` switches off the trace spans of the client. Spans go somewhere only if the process registers an OpenTelemetry provider, which this server does not do.
+- `ANTHROPIC_OPEN_TELEMETRY_PROPAGATION`: `false` sends no trace context with a request.
+- `ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE`: `content` puts the content of messages into the spans. Without it they hold metadata only.
+- `ANTHROPIC_OPEN_TELEMETRY_TRACES_MAX_CONTENT_BYTES`: upper limit for that content, 750000 when unset.
+
+`ANTHROPIC_AUTH_TOKEN` has no effect, because the server passes `ANTHROPIC_API_KEY` to the client.

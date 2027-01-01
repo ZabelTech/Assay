@@ -6,8 +6,13 @@ server/coverage
 data
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
 .env
+*.env
 .env.local
+.local
 spec
+specs
 MANIFESTO.md
 CLAUDE.md

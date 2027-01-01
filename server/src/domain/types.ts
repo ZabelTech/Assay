@@ -76,7 +76,12 @@ export interface CustomEvidence {
 	[key: string]: unknown;
 }
 
-export type Evidence = UrlEvidence | DocumentEvidence | ImageEvidence | ScreenshotEvidence | CustomEvidence;
+export type Evidence =
+	| UrlEvidence
+	| DocumentEvidence
+	| ImageEvidence
+	| ScreenshotEvidence
+	| CustomEvidence;
 
 export interface Claim {
 	claim_id: string;
