@@ -90,6 +90,7 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 
 	const app = buildApp({
 		operatorUrl: config.operatorUrl,
+		oldHosts: config.oldHosts,
 		operatorType: config.operatorType,
 		db,
 		claims,

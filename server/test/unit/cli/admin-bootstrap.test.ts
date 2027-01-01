@@ -5,6 +5,7 @@ import { type CliIO, runCli } from "../../../src/cli/index.js";
 import { AdminTokensRepo } from "../../../src/storage/admin_tokens.repo.js";
 import { openDatabase } from "../../../src/storage/db.js";
 import { SubjectRepo } from "../../../src/storage/subject.repo.js";
+import { callCli } from "../../helpers/cli.js";
 
 function makeIO() {
 	const stdout: string[] = [];
@@ -78,19 +79,20 @@ describe("#7 cairn admin bootstrap", () => {
 		expect(subjects.isVerified("alice@example.com")).toBe(true);
 	});
 
-	it("each bootstrap call issues a distinct token (no collision)", () => {
+	it("refuses a second bootstrap and leaves one active token", () => {
 		const db = openDatabase(":memory:");
-		const seen = new Set<string>();
-		for (let i = 0; i < 5; i++) {
-			const { io, stdout } = makeIO();
-			runCli(["admin", "bootstrap"], {
-				db,
-				io,
-				config: { operatorUrl: "x", dbPath: ":memory:" } as never,
+		try {
+			expect(callCli(["admin", "bootstrap"], { db }).code).toBe(0);
+			const r = callCli(["admin", "bootstrap"], { db });
+			expect(r.code).toBe(1);
+			expect(r.stdout).toEqual([]);
+			expect(r.stderr).toHaveLength(1);
+			expect(r.stderr[0]).toContain("cairn admin rotate");
+			expect(db.prepare("SELECT count(*) AS n FROM admin_tokens WHERE revoked = 0").get()).toEqual({
+				n: 1,
 			});
-			const t = stdout.find((l) => l.startsWith("admin_token: "))!.slice("admin_token: ".length);
-			expect(seen.has(t)).toBe(false);
-			seen.add(t);
+		} finally {
+			db.close();
 		}
 	});
 });
