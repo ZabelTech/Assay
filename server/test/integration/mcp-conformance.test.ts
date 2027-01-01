@@ -302,23 +302,29 @@ describe("MCP base protocol", () => {
 		// leave without a trace. A caller without a token is never recorded, so nothing is lost there.
 		const { token } = server.issueToken();
 		server.db.pragma("query_only = ON");
+		const tool = (name: string, args: unknown) => ({
+			label: name,
+			method: "tools/call",
+			params: { name, arguments: args },
+		});
 		const reads = [
-			{ name: "query_career", arguments: { information_needed: "tenure at Stripe" } },
-			{ name: "list_claims", arguments: {} },
-			{ name: "get_claim", arguments: { claim_id: permissionedEmploymentClaim.claim_id } },
+			tool("query_career", { information_needed: "tenure at Stripe" }),
+			tool("list_claims", {}),
+			tool("get_claim", { claim_id: permissionedEmploymentClaim.claim_id }),
+			{ label: "identity", method: "resources/read", params: { uri: "cairn://identity" } },
 		];
-		for (const params of reads) {
+		for (const { label, method, params } of reads) {
 			const log = captureLog(server);
-			const res = await server.request({ method: "tools/call", params, token });
-			expect(res.status, params.name).toBe(200);
-			expect(res.body.error, params.name).toMatchObject({
+			const res = await server.request({ method, params, token });
+			expect(res.status, label).toBe(200);
+			expect(res.body.error, label).toMatchObject({
 				code: -32603,
 				data: { symbol: "internal_error" },
 			});
-			expect(res.body.result, params.name).toBeUndefined();
-			expect(JSON.stringify(res.body), params.name).not.toMatch(/clm_|Stripe|Alice/);
-			expect(log.faults(), params.name).toHaveLength(1);
-			expect(log.faults()[0], params.name).toContain(res.body.error.data.request_id);
+			expect(res.body.result, label).toBeUndefined();
+			expect(JSON.stringify(res.body), label).not.toMatch(/clm_|Stripe|Alice/);
+			expect(log.faults(), label).toHaveLength(1);
+			expect(log.faults()[0], label).toContain(res.body.error.data.request_id);
 			vi.restoreAllMocks();
 		}
 		const open = await server.request({

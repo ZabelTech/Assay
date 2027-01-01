@@ -43,6 +43,6 @@ describe("§10.2.1 identity resource", () => {
 		});
 		// WHY: §6.2 — career object SHOULD contain exactly one identity claim. Absence is a configuration issue,
 		// not a privacy violation; surface it loudly.
-		expect(res.body.error).toBeDefined();
+		expect(res.body.error).toMatchObject({ code: -32006, data: { symbol: "claim_not_found" } });
 	});
 });
