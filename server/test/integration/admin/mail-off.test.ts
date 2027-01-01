@@ -12,6 +12,8 @@ function post(server: TestServer, path: string, body: unknown = {}): Promise<Res
 	});
 }
 
+const endorsement = { endorser_name: "Bob Example", summary: "Calm under pressure." };
+
 const challengeRows = (server: TestServer) =>
 	server.db.prepare(`SELECT challenge, consumed FROM subject_challenges ORDER BY rowid`).all();
 
@@ -60,5 +62,56 @@ describe("mail off", () => {
 			server.subject,
 			"alice@new.test",
 		]);
+	});
+
+	it("answers 503 on solicit and re-solicit and leaves every request as it was", async () => {
+		// WHY: a request listed as pending while no mail can leave makes the candidate wait for nothing,
+		// and a re-solicit that cannot send must not end the link that was mailed earlier.
+		server = await buildTestServer({ mailer: null });
+		const { solicitation_id } = server.subjects.createEndorsementChallenge({
+			endorser_email: "bob@acme.test",
+			value: endorsement,
+		});
+		const requests = () =>
+			server.db.prepare(`SELECT * FROM endorsement_challenges ORDER BY rowid`).all();
+		const before = requests();
+		for (const [path, body] of [
+			["/admin/api/endorsement/solicit", { endorser_email: "carol@acme.test", value: endorsement }],
+			[`/admin/api/endorsement/${solicitation_id}/resolicit`, {}],
+			// The missing mailer answers before anything else is looked at.
+			["/admin/api/endorsement/solicit", {}],
+			["/admin/api/endorsement/sol_none/resolicit", {}],
+		] as [string, unknown][]) {
+			const res = await post(server, path, body);
+			expect([path, res.status]).toEqual([path, 503]);
+			const answer = (await res.json()) as { error: { data?: { symbol?: string } } };
+			expect(answer.error.data?.symbol, path).toBe("mail_unavailable");
+		}
+		expect(requests()).toEqual(before);
+	});
+
+	it("an open endorsement link still shows its page and creates its claim on a server without a mailer", async () => {
+		// WHY: the link may have been mailed before mail was switched off.
+		server = await buildTestServer({ mailer: null });
+		const { challenge } = server.subjects.createEndorsementChallenge({
+			endorser_email: "bob@acme.test",
+			value: endorsement,
+		});
+		const link = `${server.operatorUrl}/verify/endorsement?challenge=${challenge}`;
+		expect((await submit(server, await readForm(link, await open(server, link)))).status).toBe(200);
+		expect(server.claims.list({ type: "endorsement" })).toHaveLength(1);
+	});
+
+	it("with a mailer solicit and re-solicit send one mail each", async () => {
+		server = await buildTestServer();
+		const res = await post(server, "/admin/api/endorsement/solicit", {
+			endorser_email: "bob@acme.test",
+			value: endorsement,
+		});
+		const { solicitation_id } = (await res.json()) as { solicitation_id: string };
+		expect((await post(server, `/admin/api/endorsement/${solicitation_id}/resolicit`)).status).toBe(
+			202,
+		);
+		expect(server.outbox().map((m) => m.to)).toEqual(["bob@acme.test", "bob@acme.test"]);
 	});
 });

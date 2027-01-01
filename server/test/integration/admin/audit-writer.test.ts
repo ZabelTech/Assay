@@ -102,8 +102,7 @@ describe("admin audit writer", () => {
 		);
 		const { solicitation_id } = (await solicited.json()) as { solicitation_id: string };
 		await server.adminFetch(`/admin/api/endorsement/${solicitation_id}/resolicit`, json("POST"));
-		const link = /challenge=([\w-]+)/.exec(server.outbox().at(-1)?.body ?? "")?.[1] as string;
-		await server.rawFetch(`/admin/api/endorsement/complete?challenge=${link}`, {});
+		await confirmLastLink(server);
 		await server.adminFetch(
 			"/admin/api/subject/change-email",
 			json("POST", { new_email: "new@example.com" }),
@@ -149,7 +148,7 @@ describe("admin audit writer", () => {
 			}),
 		);
 		const challenge = /challenge=([\w-]+)/.exec(server.outbox().at(-1)?.body ?? "")?.[1] as string;
-		await server.rawFetch(`/admin/api/endorsement/complete?challenge=${challenge}`, {});
+		await confirmLastLink(server);
 		const stored = JSON.stringify(rows());
 		expect(stored).not.toContain(server.adminToken);
 		expect(stored).not.toContain(challenge);

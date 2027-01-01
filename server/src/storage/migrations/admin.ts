@@ -102,4 +102,19 @@ const subjectBootstrapLabel: Step = {
 	},
 };
 
-export const adminSteps: Step[] = [readerTokenCap, claimsTableRules, subjectBootstrapLabel];
+// The row of an endorsement request names a person, so it is deleted some time after the request was
+// completed. Until this step nothing recorded when that was. A request that was completed earlier
+// keeps the column empty and goes by the age of its link.
+const endorsementCompletedAt: Step = {
+	name: "admin-endorsement-completed-at",
+	up(db) {
+		db.exec("ALTER TABLE endorsement_challenges ADD COLUMN completed_at TEXT");
+	},
+};
+
+export const adminSteps: Step[] = [
+	readerTokenCap,
+	claimsTableRules,
+	subjectBootstrapLabel,
+	endorsementCompletedAt,
+];
