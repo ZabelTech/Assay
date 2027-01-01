@@ -1,20 +1,31 @@
-// Minimal admin CLI. `cairn token issue|revoke`, `cairn claim add`, `cairn subject verify`,
-// `cairn admin bootstrap`, plus claim list/update/remove/export/import and IP bans. Talks to the same SQLite file the server uses. Out-of-protocol.
+// Operator CLI. Talks to the same SQLite file the server uses.
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import {
+	closeSync,
+	existsSync,
+	openSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	statSync,
+} from "node:fs";
+import { createRequire } from "node:module";
 import { isIP, isIPv6 } from "node:net";
-import type { Database } from "better-sqlite3";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import Database from "better-sqlite3";
 import { type Config, ConfigError, databaseError, loadConfig } from "../config.js";
+import { parseEmail } from "../domain/address.js";
 import type { Claim } from "../domain/types.js";
-import { parseClaim } from "../domain/validators.js";
-import { wordRuns } from "../match/disclosure.js";
 import { normalizeIp } from "../mcp/client_ip.js";
 import { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import { ClaimsRepo } from "../storage/claims.repo.js";
 import { openDatabase } from "../storage/db.js";
 import { IpGuardRepo } from "../storage/ip_guard.repo.js";
 import { SubjectRepo } from "../storage/subject.repo.js";
-import { TokensRepo } from "../storage/tokens.repo.js";
+import { TokensRepo, tokenExpiryError } from "../storage/tokens.repo.js";
+import { sameAddress, verifySubjectManually } from "../verification/subject.js";
 
 export interface CliIO {
 	stdout(line: string): void;
@@ -35,218 +46,460 @@ const defaultIO: CliIO = {
 };
 
 export interface CliDeps {
-	db: Database;
+	db: Database.Database;
 	config: Config;
 	io: CliIO;
+	now: () => number;
 }
 
-// How long `ban add` bans when --hours is left out.
-const MANUAL_BAN_HOURS = 24;
+function fail(message: string): never {
+	throw new Error(message);
+}
 
-function openConfigured(path: string): Database {
+interface Ctx {
+	db: Database.Database;
+	config: Config;
+	now: () => number;
+	out(line: string): void;
+	note(line: string): void;
+}
+
+export interface Command {
+	// One or two words, as typed.
+	name: string;
+	// The rest of the usage line: arguments and flags.
+	synopsis: string;
+	help?: string;
+	// Names of the positional arguments. All are required.
+	args: string[];
+	// Flags this command accepts. Anything else is refused.
+	flags: string[];
+	// True if the command may run when DB_PATH names a file that does not exist yet.
+	createsDatabase?: boolean;
+	// True if the command only reads: the file is opened read-only and no schema step runs on it.
+	readOnly?: boolean;
+	run(ctx: Ctx, args: string[], flags: Record<string, string | undefined>): void;
+}
+
+const DAY_MS = 86_400_000;
+// A ban set by hand lasts one day unless --hours says otherwise. A constant: no setting feeds it.
+const MANUAL_BAN_HOURS = 24;
+const CLAIM_ADD_KEYS = ["type", "value", "visibility", "evidence", "disclosure"];
+const CLAIM_UPDATE_KEYS = ["value", "visibility", "evidence", "disclosure"];
+
+function wholeNumber(flag: string, raw: string): number {
+	if (!/^[0-9]+$/.test(raw)) fail(`--${flag} must be a whole number, got "${raw}"`);
+	return Number(raw);
+}
+
+function readJson(path: string): unknown {
+	const label = path === "-" ? "stdin" : path;
+	let text: string;
 	try {
-		return openDatabase(path);
+		text = readFileSync(path === "-" ? 0 : path, "utf8");
+	} catch {
+		return fail(`cannot read ${label}`);
+	}
+	try {
+		return JSON.parse(text);
+	} catch {
+		return fail(`${label} is not valid JSON`);
+	}
+}
+
+function readJsonObject(path: string): Record<string, unknown> {
+	const input = readJson(path);
+	if (!input || typeof input !== "object" || Array.isArray(input)) {
+		fail(`${path === "-" ? "stdin" : path} must contain a JSON object`);
+	}
+	return input as Record<string, unknown>;
+}
+
+// A key the command does not know is refused: a typo must not be dropped without a word.
+function onlyKeys(input: Record<string, unknown>, allowed: string[], hint: string): void {
+	const unknown = Object.keys(input).filter((k) => !allowed.includes(k));
+	if (unknown.length > 0)
+		fail(`unknown field ${unknown.join(", ")}; allowed: ${allowed.join(", ")}${hint}`);
+}
+
+// An address or an IPv6 /64, in any spelling → the key the server looks bans up by.
+function banKey(input: string): string {
+	const address = input.trim().replace(/\/64$/, "");
+	const valid = address === input.trim() ? isIP(address) : isIPv6(address);
+	if (!valid) fail(`not an IP address or IPv6 /64 network: ${input}`);
+	return normalizeIp(address);
+}
+
+// Only a command that writes claims may seed an empty subject from the setting.
+function claimSubject(ctx: Ctx): string {
+	const subjects = new SubjectRepo(ctx.db);
+	const current = subjects.getCurrentSubject();
+	if (current !== null) return current;
+	if (ctx.config.subject) subjects.seedSubject(ctx.config.subject);
+	return subjects.currentSubject();
+}
+
+function bootstrapAddress(input: string): string {
+	try {
+		return parseEmail(input);
+	} catch (err) {
+		return fail(`--subject: ${(err as Error).message}`);
+	}
+}
+
+export const COMMANDS: Command[] = [
+	{
+		name: "token issue",
+		synopsis: "[--days N] [--audience HINT] [--purpose TEXT]",
+		args: [],
+		flags: ["days", "audience", "purpose"],
+		run(ctx, _args, flags) {
+			const days = wholeNumber("days", flags.days ?? "90");
+			const now = ctx.now();
+			const expiresAt = now + days * DAY_MS;
+			const problem = tokenExpiryError(expiresAt, now);
+			if (problem) fail(`--days: ${problem}`);
+			const { token, token_id } = new TokensRepo(ctx.db).issue(
+				{
+					expires_at: new Date(expiresAt).toISOString(),
+					audience_hint: flags.audience,
+					purpose: flags.purpose,
+				},
+				now,
+			);
+			ctx.out(`token_id: ${token_id}`);
+			ctx.out(`url: ${ctx.config.operatorUrl}/mcp?t=${token}`);
+		},
+	},
+	{
+		name: "token list",
+		synopsis: "",
+		help: "one JSON object per line, without the secret",
+		args: [],
+		flags: [],
+		run(ctx) {
+			for (const t of new TokensRepo(ctx.db).list()) ctx.out(JSON.stringify(t));
+		},
+	},
+	{
+		name: "token revoke",
+		synopsis: "<token_id>",
+		args: ["token_id"],
+		flags: [],
+		run(ctx, [id = ""]) {
+			if (!new TokensRepo(ctx.db).revoke(id)) fail(`token ${id} not found`);
+			ctx.out(`revoked ${id}`);
+		},
+	},
+	{
+		name: "claim add",
+		synopsis: "<claim.json | ->",
+		help: "{ type, value, visibility, evidence?, disclosure? }",
+		args: ["file"],
+		flags: [],
+		createsDatabase: true,
+		run(ctx, [file = ""]) {
+			const input = readJsonObject(file);
+			onlyKeys(
+				input,
+				CLAIM_ADD_KEYS,
+				"; a file with claim_id and subject goes through: cairn claim import",
+			);
+			const now = new Date(ctx.now()).toISOString();
+			const claims = new ClaimsRepo(ctx.db);
+			const claim = ctx.db.transaction(() =>
+				claims.insert({
+					...input,
+					claim_id: `clm_${randomBytes(8).toString("hex")}`,
+					subject: claimSubject(ctx),
+					attestation: { level: "self_attested" },
+					created_at: now,
+					updated_at: now,
+				} as Claim),
+			).immediate();
+			ctx.out(`added ${claim.claim_id}`);
+		},
+	},
+	{
+		name: "claim update",
+		synopsis: "<claim_id> <patch.json | ->",
+		help: "any of value, visibility, evidence, disclosure",
+		args: ["claim_id", "file"],
+		flags: [],
+		run(ctx, [id = "", file = ""]) {
+			const patch = readJsonObject(file);
+			onlyKeys(patch, CLAIM_UPDATE_KEYS, "");
+			if (Object.keys(patch).length === 0) fail("nothing to update");
+			const claims = new ClaimsRepo(ctx.db);
+			const updated = claims.update(id, (existing) => {
+				const next = { ...existing, ...patch, updated_at: new Date(ctx.now()).toISOString() };
+				if (patch.disclosure === null) delete next.disclosure;
+				return next;
+			});
+			if (!updated) fail(`claim ${id} not found`);
+			ctx.out(`updated ${id}`);
+		},
+	},
+	{
+		name: "claim remove",
+		synopsis: "<claim_id>",
+		args: ["claim_id"],
+		flags: [],
+		run(ctx, [id = ""]) {
+			if (!new ClaimsRepo(ctx.db).delete(id)) fail(`claim ${id} not found`);
+			ctx.out(`removed ${id}`);
+		},
+	},
+	{
+		name: "claim list",
+		synopsis: "",
+		help: "one JSON claim per line",
+		args: [],
+		flags: [],
+		createsDatabase: true,
+		run(ctx) {
+			for (const c of new ClaimsRepo(ctx.db).list()) ctx.out(JSON.stringify(c));
+		},
+	},
+	{
+		name: "claim export",
+		synopsis: "",
+		help: "a JSON list of all claims, private and confidential ones included",
+		args: [],
+		flags: [],
+		run(ctx) {
+			ctx.out(JSON.stringify(new ClaimsRepo(ctx.db).list(), null, 2));
+		},
+	},
+	{
+		name: "claim import",
+		synopsis: "<claims.json | ->",
+		help: "what claim export wrote; inserts or updates by claim_id",
+		args: ["file"],
+		flags: [],
+		createsDatabase: true,
+		run(ctx, [file = ""]) {
+			const input = readJson(file);
+			if (!Array.isArray(input)) fail("claim import reads the JSON list that claim export writes");
+			const incoming: Claim[] = input;
+			const claims = new ClaimsRepo(ctx.db);
+			const extra = ctx.db.transaction(() => {
+				const subject = claimSubject(ctx);
+				const ids = new Set<string>();
+				for (const claim of incoming) {
+					if (typeof claim?.subject === "string" && !sameAddress(claim.subject, subject)) {
+						fail(`claim ${claim.claim_id} belongs to ${claim.subject}; this server's subject is ${subject}`);
+					}
+					ids.add(claims.insert(claim).claim_id);
+				}
+				return claims.list().filter((c) => !ids.has(c.claim_id));
+			}).immediate();
+			ctx.out(`imported ${incoming.length} claims`);
+			for (const c of extra) {
+				ctx.out(`not in this file, still here: ${c.claim_id} (${c.type}, ${c.visibility})`);
+			}
+		},
+	},
+	{
+		name: "subject verify",
+		synopsis: "<email>",
+		help: "marks this server's subject verified without a mail challenge",
+		args: ["email"],
+		flags: [],
+		run(ctx, [email = ""]) {
+			const result = verifySubjectManually({ subjects: new SubjectRepo(ctx.db) }, email);
+			const record = `${result.challenge_method} at ${result.verified_at}`;
+			if (result.verified_now) {
+				ctx.out(`marked ${result.email} verified (${record}; no mail challenge took place)`);
+			} else {
+				ctx.out(`${result.email} is verified already (${record})`);
+			}
+		},
+	},
+	{
+		name: "admin bootstrap",
+		synopsis: "[--subject <email>]",
+		args: [],
+		flags: ["subject"],
+		createsDatabase: true,
+		run(ctx, _args, flags) {
+			const subject = flags.subject === undefined ? undefined : bootstrapAddress(flags.subject);
+			const subjects = new SubjectRepo(ctx.db);
+			const adminTokens = new AdminTokensRepo(ctx.db);
+			const { token, seeded } = ctx.db.transaction(() => {
+				const current = subjects.getCurrentSubject();
+				if (subject !== undefined && current !== null && !sameAddress(current, subject)) {
+					fail(`this server's subject is ${current}; --subject cannot change it to ${subject}`);
+				}
+				const seeded = current === null && subject !== undefined ? subject : undefined;
+				if (seeded !== undefined) subjects.seedSubject(seeded);
+				return { token: adminTokens.issue(ctx.now()).token, seeded };
+			}).immediate();
+			if (seeded !== undefined) ctx.out(`subject: ${seeded}`);
+			ctx.out(`admin_token: ${token}`);
+			ctx.note("(shown once — store it now; the server keeps only a SHA-256 hash)");
+		},
+	},
+	{
+		name: "ban list",
+		synopsis: "",
+		args: [],
+		flags: [],
+		run(ctx) {
+			const bans = new IpGuardRepo(ctx.db, ctx.config.ipLimits);
+			for (const b of bans.listBans(ctx.now())) {
+				ctx.out(`${b.ip}\tuntil ${new Date(b.until).toISOString()}\t${b.reason}`);
+			}
+		},
+	},
+	{
+		name: "ban add",
+		synopsis: "<ip> [--hours N]",
+		args: ["ip"],
+		flags: ["hours"],
+		run(ctx, [input = ""], flags) {
+			const hours = wholeNumber("hours", flags.hours ?? String(MANUAL_BAN_HOURS));
+			const now = ctx.now();
+			if (hours < 1 || !Number.isFinite(new Date(now + hours * 3_600_000).getTime())) {
+				fail("--hours must be at least 1 and give a valid ban expiry");
+			}
+			const ip = banKey(input);
+			new IpGuardRepo(ctx.db, ctx.config.ipLimits).ban(ip, hours, "manual", now);
+			ctx.out(`banned ${ip} for ${hours}h`);
+		},
+	},
+	{
+		name: "ban remove",
+		synopsis: "<ip>",
+		args: ["ip"],
+		flags: [],
+		run(ctx, [input = ""]) {
+			const ip = banKey(input);
+			if (!new IpGuardRepo(ctx.db, ctx.config.ipLimits).unban(ip)) fail(`${ip} is not banned`);
+			ctx.out(`unbanned ${ip}`);
+		},
+	},
+	{
+		name: "backup",
+		synopsis: "<target>",
+		help: "a complete copy of the database, safe while the server runs; the file must not exist",
+		args: ["target"],
+		flags: [],
+		readOnly: true,
+		run(ctx, [target = ""]) {
+			// Created first, for the owner only: the copy holds private claims and token hashes.
+			// "wx" fails when the file exists, so a backup never replaces another.
+			try {
+				closeSync(openSync(target, "wx", 0o600));
+			} catch (err) {
+				if ((err as NodeJS.ErrnoException).code === "EEXIST")
+					fail(`${target} exists already; a backup never overwrites a file`);
+				throw err;
+			}
+			try {
+				ctx.db.prepare("VACUUM INTO ?").run(target);
+			} catch (err) {
+				rmSync(target, { force: true });
+				throw err;
+			}
+			ctx.out(`backup written: ${target} (${statSync(target).size} bytes)`);
+		},
+	},
+];
+
+export function usageText(): string {
+	const lines = COMMANDS.map((c) => {
+		const line = `  cairn ${c.name} ${c.synopsis}`.trimEnd();
+		return c.help ? `${line.padEnd(46)} ${c.help}` : line;
+	});
+	return [
+		"usage:",
+		...lines,
+		"visibility: public | permissioned | confidential (needs a disclosure) | private",
+		'"-" reads from stdin; a flag value that starts with a dash is written --flag=value',
+	].join("\n");
+}
+
+function findCommand(argv: string[]): { command: Command; rest: string[] } | undefined {
+	for (const words of [2, 1]) {
+		const name = argv.slice(0, words).join(" ");
+		const command = COMMANDS.find((c) => c.name === name);
+		if (command) return { command, rest: argv.slice(words) };
+	}
+	return undefined;
+}
+
+function openConfigured(path: string, readOnly: boolean): Database.Database {
+	try {
+		return readOnly
+			? new Database(path, { readonly: true, fileMustExist: true })
+			: openDatabase(path);
 	} catch (err) {
 		throw databaseError(path, err);
 	}
 }
 
+function oneLine(message: string): string {
+	return message.replace(/[\r\n\u2028\u2029]+/g, " ");
+}
+
 export function runCli(argv: string[], depsIn?: Partial<CliDeps>): void {
-	const io: CliIO = depsIn?.io ?? defaultIO;
-	let config: Config;
-	let db: Database;
+	const io = depsIn?.io ?? defaultIO;
 	try {
-		config = depsIn?.config ?? loadConfig();
-		db = depsIn?.db ?? openConfigured(config.dbPath);
+		const found = findCommand(argv);
+		if (!found) {
+			io.stderr(usageText());
+		} else {
+			const { command, rest } = found;
+			const parsed = parseArgs({
+				args: rest,
+				options: Object.fromEntries(command.flags.map((f) => [f, { type: "string" as const }])),
+				strict: true,
+				allowPositionals: true,
+			});
+			if (parsed.positionals.length !== command.args.length) {
+				fail(`cairn ${command.name} takes ${command.args.length} argument(s): ${command.synopsis}`);
+			}
+			const config = depsIn?.config ?? loadConfig();
+			const note = (line: string) => io.stderr(oneLine(line));
+			const injected = depsIn?.db;
+			if (!injected && config.dbPath !== ":memory:" && !existsSync(config.dbPath)) {
+				if (!command.createsDatabase) fail(`no database at ${config.dbPath}; check DB_PATH`);
+				note(`creating a new database at ${config.dbPath}`);
+			}
+			const db = injected ?? openConfigured(config.dbPath, command.readOnly ?? false);
+			try {
+				command.run(
+					{ db, config, now: depsIn?.now ?? Date.now, out: (line) => io.stdout(line), note },
+					parsed.positionals,
+					parsed.values as Record<string, string | undefined>,
+				);
+			} finally {
+				if (!injected) db.close();
+			}
+			return;
+		}
 	} catch (err) {
-		if (!(err instanceof ConfigError)) throw err;
-		for (const problem of err.problems) io.stderr(`Configuration error: ${problem}`);
-		io.exit(1);
-	}
-
-	const claims = new ClaimsRepo(db);
-	const tokens = new TokensRepo(db);
-	const subjects = new SubjectRepo(db);
-	const adminTokens = new AdminTokensRepo(db);
-	const bans = new IpGuardRepo(db, config.ipLimits);
-
-	function fail(message: string): never {
-		io.stderr(message);
-		return io.exit(1);
-	}
-
-	// An address or an IPv6 /64, in any spelling → the key the server looks bans up by.
-	function banKey(input: string): string {
-		const address = input.trim().replace(/\/64$/, "");
-		const valid = address === input.trim() ? isIP(address) : isIPv6(address);
-		if (!valid) fail(`not an IP address or IPv6 /64 network: ${input}`);
-		return normalizeIp(address);
-	}
-
-	const [verb, noun, ...rest] = argv;
-
-	function usage(): never {
-		io.stderr(`usage:
-  cairn token issue [--days N] [--audience HINT] [--purpose TEXT]
-  cairn token revoke <token_id>
-  cairn claim add <claim.json | ->            { type, value, visibility, evidence?, disclosure? }
-  cairn claim update <claim_id> <patch.json | ->  any of the same fields except type
-  cairn claim remove <claim_id>
-  cairn claim list                           one JSON claim per line
-  cairn claim export                         all claims as one JSON array
-  cairn claim import <claims.json | ->       insert or update by claim_id
-  cairn subject verify <email>
-  cairn admin bootstrap [--subject <email>]
-  cairn ban list | add <ip> [--hours N] | remove <ip>
-visibility: public | permissioned | confidential (needs a disclosure) | private
-"-" reads from stdin`);
-		io.exit(1);
-		throw new Error("unreachable"); // TS control-flow guard; io.exit is `never` but TS doesn't widen via method call.
-	}
-
-	if (verb === "token" && noun === "issue") {
-		const args = parseArgs(rest);
-		const days = Number(args.days ?? "90");
-		const { token, token_id } = tokens.issue({
-			expires_at: new Date(Date.now() + days * 86400000).toISOString(),
-			audience_hint: args.audience,
-			purpose: args.purpose,
-		});
-		io.stdout(`token_id: ${token_id}`);
-		io.stdout(`url: ${config.operatorUrl}/mcp?t=${token}`);
-	} else if (verb === "token" && noun === "revoke") {
-		if (!rest[0]) usage();
-		tokens.revoke(rest[0]);
-		io.stdout(`revoked ${rest[0]}`);
-	} else if (verb === "claim" && noun === "add") {
-		if (!rest[0]) usage();
-		// The only command that takes the subject from the setting. One that only reads creates none.
-		if (config.subject) subjects.seedSubject(config.subject);
-		const now = new Date().toISOString();
-		const parsed = parseOwnClaim({
-			claim_id: `clm_${randomBytes(8).toString("hex")}`,
-			subject: subjects.currentSubject(),
-			attestation: { level: "self_attested" },
-			created_at: now,
-			updated_at: now,
-			...readJson(rest[0]),
-		});
-		claims.insert(parsed);
-		io.stdout(`added ${parsed.claim_id}`);
-	} else if (verb === "claim" && noun === "update") {
-		const [id, file] = rest;
-		if (!id || !file) usage();
-		const existing = claims.get(id) ?? fail(`claim ${id} not found`);
-		const { value, visibility, evidence, disclosure } = readJson(file);
-		if (value && existing.attestation.level === "email_attested") {
-			fail(
-				"the value of an email_attested claim is what the endorser confirmed; it cannot be edited",
-			);
-		}
-		const patch = Object.entries({ value, visibility, evidence, disclosure }).filter(
-			([, v]) => v !== undefined,
-		);
-		if (patch.length === 0) fail("nothing to update");
-		claims.insert(
-			parseOwnClaim({
-				...existing,
-				...Object.fromEntries(patch),
-				updated_at: new Date().toISOString(),
-			}),
-		);
-		io.stdout(`updated ${id}`);
-	} else if (verb === "claim" && noun === "remove") {
-		if (!rest[0]) usage();
-		if (!claims.delete(rest[0])) fail(`claim ${rest[0]} not found`);
-		io.stdout(`removed ${rest[0]}`);
-	} else if (verb === "claim" && noun === "list") {
-		for (const c of claims.list()) io.stdout(JSON.stringify(c));
-	} else if (verb === "claim" && noun === "export") {
-		io.stdout(JSON.stringify(claims.list(), null, 2));
-	} else if (verb === "claim" && noun === "import") {
-		if (!rest[0]) usage();
-		// Validate all before writing any.
-		const incoming = (readJson(rest[0]) as unknown as unknown[]).map(parseOwnClaim);
-		db.transaction(() => {
-			for (const c of incoming) claims.insert(c);
-		})();
-		io.stdout(`imported ${incoming.length} claims`);
-		const ids = new Set(incoming.map((c) => c.claim_id));
-		for (const c of claims.list()) {
-			if (!ids.has(c.claim_id))
-				io.stdout(`not in this file, still here: ${c.claim_id} (${c.type}, ${c.visibility})`);
-		}
-	} else if (verb === "ban" && noun === "list") {
-		for (const b of bans.listBans())
-			io.stdout(`${b.ip}\tuntil ${new Date(b.until).toISOString()}\t${b.reason}`);
-	} else if (verb === "ban" && noun === "add") {
-		if (!rest[0]) usage();
-		const hours = Number(parseArgs(rest.slice(1)).hours ?? MANUAL_BAN_HOURS);
-		if (!(hours > 0)) usage();
-		const ip = banKey(rest[0]);
-		bans.ban(ip, hours, "manual");
-		io.stdout(`banned ${ip} for ${hours}h`);
-	} else if (verb === "ban" && noun === "remove") {
-		if (!rest[0]) usage();
-		const ip = banKey(rest[0]);
-		if (!bans.unban(ip)) fail(`${ip} is not banned`);
-		io.stdout(`unbanned ${ip}`);
-	} else if (verb === "subject" && noun === "verify") {
-		if (!rest[0]) usage();
-		subjects.markVerified(rest[0], { challenge_method: "manual_cli" });
-		io.stdout(`marked ${rest[0]} verified`);
-	} else if (verb === "admin" && noun === "bootstrap") {
-		// #7 admin bootstrap: provision the initial admin bearer token and (optionally) seed
-		// the subject record. The subject's email is set by an admin out-of-band per #7;
-		// this CLI is the canonical self-hosted path for that bootstrap step.
-		// The token is printed once and never persisted in plaintext (only its SHA-256 hash).
-		const args = parseArgs(rest);
-		if (args.subject) {
-			subjects.seedSubject(args.subject);
-			io.stdout(`subject: ${args.subject}`);
-		}
-		const { token } = adminTokens.issue();
-		io.stdout(`admin_token: ${token}`);
-		io.stdout(`(shown once — store it now; the server keeps only a SHA-256 hash)`);
-	} else {
-		usage();
-	}
-}
-
-function readJson(path: string): Partial<Claim> {
-	return JSON.parse(readFileSync(path === "-" ? 0 : path, "utf8"));
-}
-
-const DISCLOSURE_QUOTE_WORDS = 5;
-
-// The disclosure is what recruiters get to read instead of the claim, so it must not repeat it.
-function parseOwnClaim(input: unknown): Claim {
-	const claim = parseClaim(input);
-	if (claim.visibility === "confidential") {
-		const secret = wordRuns(claim.value, DISCLOSURE_QUOTE_WORDS);
-		const quoted = [...wordRuns(claim.disclosure, DISCLOSURE_QUOTE_WORDS)].find((run) =>
-			secret.has(run),
-		);
-		if (quoted) throw new Error(`disclosure repeats the confidential text: "${quoted}"`);
-	}
-	return claim;
-}
-
-function parseArgs(argv: string[]): Record<string, string> {
-	const out: Record<string, string> = {};
-	for (let i = 0; i < argv.length; i++) {
-		const a = argv[i];
-		if (a === undefined) continue;
-		if (a.startsWith("--")) {
-			const key = a.slice(2);
-			out[key] = argv[i + 1] ?? "";
-			i++;
+		if (err instanceof ConfigError) {
+			for (const problem of err.problems) io.stderr(`Configuration error: ${oneLine(problem)}`);
+		} else {
+			io.stderr(oneLine(err instanceof Error ? err.message : String(err)));
 		}
 	}
-	return out;
+	io.exit(1);
 }
 
-// Allow direct invocation as a script (preserves the pre-existing CLI entry behaviour).
-if (import.meta.url === `file://${process.argv[1]}`) {
-	runCli(process.argv.slice(2));
+// True when this file is the program that was started, however the path was written: relative, without
+// extension, through a symlink, from a directory with a space. Both sides are compared as real paths.
+function startedDirectly(): boolean {
+	const entry = process.argv[1];
+	if (!entry) return false;
+	try {
+		const started = createRequire(import.meta.url).resolve(resolve(entry));
+		return realpathSync(started) === realpathSync(fileURLToPath(import.meta.url));
+	} catch {
+		return false;
+	}
 }
+
+if (startedDirectly()) runCli(process.argv.slice(2));
