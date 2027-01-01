@@ -350,7 +350,11 @@ describe("MatchesRepo by id", () => {
 			});
 			insert("match_sources", { match_id, public_id: match_id, kind: "text" });
 		}
-		repo = new MatchesRepo(db);
+		repo = new MatchesRepo(db, {
+			retentionDays: 90,
+			maxDbBytes: 500 * 1024 ** 2,
+			now: () => Date.parse(AT),
+		});
 	};
 
 	it("getPublic by public_id reads that assessment alone", () => {
