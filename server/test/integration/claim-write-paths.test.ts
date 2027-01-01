@@ -68,6 +68,11 @@ const badOnCreate: Record<string, Record<string, unknown>> = {
 		value: { title: "Paper", url: "javascript:alert(1)" },
 	},
 	"more than 65,536 bytes": { ...good, value: { text: BIG } },
+	// SQLite reads at most 1000 levels, and the rules of the table read the body with it.
+	"a value nested more than 1000 levels deep": {
+		...good,
+		value: { text: SECRET, deep: JSON.parse("[".repeat(1000) + "]".repeat(1000)) },
+	},
 };
 
 // Inputs that need the evidence field, which only the CLI and the repository accept.
@@ -439,8 +444,9 @@ describe("every way to write a claim", () => {
 			"does not fit the endorsement type": { summary: "great engineer" },
 			"is larger than a claim may be": { endorser_name: "Bob", summary: BIG },
 		})) {
-			it(`stores nothing for a request whose value ${name}, and keeps it pending`, async () => {
+			it(`stores nothing when the solicited value ${name}`, async () => {
 				// The route refuses such a value before it mails a link, so the request is stored directly.
+				// It stays pending: its link was not used for anything.
 				const { challenge, solicitation_id } = s.subjects.createEndorsementChallenge({
 					endorser_email: "bob@acme.example",
 					value,

@@ -658,7 +658,8 @@ describe("the endorsement link", () => {
 	});
 
 	it("every age follows the clock of the server, to the millisecond", async () => {
-		const mailed = Date.parse("2030-01-01T00:00:00.000Z");
+		// Near today, because the admin token of the test lives 90 days.
+		const mailed = Date.now() - DAY;
 		let clock = mailed;
 		server = await buildTestServer({ now: () => clock });
 		const res = await solicit(server);
@@ -666,8 +667,8 @@ describe("the endorsement link", () => {
 		const first = lastLink(server);
 		const firstForm = await readForm(first, await open(server, first));
 		expect((await listed(server))[0]).toMatchObject({
-			solicited_at: "2030-01-01T00:00:00.000Z",
-			link_expires_at: "2030-01-31T00:00:00.000Z",
+			solicited_at: new Date(mailed).toISOString(),
+			link_expires_at: new Date(mailed + 30 * DAY).toISOString(),
 		});
 
 		clock = mailed + 30 * DAY;
