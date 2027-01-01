@@ -1,18 +1,14 @@
 import { randomBytes } from "node:crypto";
-// #7 admin claim CRUD with email_attested.value immutability.
-//
-// Direct create is rejected for `email_attested` (creation is solicit-flow-only, §7.2).
-// `update` rejects mutations of `value` on email_attested claims to preserve the
-// payload_hash integrity contract; visibility and other non-value fields stay mutable.
+import type { Database } from "better-sqlite3";
 import type { Hono } from "hono";
 import { CairnError } from "../domain/errors.js";
 import type { Claim, Visibility } from "../domain/types.js";
-import { parseClaim } from "../domain/validators.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
 import { readJsonObject } from "./body.js";
 
 export interface AdminClaimDeps {
+	db: Database;
 	claims: ClaimsRepo;
 	subjects: SubjectRepo;
 }
@@ -20,6 +16,7 @@ export interface AdminClaimDeps {
 export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
 	app.post("/admin/api/claims", async (c) => {
 		const body = await readJsonObject(c);
+		rejectUnknownFields(body, ["type", "value", "visibility", "disclosure"]);
 		const type = body.type;
 		const value = body.value;
 		if (typeof type !== "string") throw new CairnError("malformed_input", "type required");
@@ -30,37 +27,31 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
 			// #7: custom claim types (§6.3) are out of scope for the v0 admin API.
 			throw new CairnError("malformed_input", "custom claim types (§6.3) are out of scope for v0");
 		}
-		if (body.attestation && (body.attestation as { level?: string }).level === "email_attested") {
-			// #7: direct creation of email_attested is forbidden; use the solicit flow.
-			throw new CairnError(
-				"malformed_input",
-				"email_attested claims are created via the endorsement solicitation flow only",
-			);
-		}
-		const visibility = (body.visibility as Visibility | undefined) ?? defaultVisibility(type);
+		const visibility = Object.hasOwn(body, "visibility")
+			? (body.visibility as Visibility)
+			: defaultVisibility(type);
 		const now = new Date().toISOString();
-		const claim: Claim = {
-			claim_id: `clm_${randomBytes(8).toString("hex")}`,
-			subject: deps.subjects.currentSubject(),
-			type,
-			value: value as Claim["value"],
-			attestation: { level: "self_attested" },
-			visibility,
-			disclosure: body.disclosure as string | undefined,
-			created_at: now,
-			updated_at: now,
-		};
-		try {
-			parseClaim(claim); // Reject custom (x:) types and shape errors.
-		} catch (err) {
-			throw new CairnError("malformed_input", err instanceof Error ? err.message : String(err));
-		}
-		deps.claims.insert(claim);
-		c.var.audit({
-			action: "claim.create",
-			target: claim.claim_id,
-			details: { type: claim.type, visibility: claim.visibility },
-		});
+		const claim = deps.db
+			.transaction(() => {
+				const created = deps.claims.insert({
+					claim_id: `clm_${randomBytes(8).toString("hex")}`,
+					subject: deps.subjects.currentSubject(),
+					type,
+					value: value as Claim["value"],
+					attestation: { level: "self_attested" },
+					visibility,
+					disclosure: body.disclosure as string | undefined,
+					created_at: now,
+					updated_at: now,
+				});
+				c.var.audit({
+					action: "claim.create",
+					target: created.claim_id,
+					details: { type: created.type, visibility: created.visibility },
+				});
+				return created;
+			})
+			.immediate();
 		return c.json({ claim }, 201);
 	});
 
@@ -81,55 +72,56 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
 
 	app.put("/admin/api/claims/:claim_id", async (c) => {
 		const id = c.req.param("claim_id");
-		const existing = deps.claims.get(id);
-		if (!existing) throw new CairnError("claim_not_found", "claim not found");
+		if (!deps.claims.get(id)) throw new CairnError("claim_not_found", "claim not found");
 
 		const body = await readJsonObject(c);
 		if (Object.keys(body).length === 0) throw new CairnError("malformed_input", "missing body");
+		rejectUnknownFields(body, ["value", "visibility", "disclosure"]);
 
-		const valueTouched = Object.prototype.hasOwnProperty.call(body, "value");
-		if (valueTouched && existing.attestation.level === "email_attested") {
-			// #7 immutability: value MUST NOT change on email_attested claims. Force
-			// delete-and-re-solicit if the candidate wants different endorsement text.
-			throw new CairnError(
-				"immutable_field",
-				"value is immutable on email_attested claims; delete and re-solicit to change",
-				{ claim_id: id, field: "value" },
-			);
-		}
-
-		const updated: Claim = {
-			...existing,
-			value: valueTouched ? (body.value as Claim["value"]) : existing.value,
-			visibility: (body.visibility as Visibility | undefined) ?? existing.visibility,
-			disclosure: (body.disclosure as string | undefined) ?? existing.disclosure,
-			updated_at: new Date().toISOString(),
-		};
-		// Re-validate the (potentially new) value against the type schema. Skip for
-		// email_attested where value didn't change.
-		if (valueTouched || updated.visibility === "confidential") {
-			try {
-				parseClaim(updated);
-			} catch (err) {
-				throw new CairnError("malformed_input", err instanceof Error ? err.message : String(err));
-			}
-		}
-		deps.claims.insert(updated); // insert is upsert (INSERT OR REPLACE).
-		c.var.audit({
-			action: "claim.update",
-			target: updated.claim_id,
-			details: { type: updated.type, visibility: updated.visibility, value_changed: valueTouched },
-		});
+		const valueTouched = Object.hasOwn(body, "value");
+		const updated = deps.db
+			.transaction(() => {
+				const changed = deps.claims.update(id, (existing) => {
+					const next: Claim = { ...existing, updated_at: new Date().toISOString() };
+					if (valueTouched) next.value = body.value as Claim["value"];
+					if (Object.hasOwn(body, "visibility")) next.visibility = body.visibility as Visibility;
+					if (Object.hasOwn(body, "disclosure")) {
+						next.disclosure = (body.disclosure as string | null) ?? undefined;
+					}
+					return next;
+				});
+				if (!changed) throw new CairnError("claim_not_found", "claim not found");
+				c.var.audit({
+					action: "claim.update",
+					target: changed.claim_id,
+					details: {
+						type: changed.type,
+						visibility: changed.visibility,
+						value_changed: valueTouched,
+					},
+				});
+				return changed;
+			})
+			.immediate();
 		return c.json({ claim: updated });
 	});
 
 	app.delete("/admin/api/claims/:claim_id", (c) => {
 		const id = c.req.param("claim_id");
-		const ok = deps.claims.delete(id);
-		if (!ok) throw new CairnError("claim_not_found", "claim not found");
-		c.var.audit({ action: "claim.delete", target: id });
+		deps.db
+			.transaction(() => {
+				if (!deps.claims.delete(id)) throw new CairnError("claim_not_found", "claim not found");
+				c.var.audit({ action: "claim.delete", target: id });
+			})
+			.immediate();
 		return c.body(null, 204);
 	});
+}
+
+function rejectUnknownFields(body: Record<string, unknown>, allowed: string[]): void {
+	const unknown = Object.keys(body).filter((field) => !allowed.includes(field));
+	if (unknown.length)
+		throw new CairnError("malformed_input", `unknown field: ${unknown.join(", ")}`);
 }
 
 function defaultVisibility(type: string): Visibility {

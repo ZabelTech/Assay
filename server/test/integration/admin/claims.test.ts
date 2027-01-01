@@ -225,4 +225,27 @@ describe("#7 admin claim CRUD", () => {
 			expect(res.status).toBe(404);
 		});
 	});
+	describe("audit rollback", () => {
+		it.each(["POST", "PUT", "DELETE"])(
+			"rolls back %s when the audit row cannot be written",
+			async (method) => {
+				server.claims.insert(emailAttestedClaim("clm_existing", server.subject));
+				const before = server.claims.list();
+				server.db.exec(`
+				CREATE TEMP TRIGGER reject_audit BEFORE INSERT ON admin_audit
+				BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END;
+			`);
+				const path = method === "POST" ? "/admin/api/claims" : "/admin/api/claims/clm_existing";
+				const body =
+					method === "POST" ? { type: "skill", value: { name: "Go" } } : { visibility: "public" };
+				const res = await server.adminFetch(path, {
+					method,
+					headers: { "content-type": "application/json" },
+					body: method === "DELETE" ? undefined : JSON.stringify(body),
+				});
+				expect(res.status).toBe(500);
+				expect(server.claims.list()).toEqual(before);
+			},
+		);
+	});
 });
