@@ -296,12 +296,11 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 				return c.json(rpcError(payload.id ?? null, err), 200);
 			}
 			logFault(deps.log, c, err);
-			// Fall back to malformed_input for unknown errors; better than leaking internals.
-			const wrapped = new CairnError(
-				"malformed_input",
-				err instanceof Error ? err.message : String(err),
-			);
-			return c.json(rpcError(payload.id ?? null, wrapped), 200);
+			// The caller gets the id of that line and nothing of the cause.
+			const fault = new CairnError("internal_error", "internal error", {
+				request_id: c.get("requestId"),
+			});
+			return c.json(rpcError(payload.id ?? null, fault), 200);
 		}
 	};
 
