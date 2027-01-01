@@ -1,7 +1,7 @@
 // What one caller can make the MCP tools do: a bounded number of calls per window, no stored row
 // without a token, and a log that stops growing.
 import { afterEach, describe, expect, it } from "vitest";
-import { defaultClaims, publicSkillClaim } from "../fixtures/claims.js";
+import { defaultClaims, publicProjectClaim } from "../fixtures/claims.js";
 import { type TestServer, buildTestServer } from "../helpers/server.js";
 
 let server: TestServer;
@@ -11,7 +11,7 @@ afterEach(() => server.close());
 const VALID_ARGUMENTS: Record<string, unknown> = {
 	query_career: { information_needed: "invented need" },
 	list_claims: {},
-	get_claim: { claim_id: publicSkillClaim.claim_id },
+	get_claim: { claim_id: publicProjectClaim.claim_id },
 };
 
 interface Caller {
@@ -94,13 +94,13 @@ describe("the limit on tool calls", () => {
 });
 
 describe("the audit rows of tool calls", () => {
-	it("is exactly one for a call with a token", async () => {
+	it("are exactly one for a call with a token", async () => {
 		server = await buildTestServer({ claims: defaultClaims });
 		await call("get_claim", VALID_ARGUMENTS.get_claim, { token: server.issueToken().token });
 		expect(auditRows()).toBe(1);
 	});
 
-	it("is none without a token and one with it, for each tool the server lists", async () => {
+	it("are none without a token and one with it, for each tool the server lists", async () => {
 		// WHY: a stranger must not fill the disk, and no read by a token holder may go unrecorded.
 		server = await buildTestServer({ claims: defaultClaims });
 		const { token } = server.issueToken();
