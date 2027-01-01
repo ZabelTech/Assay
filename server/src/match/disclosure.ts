@@ -41,11 +41,7 @@ export function shareableEvidence(claims: Claim[]): string {
 				return entry(c.claim_id, { type: c.type, ...c.value, links }, "open");
 			}
 			if (use === "wording") {
-				return entry(
-					c.claim_id,
-					{ approved_wording: c.disclosure ?? NO_WORDING },
-					"confidential",
-				);
+				return entry(c.claim_id, { approved_wording: c.disclosure ?? NO_WORDING }, "confidential");
 			}
 			return [];
 		})
@@ -55,4 +51,3 @@ export function shareableEvidence(claims: Claim[]): string {
 function entry(id: string, content: Record<string, unknown>, sharing?: string): string {
 	return `<entry id="${id}"${sharing ? ` sharing="${sharing}"` : ""}>${JSON.stringify(content)}</entry>`;
 }
-

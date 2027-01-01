@@ -453,6 +453,9 @@ describe("entry ids in model prose", () => {
 			expect(match.status, where).toBe("failed");
 			expect(JSON.stringify(match), where).not.toContain("clm_");
 			expect(llm.prompts.explain, where).toHaveLength(2);
+			const calls = llm.calls.filter((call) => call.kind === "explain");
+			expect(calls[0]?.signal).toBeDefined();
+			expect(calls[1]?.signal).toBe(calls[0]?.signal);
 		}
 	});
 
@@ -482,6 +485,12 @@ describe("entry ids in model prose", () => {
 		const refused = await ask(id, "Which entry exactly?");
 		expect(refused.status).toBe(502);
 		expect(await refused.text()).not.toContain("clm_");
+		const calls = llm.calls.filter((call) => call.kind === "chat");
+		expect(calls).toHaveLength(4);
+		for (const first of [0, 2]) {
+			expect(calls[first]?.signal).toBeDefined();
+			expect(calls[first + 1]?.signal).toBe(calls[first]?.signal);
+		}
 	});
 });
 
