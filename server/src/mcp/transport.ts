@@ -294,14 +294,14 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 		// (the methods that return claim data). Discovery methods (initialize, tools/list,
 		// resources/list, server_info/schema reads) treat invalid tokens as anonymous per §10:
 		// capabilities and discovery surface MUST be identical regardless of auth state.
-		if (authResult instanceof CairnError && isAuthSensitive(payload)) {
+		if (authResult instanceof CairnError && returnsClaimData(payload)) {
 			return c.json(rpcError(id, authResult), 200);
 		}
 		const auth: RequestAuth =
 			authResult instanceof CairnError ? { authenticated: false, token_id: null } : authResult;
 
-		// Every tool call counts: per token, or per address for a caller without one.
-		if (payload.method === "tools/call") {
+		// Every request for claim data counts: per token, or per address for a caller without one.
+		if (returnsClaimData(payload)) {
 			const rateKey = auth.token_id ?? `anon:${clientIp(c, deps.clientIpHeader)}`;
 			const check = limiter.check(rateKey, deps.now());
 			if (!check.ok) {
@@ -462,7 +462,9 @@ function wrapResult(out: unknown) {
 	};
 }
 
-function isAuthSensitive(payload: RpcMessage): boolean {
+// The one rule for which requests return claim data. Only these report a token error, and only these
+// count against the rate limit.
+function returnsClaimData(payload: RpcMessage): boolean {
 	if (payload.method === "tools/call") return true;
 	if (payload.method === "resources/read") {
 		const uri = payload.params?.uri;
