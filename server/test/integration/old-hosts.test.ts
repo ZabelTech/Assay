@@ -35,6 +35,12 @@ describe("requests to a host name the server had before", () => {
 				}
 			}
 		}
+		const preflight = await app.request("https://old.example/mcp", {
+			method: "OPTIONS",
+			headers: { origin: NEW, "access-control-request-method": "POST" },
+		});
+		expect(preflight.status).toBe(308);
+		expect(preflight.headers.get("location")).toBe(`${NEW}/mcp`);
 	});
 
 	it("are answered before a body or a credential is read, on a closed server too", async () => {
@@ -91,11 +97,11 @@ describe("requests to a host name the server had before", () => {
 		try {
 			await new Promise<void>((done) => server.once("listening", () => done()));
 			const port = (server.address() as AddressInfo).port;
-			const ask = (host: string) =>
+			const ask = (host: string, path = "/a?b=c") =>
 				new Promise<string>((done, fail) => {
 					const socket = connect(port, "127.0.0.1", () =>
 						socket.write(
-							`GET /a?b=c HTTP/1.1\r\nHost: ${host}\r\nX-Forwarded-Host: old.example\r\nConnection: close\r\n\r\n`,
+							`GET ${path} HTTP/1.1\r\nHost: ${host}\r\nX-Forwarded-Host: old.example\r\nConnection: close\r\n\r\n`,
 						),
 					);
 					let text = "";
@@ -108,6 +114,9 @@ describe("requests to a host name the server had before", () => {
 			const moved = await ask("OLD.example:8080");
 			expect(moved).toMatch(/^HTTP\/1\.1 308 /);
 			expect(moved).toMatch(/\r\nlocation: https:\/\/new\.example\/a\?b=c\r\n/i);
+			expect(await ask("old.example", "/a?")).toMatch(
+				/\r\nlocation: https:\/\/new\.example\/a\?\r\n/i,
+			);
 			// A header that the caller can set does not decide.
 			expect(await ask("new.example")).toMatch(/^HTTP\/1\.1 404 /);
 		} finally {

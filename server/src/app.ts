@@ -40,6 +40,7 @@ export type LogLine = { event: string } & Record<string, unknown>;
 
 export interface BuildAppDeps {
 	operatorUrl: string;
+	oldHosts: string[];
 	operatorType: "hosted" | "self_hosted" | "experimental";
 	db: Database;
 	claims: ClaimsRepo;
@@ -110,24 +111,32 @@ export function buildApp(deps: BuildAppDeps) {
 		}),
 	);
 
-	app.use(
-		"*",
-		cors({
-			origin: deps.corsOrigins,
-			allowHeaders: [
-				"Authorization",
-				"Content-Type",
-				"Accept",
-				"MCP-Protocol-Version",
-				"Mcp-Session-Id",
-			],
-			// No PUT and DELETE: only the admin API has them, and no page on another origin uses it.
-			allowMethods: ["GET", "POST", "OPTIONS"],
-			credentials: false,
-		}),
-	);
+	const handleCors = cors({
+		origin: deps.corsOrigins,
+		allowHeaders: [
+			"Authorization",
+			"Content-Type",
+			"Accept",
+			"MCP-Protocol-Version",
+			"Mcp-Session-Id",
+		],
+		// No PUT and DELETE: only the admin API has them, and no page on another origin uses it.
+		allowMethods: ["GET", "POST", "OPTIONS"],
+		credentials: false,
+	});
 
-	app.get("/healthz", (c) => c.text(`ok ${deps.version}`));
+	app.get("/healthz", handleCors, (c) => c.text(`ok ${deps.version}`));
+
+	app.use("*", async (c, next) => {
+		if (deps.oldHosts.length === 0) return next();
+		const { hostname } = new URL(c.req.url);
+		if (!deps.oldHosts.includes(hostname)) return next();
+		const pathAndQuery = c.req.url.match(/^https?:\/\/[^/?#]+(\/[^#]*)/)?.[1] ?? "/";
+		// Append the request target to the configured origin so a path starting with // stays a path.
+		return c.redirect(`${deps.operatorUrl}${pathAndQuery}`, 308);
+	});
+
+	app.use("*", handleCors);
 
 	// The steps up to the ban check need no body, so they come before the limit: the limit reads a
 	// body that has no Content-Length.
