@@ -82,7 +82,7 @@ describe("ClaimsRepo.rewriteSelfAttestedSubject", () => {
 		repo.insert(claim("c_one"));
 		repo.insert(claim("c_two"));
 		db.exec(
-			"CREATE TRIGGER refuse BEFORE UPDATE ON claims WHEN OLD.claim_id = 'c_two' BEGIN SELECT RAISE(ABORT, 'invented failure'); END",
+			"CREATE TRIGGER refuse BEFORE INSERT ON claims WHEN NEW.claim_id = 'c_two' BEGIN SELECT RAISE(ABORT, 'invented failure'); END",
 		);
 
 		expect(() => repo.rewriteSelfAttestedSubject(OLD, NEW)).toThrow("invented failure");
