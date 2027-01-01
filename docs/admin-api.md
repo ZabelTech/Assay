@@ -68,7 +68,7 @@ The table includes the shared error-to-status mapping. Each verification form ha
 
 The admin claim list accepts `type`, `limit` and `cursor`. Use the two audit routes below to filter audit entries with `since`. To find stored highscore entries after a claim edit, run `cairn match list` and use the submission ID with `cairn match show <match_id>`. A PUT that changes the claim text leaves eligible highscore entries with their earlier text. Deleting a claim or making it less visible can hide submissions that depended on it.
 
-The `/cv` page calls `POST /admin/api/cv/compose` with the admin token the candidate types in. The server writes the CV from matching public or permissioned narrative, employment, project, education, credential, publication and skill claims. It uses words shared with the job description to select entries and lists the IDs of the claims it printed.
+The `/cv` page calls `POST /admin/api/cv/compose` with the admin token the candidate types in. The server writes the CV from matching public or permissioned narrative, employment, project, education, credential, publication and skill claims. It uses words shared with the job description to select entries. When at least one entry matches, it adds the name and headline from a visible identity claim if present. The response lists the IDs of the claims it printed.
 
 ### Mail settings
 
