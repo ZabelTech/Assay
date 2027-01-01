@@ -91,7 +91,7 @@ export interface Claim {
 	evidence?: Evidence[];
 	attestation: Attestation;
 	visibility: Visibility;
-	// Candidate-approved vague paraphrase. Required for `confidential`, meaningless otherwise.
+	// Candidate-approved vague paraphrase. Required for `confidential`, optional for `permissioned`.
 	disclosure?: string;
 	created_at: string;
 	updated_at: string;

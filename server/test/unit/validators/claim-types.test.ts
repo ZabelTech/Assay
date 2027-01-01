@@ -1,6 +1,7 @@
 // §6.2 — Per-type value shape validation. One describe block per standard type.
 import { describe, expect, it } from "vitest";
 import { parseClaim } from "../../../src/domain/validators.js";
+import { emailAttestedEndorsement } from "../../fixtures/claims.js";
 
 function withValue(type: string, value: unknown) {
 	return {
@@ -127,12 +128,17 @@ describe("§6.2 skill", () => {
 	});
 });
 
+const endorsed = (value: unknown) => ({
+	...withValue("endorsement", value),
+	attestation: emailAttestedEndorsement.attestation,
+});
+
 describe("§6.2 endorsement", () => {
 	it("accepts endorsement with optional relationship + worked_together_*", () => {
 		// WHY: relationship + dates let agents reason about endorsement weight (current peer vs old manager).
 		expect(() =>
 			parseClaim(
-				withValue("endorsement", {
+				endorsed({
 					endorser_name: "Bob",
 					summary: "Solid engineer.",
 					relationship: "manager",
@@ -145,16 +151,12 @@ describe("§6.2 endorsement", () => {
 	it("rejects an unknown relationship value (must use x: namespace for custom)", () => {
 		// WHY: §6.2 — relationship is an enum with explicit `x:` extension namespace.
 		expect(() =>
-			parseClaim(
-				withValue("endorsement", { endorser_name: "Bob", summary: "Y", relationship: "boss" }),
-			),
+			parseClaim(endorsed({ endorser_name: "Bob", summary: "Y", relationship: "boss" })),
 		).toThrow();
 	});
 	it("accepts x:-namespaced relationship", () => {
 		expect(() =>
-			parseClaim(
-				withValue("endorsement", { endorser_name: "Bob", summary: "Y", relationship: "x:advisor" }),
-			),
+			parseClaim(endorsed({ endorser_name: "Bob", summary: "Y", relationship: "x:advisor" })),
 		).not.toThrow();
 	});
 });
