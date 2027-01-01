@@ -4,7 +4,7 @@ import type { Database } from "better-sqlite3";
 import { z } from "zod";
 import { CairnError } from "../domain/errors.js";
 import type { Claim } from "../domain/types.js";
-import { parseClaim } from "../domain/validators.js";
+import { parseClaim, parseSince } from "../domain/validators.js";
 
 const MAX_CLAIM_BYTES = 64 * 1024;
 
@@ -149,9 +149,17 @@ export class ClaimsRepo {
 			clauses.push("type = ?");
 			params.push(opts.type);
 		}
-		if (opts.since) {
+		if (opts.since !== undefined) {
 			clauses.push("updated_at >= ?");
-			params.push(opts.since);
+			try {
+				params.push(parseSince(opts.since));
+			} catch (err) {
+				if (!(err instanceof z.ZodError)) throw err;
+				throw new CairnError(
+					"malformed_input",
+					"since must be an ISO 8601 date or a datetime with Z or an offset",
+				);
+			}
 		}
 		if (opts.cursor) {
 			const decoded = decodeCursor(opts.cursor);
@@ -163,12 +171,12 @@ export class ClaimsRepo {
 			clauses.push(`visibility IN (${placeholders})`);
 			params.push(...opts.visibility);
 		}
-		// The number goes into the SQL text, so only a positive whole number may pass.
 		if (opts.limit !== undefined && !(Number.isSafeInteger(opts.limit) && opts.limit > 0)) {
 			throw new CairnError("malformed_input", "limit must be a positive whole number");
 		}
 		const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
-		const limitClause = opts.limit === undefined ? "" : `LIMIT ${opts.limit}`;
+		const limitClause = opts.limit === undefined ? "" : "LIMIT ?";
+		if (opts.limit !== undefined) params.push(opts.limit);
 		const rows = this.db
 			.prepare(`SELECT body FROM claims ${where} ORDER BY created_at, claim_id ${limitClause}`)
 			.all(...params) as { body: string }[];
