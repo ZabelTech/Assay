@@ -40,6 +40,8 @@ describe("MCP without public access", () => {
 			for (const request of everyKind) {
 				const res = await server.request({ ...request, token });
 				expect(res.status, `${token} ${request.method}`).toBe(401);
+				// A 401 has to name the scheme, or a client cannot know what to send.
+				expect(res.headers["www-authenticate"], `${token} ${request.method}`).toBe("Bearer");
 				expect(res.body.result).toBeUndefined();
 				expect(JSON.stringify(res.body)).not.toMatch(/alice|scheduler/);
 			}
