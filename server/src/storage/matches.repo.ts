@@ -123,10 +123,18 @@ export class MatchesRepo {
 			);
 	}
 
-	// Evaluations run in-process: whatever was running before a restart will never finish.
-	failInterrupted(): void {
-		this.db
+	countRunning(): number {
+		const row = this.db
+			.prepare(`SELECT COUNT(*) AS n FROM matches WHERE status = 'running'`)
+			.get() as { n: number };
+		return row.n;
+	}
+
+	// Evaluations run in-process: what still runs when the server stops, or ran before a restart,
+	// will never finish. Returns how many were marked.
+	failInterrupted(): number {
+		return this.db
 			.prepare(`UPDATE matches SET status = 'failed', error = ? WHERE status = 'running'`)
-			.run("The assessment was interrupted. Please submit the job description again.");
+			.run("The assessment was interrupted. Please submit the job description again.").changes;
 	}
 }

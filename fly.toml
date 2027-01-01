@@ -1,6 +1,8 @@
 # See "Deploying to Fly.io" in README.md. App names are global: choose your own, here and in OPERATOR_URL.
 app = "assay-demo"
 primary_region = "fra"
+# Seconds until a stopping machine is killed. Keep it above SHUTDOWN_GRACE_SECONDS.
+kill_timeout = 130
 
 [env]
   OPERATOR_URL = "https://assay-demo.fly.dev"
@@ -8,6 +10,8 @@ primary_region = "fra"
   CLIENT_IP_HEADER = "Fly-Client-IP"
   # Recruiters use the web page. MCP answers only requests that carry a token.
   MCP_PUBLIC = "false"
+  # Lets a running assessment finish before a deploy or an idle stop ends the machine.
+  SHUTDOWN_GRACE_SECONDS = "120"
 
 [[mounts]]
   source = "data"

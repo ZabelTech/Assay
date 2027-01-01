@@ -7,6 +7,7 @@ An empty value means unset for free text, for mail addresses, for `LLM_EFFORT` a
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PORT` | `3000` | Port the server listens on, 0 to 65535. 0 takes any free port. |
+| `SHUTDOWN_GRACE_SECONDS` | `8` | Seconds a stop waits for requests and assessments in flight, 1 to 300; what still runs then is marked as interrupted. |
 | `DB_PATH` | `/data/cairn.db` | Path of the SQLite file. The default fits the container. The folder has to exist. |
 | `SUBJECT` | unset | Mail address of the candidate. The server needs it to start, the command line does not. It names the subject of a new database; after that the stored address counts. |
 | `OPERATOR_URL` | `http://localhost:3000` | Public address of this server: http or https, no path. Share links and mail links start with it. |

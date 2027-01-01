@@ -16,6 +16,7 @@ const loadConfig = config.loadConfig as (env: Record<string, string | undefined>
 const KINDS: Record<string, string[]> = {
 	number: [
 		"PORT",
+		"SHUTDOWN_GRACE_SECONDS",
 		"SMTP_PORT",
 		"RATE_LIMIT_WINDOW_MS",
 		"RATE_LIMIT_MAX",
@@ -75,6 +76,7 @@ const JUNK: Record<string, string[]> = {
 };
 const OUT_OF_RANGE: Record<string, string[]> = {
 	PORT: ["65536"],
+	SHUTDOWN_GRACE_SECONDS: ["0", "301"],
 	SMTP_PORT: ["0", "65536"],
 	RATE_LIMIT_WINDOW_MS: ["0"],
 	RATE_LIMIT_MAX: ["0"],
@@ -160,6 +162,7 @@ describe("settings: values", () => {
 	// WHY: a setting that is parsed but never reaches Config has no effect, silently.
 	const OTHER: Record<string, string> = {
 		PORT: "8080",
+		SHUTDOWN_GRACE_SECONDS: "30",
 		DB_PATH: "/var/lib/other.db",
 		SUBJECT: "bob@example.com",
 		OPERATOR_URL: "https://cv.example",
@@ -189,6 +192,7 @@ describe("settings: values", () => {
 		expect(Object.keys(OTHER)).toEqual(Object.keys((config as any).SETTINGS.shape));
 		expect(loadConfig(OTHER)).toEqual({
 			port: 8080,
+			shutdownGraceMs: 30_000,
 			dbPath: "/var/lib/other.db",
 			subject: "bob@example.com",
 			operatorUrl: "https://cv.example",
@@ -230,6 +234,7 @@ describe("settings: values", () => {
 	it("an empty environment gives the documented defaults", () => {
 		expect(loadConfig({})).toEqual({
 			port: 3000,
+			shutdownGraceMs: 8000,
 			dbPath: "/data/cairn.db",
 			subject: "",
 			operatorUrl: "http://localhost:3000",
