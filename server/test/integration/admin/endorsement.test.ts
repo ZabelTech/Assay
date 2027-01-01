@@ -82,7 +82,7 @@ describe("#7 admin endorsement (§7.2)", () => {
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify({
 					endorser_email: "bob@acme.com",
-					value: { summary: "great" },
+					value: { endorser_name: "Bob", summary: "great" },
 				}),
 			});
 			const challenge = extractChallenge(server.outbox()[0]!.body)!;
@@ -128,7 +128,7 @@ describe("#7 admin endorsement (§7.2)", () => {
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify({
 					endorser_email: "bob@acme.com",
-					value: { summary: "great" },
+					value: { endorser_name: "Bob", summary: "great" },
 				}),
 			});
 			const id = ((await create.json()) as { solicitation_id: string }).solicitation_id;

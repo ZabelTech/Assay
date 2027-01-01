@@ -314,7 +314,21 @@ describe("visibility levels", () => {
 		// WHY: the validator asks for the wording, but a stored claim may lack it. Its text must
 		// still not reach a call that writes for a recruiter.
 		const llm = newLlm();
-		await start(llm, { claims: [claims[0]!, claim("clm_secret", "confidential", SECRET)] });
+		await start(llm, { claims: [claims[0]!] });
+		const legacy = claim("clm_secret", "confidential", SECRET);
+		server.db
+			.prepare(
+				"INSERT INTO claims (claim_id, subject, type, visibility, created_at, updated_at, body) VALUES (?, ?, ?, ?, ?, ?, ?)",
+			)
+			.run(
+				legacy.claim_id,
+				legacy.subject,
+				legacy.type,
+				legacy.visibility,
+				legacy.created_at,
+				legacy.updated_at,
+				JSON.stringify(legacy),
+			);
 		const { id, match } = await evaluated();
 		await ask(id, "What is the confidential project?");
 

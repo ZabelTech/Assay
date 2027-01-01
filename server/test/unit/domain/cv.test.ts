@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { writeCv } from "../../../src/domain/cv.js";
 import type { Claim } from "../../../src/domain/types.js";
 import { parseClaim } from "../../../src/domain/validators.js";
+import { emailAttestedEndorsement } from "../../fixtures/claims.js";
 
 // Built through the validator, so that no test can seed a shape the product refuses.
 function claim(claim_id: string, type: string, value: Record<string, unknown>): Claim {
@@ -109,7 +110,11 @@ Engineer
 			}),
 			claim("clm_avail", "availability", { status: "Kafka jobs only" }),
 			claim("clm_pref", "preference", { stack: "Kafka" }),
-			claim("clm_end", "endorsement", { endorser_name: "Bob", summary: "Great with Kafka" }),
+			parseClaim({
+				...emailAttestedEndorsement,
+				claim_id: "clm_end",
+				value: { endorser_name: "Bob", summary: "Great with Kafka" },
+			}),
 			claim("clm_x", "x:award", { name: "Kafka prize" }),
 		];
 		expect(writeCv(left_out, "Kafka")).toEqual({ cv_text: "", derived_from_claim_ids: [] });
