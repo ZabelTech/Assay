@@ -187,6 +187,7 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 
 			deps.ipGuard.recordEvaluation(clientIp(c, deps.clientIpHeader));
 			const id = deps.matches.create(jobText, source);
+			const requestId = c.get("requestId");
 			handedOver.add(c);
 			// Takes longer than a proxy keeps an idle request open, so the page polls for the result.
 			void runEvaluation(llm, id, jobText)
@@ -195,7 +196,7 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 					console.error("match bookkeeping failed", err);
 					deps.log({
 						event: "fault",
-						request_id: c.get("requestId"),
+						request_id: requestId,
 						ref: refOf(id),
 						error: "match bookkeeping failed",
 					});

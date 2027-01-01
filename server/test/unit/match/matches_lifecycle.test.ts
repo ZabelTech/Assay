@@ -46,10 +46,10 @@ it("removes only the named match and its source using either id, including entri
 			.get(second) as { public_id: string };
 
 		repo.remove(first);
-		repo.remove(old);
-		expect(db.prepare("SELECT match_id FROM matches").all()).toEqual([{ match_id: second }]);
 		expect(db.prepare("SELECT match_id FROM match_sources").all()).toEqual([{ match_id: second }]);
 		expect(repo.getPublic(publicMatch.public_id)?.job_text).toBe("second");
+		repo.remove(old);
+		expect(db.prepare("SELECT match_id FROM matches").all()).toEqual([{ match_id: second }]);
 		repo.remove(publicMatch.public_id);
 		expect(db.prepare("SELECT match_id FROM matches").all()).toEqual([]);
 		expect(db.prepare("SELECT match_id FROM match_sources").all()).toEqual([]);
