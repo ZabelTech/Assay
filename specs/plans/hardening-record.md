@@ -268,3 +268,108 @@ From `b68ef20490e951804724bdff8b6fca61b83386b2` to the candidate: 101 commits wi
 **Control:** the query flags `ca57840` for check (2). In a throw-away clone it flags a change to the admin gate under `chore: tidy`, a body that names a finding, and a subject without a type.
 
 **For PIN, not a hit:** the fixture `server/test/fixtures/schemas/517a0fd.sql` is named after a save of the board. That commit will not be in the final history.
+
+## X0R: the ground, frozen again after the fixes
+
+Measured on 1 January 2027. This section takes the place of X0 for the second run of the checks.
+
+### Candidate
+
+| What | Value |
+| --- | --- |
+| Candidate | `859ae0deb38cfb30449828ff63a7d9ce6c6d143e` |
+| What it is | The result of GATESFIX, with STOREFIX, the first freeze and all other work of M0 before it |
+| Frozen commit | The commit that adds this section. It differs from the candidate in this file only |
+
+Against the candidate of X0, the differences outside `specs/plans/` are 9 files: 6 storage test files, `server/test/check-skips.mjs`, `server/test/unit/gates.test.ts` and `server/vitest.config.ts`. Nothing under `server/src`, `web`, `docs`, `schemas` or `.github` changed, and neither did the packages or the `Dockerfile`.
+
+### Plan files
+
+Three files changed in `497b79e`, which added the two fixes, this freeze and the repeated checks. SHA-256 on the candidate:
+
+| File | SHA-256 | Against BASE |
+| --- | --- | --- |
+| Plan, `hardening.plan.md` | `102998a19efc1fa705578c76810613534b8c9d7f131fd858e8257fad6b2dbf6d` | changed |
+| Briefs, `hardening-briefs.md` | `7e0ff11e0b27639a2468089c00d6e95d424a8d113145889d6dac7a968e864ead` | changed |
+| Findings, `hardening-findings.md` | `f9cc7d8c77695d48ae19d9e3d8918d11e29ef97c030c46dfe624ae9fd4a06f13` | same |
+| Scorecard, `hardening-scorecard.md` | `6ea8f57d172ac4d6a8b4a6e458209f31c06535b9add0c99bd16b94ba9743adc1` | same |
+| Manifest, `hardening-tasks.json` | `3afb197fe924cffa807ab4c9119eed8981291003fcf1e23057c8c3f373f397b4` | changed |
+
+### Fresh clone
+
+A new clone of the candidate on Node 22.21.1 with npm 10.9.4.
+
+| What | BASE | X0 | Candidate |
+| --- | --- | --- | --- |
+| `npm ci` | passes | exit 0 | exit 0 |
+| `npm run verify` | did not exist | exit 0 | exit 0 |
+| Lint | 452 errors, 6 warnings | 0 and 0, 144 files | 0 and 0, 146 files |
+| Type errors, tests included | not measured | 0 | 0 |
+| Tests | 513 in 71 files | 640 in 68 files | 677 in 70 files, all pass |
+| Skipped tests | 0 | 0 | 0 |
+| Files and lines in `server/src` | 76 and 10,166 | 57 and 5,395 | 57 and 5,395 |
+| Runtime dependencies | 9 | 7 | 7 |
+| Advisories in runtime dependencies | 3 | 0 | 0 |
+| Advisories in all dependencies | 9 | 1, low | 1, low: esbuild, a development dependency (GHSA-g7r4-m6w7-qqqr) |
+
+### Coverage
+
+The whole tree has 95.3% statements, 89.85% branches, 96.22% functions and 96.61% lines. Every floor in `server/vitest.config.ts` holds. GATESFIX raised the floors; compared line by line with those of X0, none is lower.
+
+The first floors of GATES come from the counter of the old test runner and do not compare directly, see X0. Against them the same five values as in X0 would be too low:
+
+| Where | Candidate | First floor of GATES | Floor in force |
+| --- | --- | --- | --- |
+| `src/adapters`, branches | 82.47 | 85 | 81 |
+| `src/match`, branches | 88.75 | 89 | 87 |
+| `src/match`, functions | 92.4 | 95 | 91 |
+| `src/mcp`, lines | 94.57 | 95 | 93 |
+| `src/tools`, branches | 80.76 | 81 | 79 |
+
+### What CUT removed
+
+Counted again, and equal to its summary:
+
+- 62 tracked files: 31 under `server/src`, 26 under `server/test`, 5 under `wiki`. None of them is back.
+- 39 routes at run time, 22 of them under `/admin/api/`. The numbers before the cut, 61 and 43, were not measured again.
+- No test file was deleted or renamed after CUT.
+- A new database has 14 tables: the 13 of CUT and `schema_migrations`.
+
+### Container
+
+Docker client and server 29.10.0. 5.8 GB were free on the disk that holds Docker's data.
+
+| What | Result |
+| --- | --- |
+| `docker build` | passes, image `sha256:c109d8a22f5efafc0c37d60e4ccb8adc14362c7ecfcc206fa5e34ee6a203fea0`. Docker could use layers from its cache |
+| Start with an empty volume, `SUBJECT` as the only setting | runs |
+| `GET /healthz` | 200, `ok 0.0.0` |
+| `server/test/smoke.mjs --url` against the container | exit 0 |
+| `ban add` and `ban list` in the container, as in the workflow | exit 0, the address is listed |
+| `docker stop` | killed after 10 seconds, exit code 137, as in X0. A clean stop is the work of SHUTDOWN |
+
+### CI
+
+| What | Value |
+| --- | --- |
+| Run | <https://github.com/ZabelTech/Assay/actions/runs/53148770534> |
+| Commit | `859ae0deb38cfb30449828ff63a7d9ce6c6d143e`, the candidate itself |
+| Result | success; `test`, `audit` and `docker` are green |
+
+### Query of SC46, checks (1) to (5)
+
+From `b68ef20490e951804724bdff8b6fca61b83386b2` to the candidate: 121 commits without merges. 31 are saves of the board and 7 change only `specs/plans/`. The other 83 were checked: the 75 of X0 and 8 new ones.
+
+**To correct in the final history:** still only the one entry of X0, `f1cefbc` into `2b46431`. No check of the query finds it.
+
+**The 8 new commits** are `1c0c8fb`, `df1a286`, `d14344b`, `c16ada2`, `1943dea`, `e01d988`, `43a352f` and `5530d19`. The query prints nothing for any of them: allowed type, a body, under 400 changed lines, no guard file, no name of a finding or task. None removes a test.
+
+**The 75 older commits** give the same lines as in X0, and its judgement of them stands:
+
+- (1) Four commits with more than 400 changed lines: `eca48dd`, `7b217ec`, `e504873`, `b6e3a0c`.
+- (2) Four commits that touch a guard file without one of the four words: `7b217ec`, `f1cefbc`, `9136d4c`, `ce17fa4`. X0 read them and found no changed guard. They were not read again.
+- (3) Seven commits that remove or rename tests and touch a guard file: `eca48dd`, `51f0e8a`, `88dbb8c`, `0860ce4`, `af32a47`, `b499824`, `b6e3a0c`.
+- (4) `b499824` removes `DEV_BYPASS_ADMIN_AUTH`.
+- (5) Only ordinary words that are also task ids, the tag name, and the places that the scorecard allows to name `specs/`. Nothing under `specs/reviews/` is tracked.
+
+**Control:** the query flags `ca57840` for check (2). In a throw-away clone it flags a change to the admin gate under `chore: tidy`, a body that names a finding, and a subject without a type.
