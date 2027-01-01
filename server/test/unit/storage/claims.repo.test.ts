@@ -40,18 +40,24 @@ describe("ClaimsRepo.rewriteSelfAttestedSubject", () => {
 		repo.insert(claim("c_self"));
 		repo.insert(claim("c_endorsed", { attestation: emailAttestedEndorsement.attestation }));
 		// Earlier writers could persist a derived claim. A subject change must skip that row.
+		// The table refuses one now, so its rules are off for this write.
 		const legacy = claim("c_derived", { attestation: derived });
-		db.prepare(
-			"INSERT INTO claims (claim_id, subject, type, visibility, created_at, updated_at, body) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		).run(
-			legacy.claim_id,
-			legacy.subject,
-			legacy.type,
-			legacy.visibility,
-			legacy.created_at,
-			legacy.updated_at,
-			JSON.stringify(legacy),
-		);
+		db.pragma("ignore_check_constraints = ON");
+		try {
+			db.prepare(
+				"INSERT INTO claims (claim_id, subject, type, visibility, created_at, updated_at, body) VALUES (?, ?, ?, ?, ?, ?, ?)",
+			).run(
+				legacy.claim_id,
+				legacy.subject,
+				legacy.type,
+				legacy.visibility,
+				legacy.created_at,
+				legacy.updated_at,
+				JSON.stringify(legacy),
+			);
+		} finally {
+			db.pragma("ignore_check_constraints = OFF");
+		}
 		repo.insert(claim("c_other", { subject: "other@example.com" }));
 
 		expect(repo.rewriteSelfAttestedSubject(OLD, NEW)).toBe(1);
