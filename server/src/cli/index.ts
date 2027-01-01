@@ -49,7 +49,7 @@ export interface CliDeps {
 	db: Database.Database;
 	config: Config;
 	io: CliIO;
-	now: () => number;
+	now?: () => number;
 }
 
 function fail(message: string): never {
