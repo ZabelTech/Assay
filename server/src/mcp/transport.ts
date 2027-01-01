@@ -5,6 +5,7 @@
 import { randomBytes } from "node:crypto";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { matchedRoutes } from "hono/route";
+import { z } from "zod";
 import { CairnError } from "../domain/errors.js";
 import { readIdentityResource } from "../resources/identity.js";
 import { readSchemaResource } from "../resources/schema.js";
@@ -31,12 +32,14 @@ declare module "hono" {
 	}
 }
 
-// The JSON-RPC request as the dispatcher reads it. Nothing here is validated.
-interface RpcPayload {
-	id?: string | number;
-	method?: string;
-	params?: { name?: string; arguments?: unknown; uri?: string };
-}
+// One JSON-RPC 2.0 message. What `params` holds is checked by the method that reads it.
+const MessageZ = z.object({
+	jsonrpc: z.literal("2.0"),
+	id: z.union([z.string(), z.number()]).optional(),
+	method: z.string(),
+	params: z.record(z.string(), z.unknown()).optional(),
+});
+type RpcMessage = z.infer<typeof MessageZ>;
 
 const PROTOCOL_VERSION = "2025-06-18";
 
@@ -254,31 +257,40 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 		const raw = await c.req.text();
 		const authResult: RequestAuth | CairnError = c.get("mcpAuth");
 
-		let payload: RpcPayload;
+		let body: unknown;
 		try {
-			payload = JSON.parse(raw) as RpcPayload;
+			body = JSON.parse(raw);
 		} catch {
-			return c.json(rpcError(null, new CairnError("malformed_input", "invalid JSON")), 200);
+			return c.json(rpcError(null, new CairnError("parse_error", "invalid JSON")), 200);
 		}
+		// Batches end here too: this revision of MCP has none.
+		const message = MessageZ.safeParse(body);
+		if (!message.success) {
+			const invalid = new CairnError("invalid_request", "not a JSON-RPC 2.0 request");
+			return c.json(rpcError(null, invalid), 200);
+		}
+		const payload = message.data;
+
+		const id = payload.id ?? null;
 
 		// Token errors are emitted ONLY for tools/call and identity resource reads
 		// (the methods that return claim data). Discovery methods (initialize, tools/list,
 		// resources/list, server_info/schema reads) treat invalid tokens as anonymous per §10:
 		// capabilities and discovery surface MUST be identical regardless of auth state.
 		if (authResult instanceof CairnError && isAuthSensitive(payload)) {
-			return c.json(rpcError(payload.id ?? null, authResult), 200);
+			return c.json(rpcError(id, authResult), 200);
 		}
 		const auth: RequestAuth =
 			authResult instanceof CairnError ? { authenticated: false, token_id: null } : authResult;
 
 		// Every tool call counts: per token, or per address for a caller without one.
-		if (payload?.method === "tools/call") {
+		if (payload.method === "tools/call") {
 			const rateKey = auth.token_id ?? `anon:${clientIp(c, deps.clientIpHeader)}`;
 			const check = limiter.check(rateKey, deps.now());
 			if (!check.ok) {
 				return c.json(
 					rpcError(
-						payload?.id ?? null,
+						id,
 						new CairnError("rate_limited", "rate limit exceeded", {
 							retry_after_seconds: check.retry_after_seconds,
 						}),
@@ -290,17 +302,17 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 
 		try {
 			const result = await dispatch(dispatchDeps, payload, auth, c.get("requestId"));
-			return c.json({ jsonrpc: "2.0", id: payload.id ?? null, result }, 200);
+			return c.json({ jsonrpc: "2.0", id, result }, 200);
 		} catch (err) {
 			if (err instanceof CairnError) {
-				return c.json(rpcError(payload.id ?? null, err), 200);
+				return c.json(rpcError(id, err), 200);
 			}
 			logFault(deps.log, c, err);
 			// The caller gets the id of that line and nothing of the cause.
 			const fault = new CairnError("internal_error", "internal error", {
 				request_id: c.get("requestId"),
 			});
-			return c.json(rpcError(payload.id ?? null, fault), 200);
+			return c.json(rpcError(id, fault), 200);
 		}
 	};
 
@@ -334,12 +346,13 @@ function resolveAuth(
 
 async function dispatch(
 	deps: McpRouteDeps,
-	payload: RpcPayload,
+	payload: RpcMessage,
 	auth: RequestAuth,
 	requestId: string,
 ): Promise<unknown> {
 	const method = payload.method;
 
+	if (method === "ping") return {};
 	if (method === "initialize") {
 		return {
 			protocolVersion: PROTOCOL_VERSION,
@@ -389,14 +402,14 @@ async function dispatch(
 			}
 			return readIdentityResource(ctx);
 		}
-		throw new CairnError("malformed_input", `unknown resource uri: ${uri}`);
+		throw new CairnError("malformed_input", `unknown resource uri: ${JSON.stringify(uri)}`);
 	}
-	throw new CairnError("malformed_input", `unknown method: ${method}`);
+	throw new CairnError("method_not_found", `unknown method: ${method}`);
 }
 
 async function callTool(
 	ctx: ToolContext,
-	name: string | undefined,
+	name: unknown,
 	args: unknown,
 ): Promise<{
 	content: { type: string; text: string }[];
@@ -417,7 +430,7 @@ async function callTool(
 			return wrapResult(out);
 		}
 		default:
-			throw new CairnError("malformed_input", `unknown tool: ${name}`);
+			throw new CairnError("malformed_input", `unknown tool: ${JSON.stringify(name)}`);
 	}
 }
 
@@ -428,10 +441,10 @@ function wrapResult(out: unknown) {
 	};
 }
 
-function isAuthSensitive(payload: RpcPayload): boolean {
-	if (payload?.method === "tools/call") return true;
-	if (payload?.method === "resources/read") {
-		const uri = payload?.params?.uri;
+function isAuthSensitive(payload: RpcMessage): boolean {
+	if (payload.method === "tools/call") return true;
+	if (payload.method === "resources/read") {
+		const uri = payload.params?.uri;
 		// identity is the only resource that depends on subject verification + sees subject data.
 		// schema and server_info are pure metadata and ignore token state.
 		return uri === "cairn://identity";
