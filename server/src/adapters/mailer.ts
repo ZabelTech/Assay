@@ -1,4 +1,4 @@
-// Mailer adapter. CaptureMailer used in tests; SmtpMailer in production.
+// Mailer adapter. The server sends through SmtpMailer, or has no mailer at all.
 import nodemailer, { type Transporter } from "nodemailer";
 import { parseEmail } from "../domain/address.js";
 
@@ -36,23 +36,6 @@ export function assertSafeMailHeaders(email: CapturedEmail): void {
 		parseEmail(email.to);
 	} catch {
 		throw new Error("mail to must be one plain address");
-	}
-}
-
-export class CaptureMailer implements Mailer {
-	private box: CapturedEmail[] = [];
-
-	async send(email: CapturedEmail): Promise<void> {
-		assertSafeMailHeaders(email);
-		this.box.push(email);
-	}
-
-	outbox(): CapturedEmail[] {
-		return [...this.box];
-	}
-
-	clear(): void {
-		this.box = [];
 	}
 }
 
