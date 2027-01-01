@@ -1,6 +1,7 @@
 // §7.2 — Endorser email verification yields an email_attested endorsement claim with a canonical payload_hash.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { canonicalizeForHash } from "../../../src/verification/endorser.js";
+import { confirmLastLink, lastLink, open, readForm, submit } from "../../helpers/confirm.js";
 import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 describe("§7.2 endorser email verification", () => {
@@ -36,10 +37,7 @@ describe("§7.2 endorser email verification", () => {
 	it("completes verification and writes an email_attested endorsement claim", async () => {
 		const value = { endorser_name: "Bob", summary: "Solid engineer.", relationship: "manager" };
 		await startEndorsement({ endorser_email: "bob@stripe.com", endorser_name: "Bob", value });
-		const mail = server.outbox()[0]!;
-		const token = mail.body.match(/challenge=([a-z0-9_-]+)/i)?.[1];
-		const complete = await server.rawFetch(`/admin/api/endorsement/complete?challenge=${token}`);
-		expect(complete.status).toBe(200);
+		expect((await confirmLastLink(server)).status).toBe(200);
 
 		const stored = server.claims.list().find((c) => c.type === "endorsement");
 		expect(stored).toBeDefined();
@@ -50,9 +48,7 @@ describe("§7.2 endorser email verification", () => {
 		// WHY: §7.2 — the boolean exposes the common conflict-of-interest case.
 		const value = { endorser_name: "Bob", summary: "X" };
 		await startEndorsement({ endorser_email: "bob@stripe.com", endorser_name: "Bob", value });
-		const mail = server.outbox()[0]!;
-		const token = mail.body.match(/challenge=([a-z0-9_-]+)/i)?.[1];
-		await server.rawFetch(`/admin/api/endorsement/complete?challenge=${token}`);
+		await confirmLastLink(server);
 		const stored = server.claims.list().find((c) => c.type === "endorsement")!;
 		const att: any = stored.attestation;
 		expect(att.verification.verifier_url).toBe(server.operatorUrl);
@@ -63,9 +59,7 @@ describe("§7.2 endorser email verification", () => {
 		// WHY: §7.2 — local part disclosure requires endorser opt-in. Default: domain only.
 		const value = { endorser_name: "Bob", summary: "X" };
 		await startEndorsement({ endorser_email: "bob@stripe.com", endorser_name: "Bob", value });
-		const mail = server.outbox()[0]!;
-		const token = mail.body.match(/challenge=([a-z0-9_-]+)/i)?.[1];
-		await server.rawFetch(`/admin/api/endorsement/complete?challenge=${token}`);
+		await confirmLastLink(server);
 		const att: any = server.claims.list().find((c) => c.type === "endorsement")!.attestation;
 		expect(att.endorser_email_domain).toBe("stripe.com");
 		expect(att.endorser_email_local).toBeUndefined();
@@ -74,9 +68,9 @@ describe("§7.2 endorser email verification", () => {
 	it("includes local part when endorser opted in at completion", async () => {
 		const value = { endorser_name: "Bob", summary: "X" };
 		await startEndorsement({ endorser_email: "bob@stripe.com", endorser_name: "Bob", value });
-		const mail = server.outbox()[0]!;
-		const token = mail.body.match(/challenge=([a-z0-9_-]+)/i)?.[1];
-		await server.rawFetch(`/admin/api/endorsement/complete?challenge=${token}&disclose_local=1`);
+		const link = lastLink(server);
+		const form = await readForm(link, await open(server, link));
+		await submit(server, form, { fields: { disclose_local: "1" } });
 		const att: any = server.claims.list().find((c) => c.type === "endorsement")!.attestation;
 		expect(att.endorser_email_local).toBe("bob");
 	});
@@ -86,9 +80,7 @@ describe("§7.2 endorser email verification", () => {
 		// Stability of the canonicalization is what makes the record meaningful across servers.
 		const value = { summary: "X", endorser_name: "Bob" };
 		await startEndorsement({ endorser_email: "bob@stripe.com", endorser_name: "Bob", value });
-		const mail = server.outbox()[0]!;
-		const token = mail.body.match(/challenge=([a-z0-9_-]+)/i)?.[1];
-		await server.rawFetch(`/admin/api/endorsement/complete?challenge=${token}`);
+		await confirmLastLink(server);
 		const stored = server.claims.list().find((c) => c.type === "endorsement")!;
 		const expected = canonicalizeForHash(stored.value);
 		const att: any = stored.attestation;

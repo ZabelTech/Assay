@@ -6,11 +6,10 @@ import { ADMIN_MAX_BODY_BYTES, OPEN_ADMIN_ROUTES } from "../../../src/admin/rout
 import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 // Why each open route is open. A route that is open in the code and missing here fails the walk.
-const OPEN: Record<string, string> = {
-	"GET /admin/api/endorsement/complete": "the challenge mailed to the endorser is the credential",
-};
-// WHY: a walk over zero routes would pass. There are 19 closed routes and 1 open one.
-const MIN_ROUTES = 20;
+// Today none is: the links that the server mails lead to /verify/*.
+const OPEN: Record<string, string> = {};
+// WHY: a walk over zero routes would pass. There are 19 routes, all closed.
+const MIN_ROUTES = 19;
 
 // The limit as a number of its own: the uploads below end at a multiple of it, also on code
 // that does not export the constant yet. With an undefined limit they would never end.
@@ -107,20 +106,6 @@ describe("admin gate", () => {
 		expect(leaked).toEqual([]);
 	});
 
-	it("opens exactly the listed method and path: a longer path or another case stays closed", async () => {
-		// WHY: the open list is compared as a whole string. A prefix match or a lower-cased path
-		// would open every route that someone later puts below or beside a mailed link.
-		server.app.get("/admin/api/endorsement/complete/__probe", (c) => c.json({ ok: true }));
-		server.app.get("/admin/api/Endorsement/complete", (c) => c.json({ ok: true }));
-		for (const path of [
-			"/admin/api/endorsement/complete/__probe",
-			"/admin/api/Endorsement/complete",
-		]) {
-			expect((await server.rawFetch(path, {})).status, path).toBe(401);
-			expect((await server.adminFetch(path, {})).status, `${path} with the token`).toBe(200);
-		}
-	});
-
 	it("has no spelling of a closed path that gets past the gate", async () => {
 		// WHY: gate and router must read the same path. Each spelling reaches the server as sent;
 		// dot segments are left out because `new Request` resolves them before the server sees them.
@@ -152,14 +137,6 @@ describe("admin gate", () => {
 		});
 		expect(res.status).toBe(204);
 		expect(res.headers.get("access-control-allow-origin")).toBeNull();
-	});
-
-	it("answers HEAD on an open completion route with 401, so a link scanner completes nothing", async () => {
-		// WHY: the router answers HEAD with the GET handler, which would use up the mailed challenge.
-		const res = await server.rawFetch("/admin/api/endorsement/complete?challenge=x", {
-			method: "HEAD",
-		});
-		expect(res.status).toBe(401);
 	});
 });
 

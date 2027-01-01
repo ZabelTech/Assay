@@ -15,7 +15,13 @@ export interface ConfirmPage {
 	title: string;
 	// Plain text. renderConfirmPage escapes every string, so no caller has to.
 	lines: string[];
-	form?: { action: string; challenge: string };
+	rows?: [label: string, text: string][];
+	form?: {
+		action: string;
+		challenge: string;
+		// A choice of the reader. It is never ticked in advance.
+		checkbox?: { name: string; label: string };
+	};
 }
 
 function escapeHtml(text: string): string {
@@ -30,10 +36,19 @@ function escapeHtml(text: string): string {
 export function renderConfirmPage(page: ConfirmPage): string {
 	const title = escapeHtml(page.title);
 	const lines = page.lines.map((line) => `<p>${escapeHtml(line)}</p>`);
+	const rows = (page.rows ?? []).map(
+		([label, text]) => `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(text)}</dd>`,
+	);
+	const box = page.form?.checkbox;
 	const form = page.form
 		? [
 				`<form method="post" action="${escapeHtml(page.form.action)}">`,
 				`<input type="hidden" name="challenge" value="${escapeHtml(page.form.challenge)}">`,
+				...(box
+					? [
+							`<p><label><input type="checkbox" name="${escapeHtml(box.name)}" value="1"> ${escapeHtml(box.label)}</label></p>`,
+						]
+					: []),
 				`<button type="submit">Confirm</button>`,
 				"</form>",
 			]
@@ -45,6 +60,7 @@ export function renderConfirmPage(page: ConfirmPage): string {
 		"<body>",
 		`<h1>${title}</h1>`,
 		...lines,
+		...(rows.length > 0 ? ["<dl>", ...rows, "</dl>"] : []),
 		...form,
 		"</body>",
 		"</html>",

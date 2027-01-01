@@ -429,30 +429,37 @@ describe("every way to write a claim", () => {
 	});
 
 	describe("endorsement completion", () => {
-		const solicitAndOpen = async (value: unknown) => {
-			await post("/admin/api/endorsement/solicit", {
+		it("stores an endorsement that passes the validator", async () => {
+			const res = await post("/admin/api/endorsement/solicit", {
 				endorser_email: "bob@acme.example",
 				endorser_name: "Bob",
-				value,
+				value: { endorser_name: "Bob", summary: "great engineer" },
 			});
-			const challenge = s
-				.outbox()
-				.at(-1)!
-				.body.match(/challenge=([A-Za-z0-9_-]+)/)![1];
-			return s.rawFetch(`/admin/api/endorsement/complete?challenge=${challenge}`);
-		};
-
-		it("stores an endorsement that passes the validator", async () => {
-			const res = await solicitAndOpen({ endorser_name: "Bob", summary: "great engineer" });
-			expect(res.status).toBe(200);
+			expect(res.status).toBe(202);
+			expect((await confirmLastLink(s)).status).toBe(200);
 			expect(s.claims.list({ type: "endorsement" })).toHaveLength(1);
 		});
 
-		it("stores nothing when the solicited value does not fit the endorsement type", async () => {
-			// Whether the solicitation stays open is the business of the endorsement flow, not of this table.
-			await refused(await solicitAndOpen({ summary: "great engineer" }));
-			expect(s.claims.list({ type: "endorsement" })).toEqual([]);
-		});
+		for (const [name, value] of Object.entries({
+			"does not fit the endorsement type": { summary: "great engineer" },
+			"is larger than a claim may be": { endorser_name: "Bob", summary: BIG },
+		})) {
+			it(`stores nothing when the solicited value ${name}`, async () => {
+				// The route refuses such a value before it mails a link, so the request is stored directly.
+				// It stays pending: its link was not used for anything.
+				const { challenge, solicitation_id } = s.subjects.createEndorsementChallenge({
+					endorser_email: "bob@acme.example",
+					value,
+				});
+				const res = await s.rawFetch("/verify/endorsement", {
+					method: "POST",
+					body: new URLSearchParams({ challenge }),
+				});
+				expect(res.status).toBe(400);
+				expect(s.claims.list({ type: "endorsement" })).toEqual([]);
+				expect(s.subjects.findEndorsementSolicitation(solicitation_id)?.state).toBe("pending");
+			});
+		}
 	});
 
 	describe("change of the subject address", () => {
