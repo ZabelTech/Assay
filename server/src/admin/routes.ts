@@ -12,6 +12,7 @@ import { requireAdmin } from "./auth.js";
 import { type AdminClaimDeps, mountAdminClaimRoutes } from "./claims.js";
 import { type AdminCvDeps, mountAdminCvRoutes } from "./cv.js";
 import { type AdminEndorsementDeps, mountAdminEndorsementRoutes } from "./endorsement.js";
+import { type AdminStatsDeps, mountAdminStatsRoute } from "./stats.js";
 import { type AdminSubjectDeps, mountAdminSubjectRoutes } from "./subject.js";
 import { type AdminTokenDeps, mountAdminTokenRoutes } from "./tokens.js";
 
@@ -30,7 +31,8 @@ export type AdminRouteDeps = AdminDoorDeps &
 	AdminEndorsementDeps &
 	AdminTokenDeps &
 	AdminAuditDeps &
-	AdminCvDeps;
+	AdminCvDeps &
+	AdminStatsDeps;
 
 // Empty: every method and path under /admin/api/ needs the admin token, including routes added
 // later. A route that has to be open is listed here as "METHOD /path", and its reason in
@@ -104,4 +106,5 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 	mountAdminTokenRoutes(app, deps);
 	mountAdminAuditRoutes(app, deps);
 	mountAdminCvRoutes(app, deps);
+	mountAdminStatsRoute(app, deps);
 }

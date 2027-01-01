@@ -12,6 +12,7 @@ import type { Mailer } from "./adapters/mailer.js";
 import type { PdfParser } from "./adapters/pdf_parser.js";
 import type { PublicFetch } from "./adapters/public_fetch.js";
 import { mountAdminRoutes } from "./admin/routes.js";
+import type { createCounters } from "./admin/stats.js";
 import { CairnError, HTTP_STATUS } from "./domain/errors.js";
 import { mountMatchRoutes } from "./match/routes.js";
 import {
@@ -59,6 +60,7 @@ export interface BuildAppDeps {
 	publicFetch: PublicFetch;
 	now: () => number;
 	log: (line: LogLine) => void;
+	counters: ReturnType<typeof createCounters>;
 	version: string;
 }
 
