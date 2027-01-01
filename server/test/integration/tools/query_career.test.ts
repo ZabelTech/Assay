@@ -324,7 +324,7 @@ describe("§10.1.1 query_career", () => {
 
 	// What a recruiter's agent gets for ordinary questions. `returned` is what the server answers.
 	// `wanted` is what a person who reads the five visible fixture claims would pick.
-	// The README quotes the totals at the end; change them only together with the README.
+	// Change the totals at the end only together with the documents that quote them.
 	const QUESTIONS: { q: string; returned: string[]; wanted: string[] }[] = [
 		// The two examples of spec section 10.1.1.
 		{

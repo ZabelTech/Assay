@@ -18,7 +18,7 @@ import type { TokensRepo } from "../storage/tokens.repo.js";
 import type { RequestAuth, ToolContext } from "../tools/context.js";
 import { handleGetClaim } from "../tools/get_claim.js";
 import { handleListClaims } from "../tools/list_claims.js";
-import { handleQueryCareer } from "../tools/query_career.js";
+import { MAX_CLAIMS, MAX_QUERY_CHARS, handleQueryCareer } from "../tools/query_career.js";
 import { extractToken } from "./auth.js";
 import { clientIp } from "./client_ip.js";
 
@@ -46,20 +46,21 @@ const PROTOCOL_VERSION = "2025-06-18";
 const TOOLS = [
 	{
 		name: "query_career",
-		description: "Structured request for claims relevant to a stated information need.",
+		description:
+			"Keyword search over the stored claims, without a model. Returns the stored claims whose text holds at least one word of information_needed as a whole word, best match first. A word that names a claim type, or its plural (project, projects, education, talks), also matches every claim of that type. A returned claim is a word match, not a judgement that it answers the question. An empty list means that no word matched, not that the person lacks the experience; visible_claims_by_type then says how many claims of each type you can read with list_claims and its type argument. The server writes no summary and no derived claim. Function words of English are ignored, so a question in another language also matches on its function words.",
 		inputSchema: {
 			type: "object",
 			properties: {
-				information_needed: { type: "string" },
+				information_needed: { type: "string", minLength: 1, maxLength: MAX_QUERY_CHARS },
 				client: {
 					type: "object",
 					properties: {
 						audience_email: { type: "string" },
 						audience_hint: { type: "string" },
-						role_context: { type: "string" },
+						role_context: { type: "string", maxLength: MAX_QUERY_CHARS },
 					},
 				},
-				max_claims: { type: "number" },
+				max_claims: { type: "integer", minimum: 1, maximum: MAX_CLAIMS },
 			},
 			required: ["information_needed"],
 		},
