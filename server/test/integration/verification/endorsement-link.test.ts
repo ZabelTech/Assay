@@ -85,6 +85,15 @@ function post(server: TestServer, path: string, body: unknown = {}): Promise<Res
 	});
 }
 
+// Asks for an endorsement that is accepted. A test names what it changes.
+const solicit = (server: TestServer, over: Record<string, unknown> = {}): Promise<Response> =>
+	post(server, "/admin/api/endorsement/solicit", {
+		endorser_email: "bob@acme.test",
+		value: VALUE,
+		...over,
+	});
+
+const attestationOf = (claim: Claim | undefined) => claim?.attestation as EmailAttestation;
 const endorsements = (server: TestServer) =>
 	server.claims.list().filter((c) => c.type === "endorsement");
 const rows = (server: TestServer) =>
@@ -106,14 +115,7 @@ describe("the endorsement link", () => {
 
 	it("HEAD and GET of the mailed link create no claim; the page shows all that is attested; the button creates one claim", async () => {
 		server = await buildTestServer();
-		expect(
-			(
-				await post(server, "/admin/api/endorsement/solicit", {
-					endorser_email: "bob@acme.test",
-					value: VALUE,
-				})
-			).status,
-		).toBe(202);
+		expect((await solicit(server)).status).toBe(202);
 		const link = lastLink(server);
 
 		await open(server, link, "HEAD");
@@ -131,7 +133,7 @@ describe("the endorsement link", () => {
 		expect((await submit(server, form)).status).toBe(200);
 		const stored = endorsements(server);
 		expect(stored.length).toBe(1);
-		const attestation = stored[0]?.attestation as unknown as Record<string, unknown>;
+		const attestation = attestationOf(stored[0]);
 		expect(attestation.endorser_email_domain).toBe("acme.test");
 		expect(attestation.endorser_name, "one published name").toBe(VALUE.endorser_name);
 		expect(
@@ -143,8 +145,9 @@ describe("the endorsement link", () => {
 		expect(stored[0]?.visibility).toBe("permissioned");
 		// What was shown is what is stored and what is hashed.
 		expect(stored[0]?.value).toEqual(VALUE);
-		const verification = attestation.verification as { payload_hash: string };
-		expect(verification.payload_hash).toBe(`sha256:${sha256(serialise(stored[0]?.value))}`);
+		expect(attestation.verification.payload_hash).toBe(
+			`sha256:${sha256(serialise(stored[0]?.value))}`,
+		);
 		// Single use.
 		expect((await submit(server, form)).status).toBe(400);
 		expect(endorsements(server).length).toBe(1);
@@ -152,10 +155,7 @@ describe("the endorsement link", () => {
 
 	it("a form body over 10,000 bytes is refused with 413 and creates nothing; the same link completes afterwards", async () => {
 		server = await buildTestServer();
-		await post(server, "/admin/api/endorsement/solicit", {
-			endorser_email: "bob@acme.test",
-			value: VALUE,
-		});
+		await solicit(server);
 		const link = lastLink(server);
 		const page = await open(server, link);
 		expect(endorsements(server).length).toBe(0);
@@ -171,10 +171,7 @@ describe("the endorsement link", () => {
 
 	it("the first mail and the reminder show every leaf of the stored value, the name and the domain", async () => {
 		server = await buildTestServer();
-		const res = await post(server, "/admin/api/endorsement/solicit", {
-			endorser_email: "bob@acme.test",
-			value: VALUE,
-		});
+		const res = await solicit(server);
 		const { solicitation_id } = (await res.json()) as { solicitation_id: string };
 		expect((await post(server, `/admin/api/endorsement/${solicitation_id}/resolicit`)).status).toBe(
 			202,
@@ -193,10 +190,7 @@ describe("the endorsement link", () => {
 
 	it("the endorser ticks the box to publish the local part; the default leaves it out", async () => {
 		server = await buildTestServer();
-		await post(server, "/admin/api/endorsement/solicit", {
-			endorser_email: "bob@acme.test",
-			value: VALUE,
-		});
+		await solicit(server);
 		const link = lastLink(server);
 		const page = await open(server, link);
 		expect(endorsements(server).length).toBe(0);
@@ -207,7 +201,7 @@ describe("the endorsement link", () => {
 		expect(box, "the page offers the choice").toBeDefined();
 		expect(box).not.toMatch(/\bchecked\b/i);
 		expect((await submit(server, form, { fields: { disclose_local: "1" } })).status).toBe(200);
-		const attestation = endorsements(server)[0]?.attestation as unknown as Record<string, unknown>;
+		const attestation = attestationOf(endorsements(server)[0]);
 		expect(attestation.endorser_email_local).toBe("bob");
 	});
 
@@ -225,18 +219,14 @@ describe("the endorsement link", () => {
 		];
 		const accepted: number[] = [];
 		for (const [i, body] of refused.entries()) {
-			const res = await post(server, "/admin/api/endorsement/solicit", body);
+			const res = await solicit(server, body);
 			if (res.status !== 400) accepted.push(i);
 		}
 		expect(accepted).toEqual([]);
 		expect(rows(server)).toBe(0);
 		expect(server.outbox().length).toBe(0);
 		// The same name in both places is one name.
-		const ok = await post(server, "/admin/api/endorsement/solicit", {
-			endorser_email: "bob@acme.test",
-			endorser_name: VALUE.endorser_name,
-			value: VALUE,
-		});
+		const ok = await solicit(server, { endorser_name: VALUE.endorser_name });
 		expect(ok.status).toBe(202);
 		expect(rows(server)).toBe(1);
 	});
@@ -245,23 +235,13 @@ describe("the endorsement link", () => {
 		server = await buildTestServer();
 		const accepted: string[] = [];
 		for (const endorser_email of [...BAD_ADDRESSES, 42, {}, null]) {
-			const res = await post(server, "/admin/api/endorsement/solicit", {
-				endorser_email,
-				value: VALUE,
-			});
+			const res = await solicit(server, { endorser_email });
 			if (res.status !== 400) accepted.push(`${JSON.stringify(endorser_email)} -> ${res.status}`);
 		}
 		expect(accepted).toEqual([]);
 		expect(rows(server)).toBe(0);
 		expect(server.outbox().length).toBe(0);
-		expect(
-			(
-				await post(server, "/admin/api/endorsement/solicit", {
-					endorser_email: "Bob@Acme.test",
-					value: VALUE,
-				})
-			).status,
-		).toBe(202);
+		expect((await solicit(server, { endorser_email: "Bob@Acme.test" })).status).toBe(202);
 		expect(rows(server)).toBe(1);
 	});
 
@@ -271,14 +251,7 @@ describe("the endorsement link", () => {
 			endorser_name: "<script>alert(1)</script>",
 			summary: '<img src=x onerror="alert(2)">',
 		};
-		expect(
-			(
-				await post(server, "/admin/api/endorsement/solicit", {
-					endorser_email: "bob@acme.test",
-					value,
-				})
-			).status,
-		).toBe(202);
+		expect((await solicit(server, { value })).status).toBe(202);
 		const link = lastLink(server);
 		const page = await open(server, link);
 		expect(endorsements(server).length).toBe(0);
@@ -290,10 +263,7 @@ describe("the endorsement link", () => {
 
 	it("a link older than 30 days is refused; re-solicit sends a new link; the first is refused and the second completes", async () => {
 		server = await buildTestServer();
-		const res = await post(server, "/admin/api/endorsement/solicit", {
-			endorser_email: "bob@acme.test",
-			value: VALUE,
-		});
+		const res = await solicit(server);
 		const { solicitation_id } = (await res.json()) as { solicitation_id: string };
 		const first = lastLink(server);
 		const firstPage = await open(server, first);
@@ -331,10 +301,7 @@ describe("the endorsement link", () => {
 	it("a link of 29 days still completes, and the list names the end of the link: 30 days after the mail", async () => {
 		// WHY: a link that dies after 30 hours also passes every test of refusal.
 		server = await buildTestServer();
-		await post(server, "/admin/api/endorsement/solicit", {
-			endorser_email: "bob@acme.test",
-			value: VALUE,
-		});
+		await solicit(server);
 		const link = lastLink(server);
 		const sent = Date.now() - 29 * DAY;
 		server.db
@@ -350,10 +317,7 @@ describe("the endorsement link", () => {
 	it("a row goes 30 days after its request was completed or its link expired; the claim stays", async () => {
 		// WHY: the row holds the name and the address of a third person.
 		server = await buildTestServer();
-		await post(server, "/admin/api/endorsement/solicit", {
-			endorser_email: "bob@acme.test",
-			value: VALUE,
-		});
+		await solicit(server);
 		const link = lastLink(server);
 		expect((await submit(server, await readForm(link, await open(server, link)))).status).toBe(200);
 		const done = server.db.prepare(`SELECT completed_at FROM endorsement_challenges`).get() as {
@@ -387,10 +351,7 @@ describe("the endorsement link", () => {
 			)
 			.run(at(31));
 
-		await post(server, "/admin/api/endorsement/solicit", {
-			endorser_email: "carol@acme.test",
-			value: VALUE,
-		});
+		await solicit(server, { endorser_email: "carol@acme.test" });
 		const ids = (await listed(server)).map((s) => s.solicitation_id);
 		expect(ids).toHaveLength(3);
 		expect(ids).toEqual(
@@ -400,18 +361,26 @@ describe("the endorsement link", () => {
 	});
 
 	it("the start of the server deletes the old rows, also when no new request is ever made", async () => {
-		server = await buildTestServer();
-		const row = server.db.prepare(
-			`INSERT INTO endorsement_challenges (challenge, endorser_email, value_json, created_at, consumed, solicitation_id, solicited_at)
-			 VALUES (?, 'x@acme.test', '{}', ?, 0, ?, ?)`,
-		);
-		for (const days of [59, 61]) {
-			const created = new Date(Date.now() - days * DAY).toISOString();
-			row.run(`c-${days}`, created, `open-${days}-days`, created);
+		const dir = mkdtempSync(join(tmpdir(), "endorsement-link-"));
+		try {
+			const env = { DB_PATH: join(dir, "t.db") };
+			const first = await buildTestServer({ env });
+			for (const days of [59, 61]) {
+				first.subjects.createEndorsementChallenge({
+					endorser_email: "x@acme.test",
+					value: VALUE,
+					solicitation_id: `open-${days}-days`,
+				});
+				first.db
+					.prepare(`UPDATE endorsement_challenges SET created_at = ? WHERE solicitation_id = ?`)
+					.run(new Date(Date.now() - days * DAY).toISOString(), `open-${days}-days`);
+			}
+			first.close();
+			server = await buildTestServer({ env });
+			expect((await listed(server)).map((s) => s.solicitation_id)).toEqual(["open-59-days"]);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
 		}
-		// ADAPT: with `composeApp`, start it a second time on the same database file.
-		mountAdminSubjectRoutes(new Hono(), { ...server, defaultSubject: server.subject });
-		expect((await listed(server)).map((s) => s.solicitation_id)).toEqual(["open-59-days"]);
 	});
 
 	it("re-solicit refuses a request that can no longer be completed, before the link is replaced", async () => {
@@ -444,22 +413,12 @@ describe("the endorsement link", () => {
 	it("a completion whose claim cannot be written leaves the solicitation pending and stores nothing", async () => {
 		server = await buildTestServer();
 		// A row from before the checks at solicit: its value is larger than a claim may be.
-		const { solicitation_id } = server.subjects.createEndorsementChallenge({
+		const { challenge, solicitation_id } = server.subjects.createEndorsementChallenge({
 			endorser_email: "bob@acme.test",
 			value: { endorser_name: "Bob Example", summary: "x".repeat(70_000) },
 		});
-		const challenge = (
-			server.db
-				.prepare(`SELECT challenge FROM endorsement_challenges WHERE solicitation_id = ?`)
-				.get(solicitation_id) as {
-				challenge: string;
-			}
-		).challenge;
 		// No mail exists for this row, so the path comes from a real mail of a second solicitation.
-		await post(server, "/admin/api/endorsement/solicit", {
-			endorser_email: "carol@acme.test",
-			value: VALUE,
-		});
+		await solicit(server, { endorser_email: "carol@acme.test" });
 		const good = lastLink(server);
 		const goodPage = await open(server, good);
 		expect(endorsements(server).length).toBe(0);
@@ -481,19 +440,11 @@ describe("the endorsement link", () => {
 
 	it("a stored address with two @ signs cannot complete; no claim publishes a wrong domain", async () => {
 		server = await buildTestServer();
-		server.subjects.createEndorsementChallenge({
+		const { challenge } = server.subjects.createEndorsementChallenge({
 			endorser_email: "x@stripe.test@evil.test",
 			value: VALUE,
 		});
-		const challenge = (
-			server.db.prepare(`SELECT challenge FROM endorsement_challenges`).get() as {
-				challenge: string;
-			}
-		).challenge;
-		await post(server, "/admin/api/endorsement/solicit", {
-			endorser_email: "carol@acme.test",
-			value: VALUE,
-		});
+		await solicit(server, { endorser_email: "carol@acme.test" });
 		const good = lastLink(server);
 		const goodPage = await open(server, good);
 		expect(endorsements(server).length).toBe(0);
@@ -503,41 +454,26 @@ describe("the endorsement link", () => {
 		expect(res.status).toBeGreaterThanOrEqual(400);
 		expect(endorsements(server).length).toBe(0);
 		expect((await submit(server, goodForm)).status).toBe(200);
-		const domains = endorsements(server).map(
-			(c) => (c.attestation as unknown as { endorser_email_domain: string }).endorser_email_domain,
-		);
+		const domains = endorsements(server).map((c) => attestationOf(c).endorser_email_domain);
 		expect(domains).toEqual(["acme.test"]);
 	});
 
 	it("a failed send of the first mail answers an error and leaves no solicitation", async () => {
 		server = await buildTestServer();
 		vi.spyOn(server.mailer, "send").mockRejectedValueOnce(new Error("mail server refused"));
-		const failed = await post(server, "/admin/api/endorsement/solicit", {
-			endorser_email: "bob@acme.test",
-			value: VALUE,
-		});
+		const failed = await solicit(server);
 		// A fault of the server, never a 202: the one fault path answers it in the admin error shape.
 		expect(failed.status).toBeGreaterThanOrEqual(500);
 		expect(failed.headers.get("content-type") ?? "").toMatch(/json/);
 		expect(rows(server)).toBe(0);
-		expect(
-			(
-				await post(server, "/admin/api/endorsement/solicit", {
-					endorser_email: "bob@acme.test",
-					value: VALUE,
-				})
-			).status,
-		).toBe(202);
+		expect((await solicit(server)).status).toBe(202);
 		expect(rows(server)).toBe(1);
 		expect(server.outbox().length).toBe(1);
 	});
 
 	it("the list of solicitations never returns a challenge", async () => {
 		server = await buildTestServer();
-		await post(server, "/admin/api/endorsement/solicit", {
-			endorser_email: "bob@acme.test",
-			value: VALUE,
-		});
+		await solicit(server);
 		const challenge = (
 			server.db.prepare(`SELECT challenge FROM endorsement_challenges`).get() as {
 				challenge: string;
@@ -551,14 +487,11 @@ describe("the endorsement link", () => {
 
 	it("re-solicit keeps the day of the first request and moves the end of the link", async () => {
 		server = await buildTestServer();
-		const res = await post(server, "/admin/api/endorsement/solicit", {
-			endorser_email: "bob@acme.test",
-			value: VALUE,
-		});
+		const res = await solicit(server);
 		const { solicitation_id } = (await res.json()) as { solicitation_id: string };
 		// The request is ten days old and comes from a version that did not fill `solicited_at`:
 		// for such a row the list shows `created_at`, which re-solicit moves.
-		const tenDaysAgo = new Date(Date.now() - 10 * 86_400_000).toISOString();
+		const tenDaysAgo = new Date(Date.now() - 10 * DAY).toISOString();
 		server.db
 			.prepare(`UPDATE endorsement_challenges SET created_at = ?, solicited_at = NULL`)
 			.run(tenDaysAgo);
@@ -575,12 +508,10 @@ describe("the endorsement link", () => {
 		).toBe(true);
 		expect(second.state).toBe("pending");
 	});
+
 	it("a failed reminder leaves the request pending, and the next re-solicit sends a working link", async () => {
 		server = await buildTestServer();
-		const res = await post(server, "/admin/api/endorsement/solicit", {
-			endorser_email: "bob@acme.test",
-			value: VALUE,
-		});
+		const res = await solicit(server);
 		const { solicitation_id } = (await res.json()) as { solicitation_id: string };
 		vi.spyOn(server.mailer, "send").mockRejectedValueOnce(new Error("mail server refused"));
 		const failed = await post(server, `/admin/api/endorsement/${solicitation_id}/resolicit`);
@@ -589,26 +520,18 @@ describe("the endorsement link", () => {
 		expect((await post(server, `/admin/api/endorsement/${solicitation_id}/resolicit`)).status).toBe(
 			202,
 		);
-		const link = (server
-			.outbox()
-			.at(-1)
-			?.body.match(/https?:\/\/\S+/) ?? [""])[0];
+		const link = lastLink(server);
 		const page = await server.rawFetch(link.slice(server.operatorUrl.length));
 		expect(page.status).toBe(200);
 		expect(await page.text()).toContain(VALUE.summary);
 	});
+
 	it("a confirmation writes one audit row that names the claim and never the challenge", async () => {
 		// WHY: the public route lies outside the admin API, so the audit writer of the admin API
 		// does not see it. The confirmation writes its own row, in the same transaction.
 		server = await buildTestServer();
-		await post(server, "/admin/api/endorsement/solicit", {
-			endorser_email: "bob@acme.test",
-			value: VALUE,
-		});
-		const link = (server
-			.outbox()
-			.at(-1)
-			?.body.match(/https?:\/\/\S+/) ?? [""])[0];
+		await solicit(server);
+		const link = lastLink(server);
 		const challenge = new URL(link).searchParams.get("challenge") ?? "";
 		expect(challenge.length).toBeGreaterThan(10);
 		const done = await server.rawFetch("/verify/endorsement", {
@@ -621,5 +544,244 @@ describe("the endorsement link", () => {
 		const audit = server.adminAudit.list().filter((r) => r.action === "endorsement.complete");
 		expect(audit.map((r) => r.target)).toEqual([claim?.claim_id]);
 		expect(JSON.stringify(server.adminAudit.list())).not.toContain(challenge);
+	});
+
+	it("mail and page name each leaf by its path, and the mail says who asks", async () => {
+		server = await buildTestServer();
+		await solicit(server);
+		const lines = [
+			["endorser_role", "Engineering Manager"],
+			["x:project.name", "Payments move"],
+			["x:project.notes.1", "second leaf"],
+			["x:Led the whole payments team", "{}"],
+			["x:tags", "[]"],
+		];
+		const body = server.outbox()[0]?.body ?? "";
+		expect(body.split("\n")).toEqual(
+			expect.arrayContaining(lines.map(([path, text]) => `${path}: ${text}`)),
+		);
+		expect(body).toContain(`${server.subject} asks you for an endorsement.`);
+		const html = await (await open(server, lastLink(server))).text();
+		for (const [path, text] of lines) expect(html).toContain(`<dt>${path}</dt><dd>${text}</dd>`);
+	});
+
+	it("solicit answers malformed_input for an address of another type, in a list, with a line break or too long", async () => {
+		server = await buildTestServer();
+		// WHY: as text, the list with one address reads like a plain address.
+		for (const endorser_email of [
+			42,
+			{ address: "bob@acme.test" },
+			["bob@acme.test"],
+			["bob@acme.test", "eve@evil.test"],
+			"bob@acme.test,eve@evil.test",
+			"bob@acme.test\nBcc: eve@evil.test",
+			`${"b".repeat(65)}@acme.test`,
+			`bob@${"a.".repeat(130)}test`,
+			undefined,
+		]) {
+			const res = await solicit(server, { endorser_email });
+			const answer = (await res.json()) as { error?: { data?: { symbol?: string } } };
+			expect([res.status, answer.error?.data?.symbol], JSON.stringify(endorser_email)).toEqual([
+				400,
+				"malformed_input",
+			]);
+		}
+		for (const value of [undefined, null, "text", [VALUE]]) {
+			expect((await solicit(server, { value })).status, JSON.stringify(value)).toBe(400);
+		}
+		expect(rows(server)).toBe(0);
+		expect(server.outbox()).toEqual([]);
+		// Refusals, not faults of the server.
+		expect(server.logLines.filter((l) => l.event === "fault")).toEqual([]);
+
+		expect((await solicit(server, { endorser_email: "Bob@Acme.test" })).status).toBe(202);
+		expect(server.outbox()[0]?.to).toBe("bob@acme.test");
+		expect((await confirmLastLink(server)).status).toBe(200);
+	});
+
+	it("a value that the write would change is shown, stored and hashed in its stored form", async () => {
+		// WHY: JSON.parse reads 1e400 as infinity, which is stored as null, and the claim schema drops a
+		// key named __proto__. The endorser must not confirm a text that no reader will find.
+		server = await buildTestServer();
+		const sent = await server.adminFetch("/admin/api/endorsement/solicit", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: '{"endorser_email":"bob@acme.test","value":{"endorser_name":"Bob","summary":"Exact.","x:score":1e400,"__proto__":{"note":"lost text"}}}',
+		});
+		expect(sent.status).toBe(202);
+		const body = server.outbox()[0]?.body ?? "";
+		const link = lastLink(server);
+		const form = await readForm(link, await open(server, link));
+		expect(body).toContain("x:score: null");
+		expect(form.html).toContain("<dt>x:score</dt><dd>null</dd>");
+		for (const shown of [body, form.html]) expect(shown).not.toMatch(/Infinity|lost text/);
+
+		expect((await submit(server, form)).status).toBe(200);
+		const [claim] = endorsements(server);
+		const text = '{"endorser_name":"Bob","summary":"Exact.","x:score":null}';
+		expect(serialise(claim?.value)).toBe(text);
+		expect(attestationOf(claim).verification.payload_hash).toBe(`sha256:${sha256(text)}`);
+	});
+
+	it("the hash fits the stored value also for a request that an earlier version stored as it came", async () => {
+		server = await buildTestServer();
+		const { challenge } = server.subjects.createEndorsementChallenge({
+			endorser_email: "bob@acme.test",
+			value: JSON.parse(
+				'{"endorser_name":"Bob","summary":"Exact.","__proto__":{"note":"lost text"}}',
+			),
+		});
+		const link = `${server.operatorUrl}/verify/endorsement?challenge=${challenge}`;
+		const form = await readForm(link, await open(server, link));
+		expect(form.html).not.toContain("lost text");
+		expect((await submit(server, form)).status).toBe(200);
+		const [claim] = endorsements(server);
+		expect(attestationOf(claim).verification.payload_hash).toBe(
+			`sha256:${sha256('{"endorser_name":"Bob","summary":"Exact."}')}`,
+		);
+	});
+
+	it("solicit refuses a value that is nested deeper than the claims table can read", async () => {
+		// WHY: the write fails on it, so the endorser would get a link whose button never works.
+		server = await buildTestServer();
+		for (const depth of [1_000, 50_000]) {
+			const res = await server.adminFetch("/admin/api/endorsement/solicit", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: `{"endorser_email":"bob@acme.test","value":{"endorser_name":"Bob","summary":"s","x:deep":${"[".repeat(depth)}${"]".repeat(depth)}}}`,
+			});
+			expect(res.status, `${depth} levels`).toBe(400);
+			expect(await res.text()).toContain("nested too deeply");
+		}
+		expect(rows(server)).toBe(0);
+		expect(server.outbox()).toEqual([]);
+	});
+
+	it("every age follows the clock of the server, to the millisecond", async () => {
+		const mailed = Date.parse("2030-01-01T00:00:00.000Z");
+		let clock = mailed;
+		server = await buildTestServer({ now: () => clock });
+		const res = await solicit(server);
+		const { solicitation_id } = (await res.json()) as { solicitation_id: string };
+		const first = lastLink(server);
+		const firstForm = await readForm(first, await open(server, first));
+		expect((await listed(server))[0]).toMatchObject({
+			solicited_at: "2030-01-01T00:00:00.000Z",
+			link_expires_at: "2030-01-31T00:00:00.000Z",
+		});
+
+		clock = mailed + 30 * DAY;
+		expect((await open(server, first)).status).toBe(400);
+		expect((await submit(server, firstForm)).status).toBe(400);
+		clock = mailed + 30 * DAY - 1;
+		expect((await open(server, first)).status).toBe(200);
+
+		clock = mailed + 40 * DAY;
+		await post(server, `/admin/api/endorsement/${solicitation_id}/resolicit`);
+		clock = mailed + 70 * DAY - 1;
+		expect((await confirmLastLink(server)).status).toBe(200);
+		expect(server.db.prepare(`SELECT completed_at FROM endorsement_challenges`).get()).toEqual({
+			completed_at: new Date(clock).toISOString(),
+		});
+		expect(endorsements(server)[0]).toMatchObject({
+			created_at: new Date(clock).toISOString(),
+			attestation: { verification: { verified_at: new Date(clock).toISOString() } },
+		});
+		expect((await listed(server))[0], "a completed request has no link").not.toHaveProperty(
+			"link_expires_at",
+		);
+	});
+
+	it("a dead link, a post without a challenge and a refused write answer a page that cannot be framed, cached or scripted", async () => {
+		server = await buildTestServer();
+		const { challenge } = server.subjects.createEndorsementChallenge({
+			endorser_email: "bob@acme.test",
+			value: { summary: "No name inside the value." },
+		});
+		const form = (fields: Record<string, string>): RequestInit => ({
+			method: "POST",
+			body: new URLSearchParams(fields),
+		});
+		const dead = "This link no longer works";
+		const refused = "This endorsement could not be recorded";
+		for (const [path, init, title] of [
+			["/verify/endorsement", {}, dead],
+			["/verify/endorsement?challenge=unknown", {}, dead],
+			["/verify/endorsement", form({}), dead],
+			["/verify/endorsement", { method: "POST", body: '{"challenge":1}' }, dead],
+			["/verify/endorsement", form({ challenge: "unknown" }), dead],
+			// WHY: a page with a button that always fails would waste the endorser's time.
+			[`/verify/endorsement?challenge=${challenge}`, {}, refused],
+			["/verify/endorsement", form({ challenge }), refused],
+		] as [string, RequestInit, string][]) {
+			const res = await server.rawFetch(path, init);
+			const name = `${init.method ?? "GET"} ${path}`;
+			expect(res.status, name).toBe(400);
+			expect(await res.text(), name).toContain(title);
+			expect(res.headers.get("content-type"), name).toMatch(/^text\/html/);
+			expect(res.headers.get("content-security-policy"), name).toContain("default-src 'none'");
+			expect(res.headers.get("content-security-policy"), name).toContain("frame-ancestors 'none'");
+			expect(res.headers.get("cache-control"), name).toBe("no-store");
+			expect(res.headers.get("referrer-policy"), name).toBe("no-referrer");
+			expect(res.headers.get("x-content-type-options"), name).toBe("nosniff");
+		}
+		expect(server.logLines.filter((l) => l.event === "fault")).toEqual([]);
+		await solicit(server);
+		expect((await confirmLastLink(server)).status).toBe(200);
+	});
+
+	it("records nothing when its audit row cannot be written, and the same link completes afterwards", async () => {
+		server = await buildTestServer();
+		await solicit(server);
+		const link = lastLink(server);
+		const form = await readForm(link, await open(server, link));
+		// A real failure of the write, not a spy: the suite runs on real storage.
+		server.db.exec(
+			"CREATE TRIGGER audit_fails BEFORE INSERT ON admin_audit BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+		);
+		expect((await submit(server, form)).status).toBe(500);
+		expect(endorsements(server)).toEqual([]);
+		expect((await listed(server))[0]?.state).toBe("pending");
+		server.db.exec("DROP TRIGGER audit_fails");
+		expect((await submit(server, form)).status).toBe(200);
+		expect(endorsements(server)).toHaveLength(1);
+	});
+
+	it("a fault of the storage is never answered as a refusal", async () => {
+		// WHY: the endorser and the candidate would be told to start again, and nobody would look for the fault.
+		server = await buildTestServer();
+		const res = await solicit(server);
+		const { solicitation_id } = (await res.json()) as { solicitation_id: string };
+		const link = lastLink(server);
+		const check = vi.spyOn(server.claims, "check").mockImplementation(() => {
+			throw new Error("disk I/O error");
+		});
+		expect((await open(server, link)).status).toBe(500);
+		expect((await solicit(server)).status).toBe(500);
+		expect((await post(server, `/admin/api/endorsement/${solicitation_id}/resolicit`)).status).toBe(
+			500,
+		);
+		check.mockRestore();
+		expect(rows(server)).toBe(1);
+		expect(server.outbox()).toHaveLength(1);
+		expect((await confirmLastLink(server)).status).toBe(200);
+	});
+
+	it("re-solicit mails nothing when the request was completed in between", async () => {
+		// WHY: another process can complete it after this one has read it. The new link would lead nowhere.
+		server = await buildTestServer();
+		const { challenge, solicitation_id } = server.subjects.createEndorsementChallenge({
+			endorser_email: "bob@acme.test",
+			value: VALUE,
+		});
+		const read = server.subjects.findEndorsementSolicitation(solicitation_id);
+		server.subjects.consumeEndorsementChallenge(challenge);
+		vi.spyOn(server.subjects, "findEndorsementSolicitation").mockReturnValueOnce(read);
+		const res = await post(server, `/admin/api/endorsement/${solicitation_id}/resolicit`);
+		expect(res.status).toBe(400);
+		expect(server.outbox()).toEqual([]);
+		expect(server.db.prepare(`SELECT challenge FROM endorsement_challenges`).get()).toEqual({
+			challenge,
+		});
 	});
 });
