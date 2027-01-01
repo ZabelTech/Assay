@@ -271,6 +271,21 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 		}
 		const payload = message.data;
 
+		// After the handshake a client states the revision it speaks. `initialize` negotiates in its
+		// body, and a client that states nothing is served.
+		const revision = c.req.header("mcp-protocol-version");
+		if (
+			payload.method !== "initialize" &&
+			revision !== undefined &&
+			revision !== PROTOCOL_VERSION
+		) {
+			const unsupported = new CairnError(
+				"invalid_request",
+				`unsupported MCP-Protocol-Version, this server speaks ${PROTOCOL_VERSION}`,
+			);
+			return c.json(rpcError(payload.id ?? null, unsupported), 400);
+		}
+
 		// A message without an id is a notification: accepted, never answered and never run.
 		if (payload.id === undefined) return c.body(null, 202);
 		const id = payload.id;
