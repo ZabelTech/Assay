@@ -114,6 +114,8 @@ describe("MatchesRepo by id", () => {
 			.sort();
 		const others = () => [repo.get(before!), repo.get(after!)];
 		const untouched = others();
+		// Match ids are hexadecimal, so this one sorts below all of them and belongs to none.
+		expect(repo.get("-")).toBeUndefined();
 
 		repo.addExchange(target!, "invented question", "invented answer");
 		expect(repo.get(target!)?.messages).toHaveLength(2);
