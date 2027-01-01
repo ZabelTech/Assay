@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
+import { secureHeaders } from "hono/secure-headers";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { Llm } from "./adapters/llm.js";
 import type { Mailer } from "./adapters/mailer.js";
@@ -87,6 +88,25 @@ export function buildApp(deps: BuildAppDeps) {
 			duration_ms: deps.now() - started,
 		});
 	});
+
+	// Four headers for every answer. What a route sets itself stays, such as the policy of a page.
+	app.use(
+		"*",
+		secureHeaders({
+			overwrite: false,
+			xFrameOptions: "DENY",
+			// Without includeSubDomains: the operator's other hosts are not ours to decide on.
+			strictTransportSecurity: "max-age=15552000",
+			// Would keep other sites from loading /og.png, and with it every link preview.
+			crossOriginResourcePolicy: false,
+			crossOriginOpenerPolicy: false,
+			originAgentCluster: false,
+			xDnsPrefetchControl: false,
+			xDownloadOptions: false,
+			xPermittedCrossDomainPolicies: false,
+			xXssProtection: false,
+		}),
+	);
 
 	app.use(
 		"*",
