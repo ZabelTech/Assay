@@ -1,6 +1,6 @@
 // §9.5 — CORS guidance. Preflight allows Authorization; Allow-Credentials not true by default.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../helpers/server.js";
+import { type TestServer, buildTestServer } from "../helpers/server.js";
 
 describe("§9.5 CORS", () => {
 	let server: TestServer;

@@ -14,7 +14,8 @@ describe("htmlToText", () => {
 				{
 					"@type": "JobPosting",
 					title: "Staff Engineer",
-					description: "&lt;p&gt;Run Kafka &amp;amp; Flink&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Remote&lt;/li&gt;&lt;/ul&gt;",
+					description:
+						"&lt;p&gt;Run Kafka &amp;amp; Flink&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Remote&lt;/li&gt;&lt;/ul&gt;",
 					baseSalary: { value: { minValue: 100000 } },
 				},
 			],
@@ -26,16 +27,21 @@ describe("htmlToText", () => {
 	});
 
 	it("drops scripts and styles and decodes entities", () => {
-		expect(htmlToText("<style>p{}</style><p>C&#43;&#x2b; &amp; Go</p><script>var a='<p>';</script><p>Hamburg</p>")).toBe(
-			"C++ & Go\nHamburg",
-		);
+		expect(
+			htmlToText(
+				"<style>p{}</style><p>C&#43;&#x2b; &amp; Go</p><script>var a='<p>';</script><p>Hamburg</p>",
+			),
+		).toBe("C++ & Go\nHamburg");
 	});
 
 	it("stays fast on hostile markup", () => {
 		// WHY: anyone can submit a link; a slow parse blocks the only thread for every visitor.
-		const started = performance.now();
-		for (const unit of ["<script", "<script>", "<", "<a ", "&#", "\n "]) htmlToText(unit.repeat(500_000));
-		expect(performance.now() - started).toBeLessThan(5000);
+		// Processor time, not wall time: a busy host makes the wall clock run on while nothing is parsed.
+		const started = process.cpuUsage();
+		for (const unit of ["<script", "<script>", "<", "<a ", "&#", "\n "])
+			htmlToText(unit.repeat(500_000));
+		const { user, system } = process.cpuUsage(started);
+		expect((user + system) / 1000).toBeLessThan(5000);
 	});
 });
 
@@ -43,7 +49,8 @@ describe("public fetch", () => {
 	const local = (address: string) => address === "127.0.0.1" || address === "::1";
 	let base: string;
 	const server = http.createServer((req, res) => {
-		if (req.url === "/to-metadata") res.writeHead(302, { location: "http://169.254.169.254/" }).end();
+		if (req.url === "/to-metadata")
+			res.writeHead(302, { location: "http://169.254.169.254/" }).end();
 		else if (req.url === "/relative") res.writeHead(301, { location: "/page" }).end();
 		else if (req.url === "/loop") res.writeHead(302, { location: "/loop" }).end();
 		else if (req.url === "/huge") res.writeHead(200).end(Buffer.alloc(6 * 1024 * 1024));
@@ -59,7 +66,14 @@ describe("public fetch", () => {
 	it("refuses internal targets, by address and by name", async () => {
 		const port = (server.address() as AddressInfo).port;
 		const fetchPage = createPublicFetch();
-		for (const host of ["127.0.0.1", "localhost", "[::1]", "2130706433", "169.254.169.254", "[fdaa::3]"]) {
+		for (const host of [
+			"127.0.0.1",
+			"localhost",
+			"[::1]",
+			"2130706433",
+			"169.254.169.254",
+			"[fdaa::3]",
+		]) {
 			await expect(fetchPage(`http://${host}:${port}/page`), host).rejects.toThrow("not public");
 		}
 		await expect(fetchPage("file:///etc/passwd")).rejects.toThrow("http(s)");
@@ -119,16 +133,23 @@ describe("PDF", () => {
 		});
 		const xref = body.length;
 		body += `xref\n0 6\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`;
-		return Buffer.from(`${body}trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`, "latin1");
+		return Buffer.from(
+			`${body}trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`,
+			"latin1",
+		);
 	}
 
 	it("extracts the text of a real PDF", async () => {
 		const text = "Senior Haskell engineer, remote. ".repeat(10).trim();
-		expect(await jobTextFromPdf(pdfWith(text), new UnpdfParser())).toContain("Senior Haskell engineer");
+		expect(await jobTextFromPdf(pdfWith(text), new UnpdfParser())).toContain(
+			"Senior Haskell engineer",
+		);
 	});
 
 	it("explains unreadable and empty PDFs", async () => {
-		await expect(jobTextFromPdf(Buffer.from("not a pdf"), new UnpdfParser())).rejects.toThrow("could not be read");
+		await expect(jobTextFromPdf(Buffer.from("not a pdf"), new UnpdfParser())).rejects.toThrow(
+			"could not be read",
+		);
 		await expect(jobTextFromPdf(pdfWith(""), new UnpdfParser())).rejects.toThrow("scan");
 	});
 
@@ -138,14 +159,19 @@ describe("PDF", () => {
 		const parser = { extractText: () => Promise.reject(new Error("Iterator is not defined")) };
 		await expect(jobTextFromPdf(Buffer.from("x"), parser)).rejects.toThrow("could not be read");
 		expect(warn).toHaveBeenCalledWith(expect.stringContaining("Iterator is not defined"));
-		await expect(jobTextFromPdf(Buffer.from("not a pdf"), new UnpdfParser())).rejects.toThrow("could not be read");
+		await expect(jobTextFromPdf(Buffer.from("not a pdf"), new UnpdfParser())).rejects.toThrow(
+			"could not be read",
+		);
 		expect(warn).toHaveBeenLastCalledWith(expect.stringContaining("Invalid PDF structure"));
 		warn.mockRestore();
 	});
 
 	it("stops a small file that inflates far beyond its size, then reads the next one", async () => {
 		// WHY: anyone can upload, and running out of memory takes the whole server down.
-		const bomb = pdfOf(deflateSync(Buffer.alloc(150 * 1024 * 1024, " ")).toString("latin1"), "/Filter/FlateDecode");
+		const bomb = pdfOf(
+			deflateSync(Buffer.alloc(150 * 1024 * 1024, " ")).toString("latin1"),
+			"/Filter/FlateDecode",
+		);
 		expect(bomb.length).toBeLessThan(1024 * 1024);
 		const parser = new UnpdfParser({ timeoutMs: 9_000, memoryMb: 80 });
 		await expect(parser.extractText(bomb)).rejects.toThrow("80 MB");
@@ -156,7 +182,9 @@ describe("PDF", () => {
 		const slow = pdfWith("hello world ".repeat(200_000));
 		let ticks = 0;
 		const ticker = setInterval(() => ticks++, 10);
-		await expect(new UnpdfParser({ timeoutMs: 300, memoryMb: 1_000 }).extractText(slow)).rejects.toThrow("300 ms");
+		await expect(
+			new UnpdfParser({ timeoutMs: 300, memoryMb: 1_000 }).extractText(slow),
+		).rejects.toThrow("300 ms");
 		clearInterval(ticker);
 		expect(ticks).toBeGreaterThan(10);
 	});

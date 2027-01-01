@@ -1,6 +1,6 @@
 // §4.1 — Subject email verification is a precondition for serving.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../../helpers/server.js";
+import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 describe("§4.1 subject email verification", () => {
 	let server: TestServer;
