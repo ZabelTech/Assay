@@ -36,7 +36,8 @@ export async function jobTextFromUrl(
 		);
 	}
 	if (/application\/pdf/i.test(page.contentType)) return jobTextFromPdf(page.body, parser);
-	const charset = /charset=["']?([\w-]+)/i.exec(page.contentType)?.[1] ?? "utf-8";
+	const charset =
+		/charset=["']?([\w-]+)/i.exec(page.contentType)?.[1] ?? metaCharset(page.body) ?? "utf-8";
 	return checked(
 		htmlToText(decode(page.body, charset)),
 		"This page contains hardly any text. Please save it as a PDF and upload that.",
@@ -47,9 +48,13 @@ export async function jobTextFromUrl(
 export function htmlToText(html: string): string {
 	const { text, jsonLd } = scanHtml(html);
 	for (const json of jsonLd) {
-		const posting = findJobPosting(safeParse(json));
-		// The description field is itself HTML, often entity-encoded.
-		if (posting) return tidy(scanHtml(decodeEntities(strings(posting).join("\n"))).text);
+		try {
+			const posting = findJobPosting(JSON.parse(json));
+			// The description field is itself HTML, often entity-encoded.
+			if (posting) return tidy(scanHtml(decodeEntities(strings(posting).join("\n"))).text);
+		} catch {
+			// Not JSON, or nested deeper than the stack reaches. The visible text is still there.
+		}
 	}
 	return tidy(text);
 }
@@ -57,10 +62,10 @@ export function htmlToText(html: string): string {
 const HIDDEN = new Set(["script", "style", "noscript", "svg", "template"]);
 const BREAKS = /^\/?(br|p|li|h\d|div|tr)$/;
 
-// One forward pass with indexOf. Regexes over a stranger's 5 MB page can go quadratic and would block
-// the whole server.
+// One forward pass. Patterns over a stranger's 5 MB page can go quadratic and would block the whole
+// server, so only literal text is searched in it. Never in a lower-cased copy: some letters grow
+// there, and every position after them would be wrong.
 function scanHtml(html: string): { text: string; jsonLd: string[] } {
-	const lower = html.toLowerCase();
 	const jsonLd: string[] = [];
 	let text = "";
 	let pos = 0;
@@ -72,13 +77,16 @@ function scanHtml(html: string): { text: string; jsonLd: string[] } {
 			break;
 		}
 		text += html.slice(pos, open);
-		const name = /^\/?[a-z][a-z\d]*/.exec(lower.slice(open + 1, open + 20))?.[0] ?? "";
+		const tag = /^\/?[a-z][a-z\d]*/i.exec(html.slice(open + 1, open + 21))?.[0] ?? "";
+		const name = tag.toLowerCase();
 		text += BREAKS.test(name) ? "\n" : " ";
 		pos = close + 1;
 		if (HIDDEN.has(name)) {
-			const end = lower.indexOf(`</${name}`, pos);
-			if (end < 0) break;
-			if (lower.slice(open, close).includes("application/ld+json"))
+			const endTag = new RegExp(`</${name}`, "gi");
+			endTag.lastIndex = pos;
+			const end = endTag.exec(html)?.index;
+			if (end === undefined) break;
+			if (html.slice(open, close).toLowerCase().includes("application/ld+json"))
 				jsonLd.push(html.slice(pos, end));
 			pos = end;
 		}
@@ -127,19 +135,18 @@ function decodeEntities(text: string): string {
 	});
 }
 
+// Browsers look at the first 1,024 bytes too. A page whose meta tag is readable here is not UTF-16,
+// whatever the tag says.
+function metaCharset(body: Buffer): string | undefined {
+	const start = body.toString("latin1", 0, 1024);
+	return /<meta[^>]*charset\s*=\s*["']?(?!utf-16)([\w-]+)/i.exec(start)?.[1];
+}
+
 function decode(body: Buffer, charset: string): string {
 	try {
 		return new TextDecoder(charset).decode(body);
 	} catch {
 		return body.toString("utf8");
-	}
-}
-
-function safeParse(json: string): unknown {
-	try {
-		return JSON.parse(json);
-	} catch {
-		return undefined;
 	}
 }
 
