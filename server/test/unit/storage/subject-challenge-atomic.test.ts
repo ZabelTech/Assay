@@ -1,7 +1,6 @@
-// Subject and endorsement challenge consumption is single-use. The repo must
-// expose CAS semantics: a second consume of the same challenge MUST return
-// undefined even when racing the first one. The pre-fix implementation did a
-// SELECT-then-UPDATE pair, which two concurrent callers could both pass.
+// Subject and endorsement challenge consumption is single-use: a second consume of
+// the same challenge returns undefined. These tests call the repository one after
+// the other in one process, so they do not show what happens when two callers race.
 import { describe, expect, it } from "vitest";
 import { openDatabase } from "../../../src/storage/db.js";
 import { SubjectRepo } from "../../../src/storage/subject.repo.js";

@@ -6,7 +6,7 @@
 // - "Token list returns both active and revoked tokens"
 // - "Default token expiry is 90 days; explicit overrides accepted"
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../../helpers/server.js";
+import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 describe("#7 admin tokens", () => {
 	let server: TestServer;

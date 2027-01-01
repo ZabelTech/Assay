@@ -50,7 +50,9 @@ export function isPublicAddress(address: string): boolean {
 	return globalV6.check(address, "ipv6") && !nonPublicV6.check(address, "ipv6");
 }
 
-export function createPublicFetch(isAllowed: (address: string) => boolean = isPublicAddress): PublicFetch {
+export function createPublicFetch(
+	isAllowed: (address: string) => boolean = isPublicAddress,
+): PublicFetch {
 	const lookup: LookupFunction = (hostname, options, callback) => {
 		dnsLookup(hostname, { ...options, all: true }, (err, found) => {
 			const addresses = (found ?? []) as LookupAddress[];
@@ -98,7 +100,10 @@ export function createPublicFetch(isAllowed: (address: string) => boolean = isPu
 						else chunks.push(chunk);
 					});
 					res.on("end", () =>
-						resolve({ body: Buffer.concat(chunks), contentType: res.headers["content-type"] ?? "" }),
+						resolve({
+							body: Buffer.concat(chunks),
+							contentType: res.headers["content-type"] ?? "",
+						}),
 					);
 					res.on("error", reject);
 				},
@@ -110,7 +115,8 @@ export function createPublicFetch(isAllowed: (address: string) => boolean = isPu
 		let url = new URL(raw);
 		const signal = AbortSignal.timeout(TIMEOUT_MS);
 		for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-			if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("only http(s) links work");
+			if (url.protocol !== "https:" && url.protocol !== "http:")
+				throw new Error("only http(s) links work");
 			const result = await once(url, signal);
 			if (!("redirect" in result)) return result;
 			url = new URL(result.redirect, url);

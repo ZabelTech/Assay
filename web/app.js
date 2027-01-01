@@ -1,7 +1,12 @@
 // Everything from the server is rendered with textContent: job descriptions and model output are
 // untrusted text.
 const $ = (id) => document.getElementById(id);
-const VERDICTS = { met: "Met", partial: "Partly met", no_evidence: "Not shown", conflict: "Conflict" };
+const VERDICTS = {
+	met: "Met",
+	partial: "Partly met",
+	no_evidence: "Not shown",
+	conflict: "Conflict",
+};
 const SECTIONS = ["start", "waiting", "failed", "result"];
 
 function el(tag, className, text) {
@@ -77,10 +82,13 @@ async function openMatch() {
 const level = (score) => (score > 66 ? "high" : score >= 33 ? "mid" : "low");
 
 function showHighscores() {
-	api("/api/highscores").then((jobs) => {
-		$("no-scores").hidden = jobs.length > 0;
-		$("scores").replaceChildren(...jobs.map(scoreItem));
-	}, () => {});
+	api("/api/highscores").then(
+		(jobs) => {
+			$("no-scores").hidden = jobs.length > 0;
+			$("scores").replaceChildren(...jobs.map(scoreItem));
+		},
+		() => {},
+	);
 }
 
 function scoreItem({ id, title, company, score }, index) {
@@ -94,7 +102,11 @@ function scoreItem({ id, title, company, score }, index) {
 	}
 	job.append(name);
 	if (company) job.append(el("span", "", company));
-	item.append(el("span", "rank", index === 0 ? "👑" : index + 1), job, el("span", `points ${level(score)}`, score));
+	item.append(
+		el("span", "rank", index === 0 ? "👑" : index + 1),
+		job,
+		el("span", `points ${level(score)}`, score),
+	);
 	return item;
 }
 
@@ -242,11 +254,14 @@ $("ask").addEventListener("submit", (event) => {
 window.addEventListener("hashchange", openMatch);
 openMatch();
 
-api("/api/profile").then(({ name, headline, ready }) => {
-	if (name) {
-		$("name").textContent = name;
-		document.title = `${name}: send me the PDF`;
-	}
-	$("headline").textContent = headline ?? "";
-	if (!ready) $("job-error").textContent = "Assessments are not available right now.";
-}, () => {});
+api("/api/profile").then(
+	({ name, headline, ready }) => {
+		if (name) {
+			$("name").textContent = name;
+			document.title = `${name}: send me the PDF`;
+		}
+		$("headline").textContent = headline ?? "";
+		if (!ready) $("job-error").textContent = "Assessments are not available right now.";
+	},
+	() => {},
+);

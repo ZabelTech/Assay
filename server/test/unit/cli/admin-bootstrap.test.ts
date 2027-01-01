@@ -1,9 +1,9 @@
 // #7 `cairn admin bootstrap` — provisions the initial admin bearer token and seeds the subject.
 // Acceptance: token printed once, hashed at rest, subject seeded but not auto-verified.
 import { describe, expect, it } from "vitest";
-import { runCli, type CliIO } from "../../../src/cli/index.js";
-import { openDatabase } from "../../../src/storage/db.js";
+import { type CliIO, runCli } from "../../../src/cli/index.js";
 import { AdminTokensRepo } from "../../../src/storage/admin_tokens.repo.js";
+import { openDatabase } from "../../../src/storage/db.js";
 import { SubjectRepo } from "../../../src/storage/subject.repo.js";
 
 function makeIO() {
@@ -25,7 +25,11 @@ describe("#7 cairn admin bootstrap", () => {
 	it("issues an admin token and prints it once", () => {
 		const db = openDatabase(":memory:");
 		const { io, stdout } = makeIO();
-		runCli(["admin", "bootstrap"], { db, io, config: { operatorUrl: "x", dbPath: ":memory:" } as never });
+		runCli(["admin", "bootstrap"], {
+			db,
+			io,
+			config: { operatorUrl: "x", dbPath: ":memory:" } as never,
+		});
 
 		const tokenLine = stdout.find((l) => l.startsWith("admin_token: "));
 		expect(tokenLine).toBeDefined();
@@ -37,7 +41,9 @@ describe("#7 cairn admin bootstrap", () => {
 		expect(repo.check(token)).toBe("valid");
 
 		// SHA-256 hash stored, not the token itself
-		const rows = db.prepare(`SELECT token_hash FROM admin_tokens`).all() as { token_hash: string }[];
+		const rows = db.prepare(`SELECT token_hash FROM admin_tokens`).all() as {
+			token_hash: string;
+		}[];
 		expect(rows[0]!.token_hash).not.toBe(token);
 	});
 
@@ -77,7 +83,11 @@ describe("#7 cairn admin bootstrap", () => {
 		const seen = new Set<string>();
 		for (let i = 0; i < 5; i++) {
 			const { io, stdout } = makeIO();
-			runCli(["admin", "bootstrap"], { db, io, config: { operatorUrl: "x", dbPath: ":memory:" } as never });
+			runCli(["admin", "bootstrap"], {
+				db,
+				io,
+				config: { operatorUrl: "x", dbPath: ":memory:" } as never,
+			});
 			const t = stdout.find((l) => l.startsWith("admin_token: "))!.slice("admin_token: ".length);
 			expect(seen.has(t)).toBe(false);
 			seen.add(t);

@@ -4,7 +4,7 @@ import { openDatabase } from "../../../src/storage/db.js";
 import { IpGuardRepo } from "../../../src/storage/ip_guard.repo.js";
 
 const HOUR = 3_600_000;
-const limits = { matches_per_day: 2, questions_per_day: 1, ban_after_violations: 2, ban_hours: 24 };
+const limits = { matches_per_day: 2, questions_per_day: 1 };
 
 describe("IpGuardRepo", () => {
 	it("frees the daily budget after 24 hours", () => {
@@ -15,20 +15,21 @@ describe("IpGuardRepo", () => {
 
 	it("lifts a ban when it runs out", () => {
 		const guard = new IpGuardRepo(openDatabase(":memory:"), limits);
-		guard.recordViolation("a", 0);
-		expect(guard.activeBan("a", 1)).toBeUndefined();
-		guard.recordViolation("a", 1);
-		expect(guard.activeBan("a", 2)).toBeDefined();
-		expect(guard.activeBan("a", 24 * HOUR + 2)).toBeUndefined();
+		for (let t = 0; t < 9; t++) guard.recordViolation("a", t);
+		expect(guard.activeBan("a", 9)).toBeUndefined();
+		guard.recordViolation("a", 9);
+		expect(guard.activeBan("a", 10)).toBeDefined();
+		expect(guard.activeBan("a", 24 * HOUR + 8)).toBeDefined();
+		expect(guard.activeBan("a", 24 * HOUR + 10)).toBeUndefined();
 	});
 
 	it("does not re-ban on the first violation after a manual unban", () => {
 		const guard = new IpGuardRepo(openDatabase(":memory:"), limits);
-		guard.recordViolation("a", 0);
-		guard.recordViolation("a", 1);
+		for (let t = 0; t < 10; t++) guard.recordViolation("a", t);
+		expect(guard.activeBan("a", 10)).toBeDefined();
 		guard.unban("a");
-		guard.recordViolation("a", 2);
-		expect(guard.activeBan("a", 3)).toBeUndefined();
+		guard.recordViolation("a", 10);
+		expect(guard.activeBan("a", 11)).toBeUndefined();
 	});
 });
 

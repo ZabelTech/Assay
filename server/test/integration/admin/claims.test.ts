@@ -3,8 +3,8 @@
 // Acceptance bullet pinned: "The API rejects `update` on the `value` field of `email_attested`
 // claims; updates to `visibility` and other non-`value` fields are accepted".
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../../helpers/server.js";
 import type { Claim } from "../../../src/domain/types.js";
+import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 function emailAttestedClaim(claim_id: string, subject: string): Claim {
 	return {

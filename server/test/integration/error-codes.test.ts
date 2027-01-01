@@ -1,8 +1,8 @@
 // §10.4 — meta-test: each of -32001..-32009 is producible by some request shape.
 // Guards against the spec drifting from implementation.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../helpers/server.js";
 import { defaultClaims, privateCompensationClaim } from "../fixtures/claims.js";
+import { type TestServer, buildTestServer } from "../helpers/server.js";
 
 describe("§10.4 error codes — each producible", () => {
 	let server: TestServer;

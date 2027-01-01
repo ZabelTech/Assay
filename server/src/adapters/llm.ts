@@ -2,7 +2,8 @@
 // provider. LLM_MODEL picks the model and has no default: model ids age faster than this file.
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
-import type { z } from "zod/v4";
+import type { z } from "zod";
+import type { Config } from "../config.js";
 
 export interface ChatMessage {
 	role: "user" | "assistant";
@@ -33,7 +34,9 @@ export class AnthropicLlm implements Llm {
 		this.client = new Anthropic({ apiKey, timeout: TIMEOUT_MS });
 	}
 
-	async json<T extends z.ZodType>(req: { system: string; user: string; schema: T }): Promise<z.infer<T>> {
+	async json<T extends z.ZodType>(req: { system: string; user: string; schema: T }): Promise<
+		z.infer<T>
+	> {
 		const attempt = async (): Promise<z.infer<T> | undefined> => {
 			try {
 				const res = await this.client.messages.parse({
@@ -85,7 +88,6 @@ function cached(text: string): Anthropic.TextBlockParam[] {
 	return [{ type: "text", text, cache_control: { type: "ephemeral" } }];
 }
 
-export function selectLlm(env: NodeJS.ProcessEnv = process.env): Llm | undefined {
-	if (!env.ANTHROPIC_API_KEY || !env.LLM_MODEL) return undefined;
-	return new AnthropicLlm(env.ANTHROPIC_API_KEY, env.LLM_MODEL, (env.LLM_EFFORT || undefined) as Effort);
+export function selectLlm({ apiKey, model, effort }: Config["llm"]): Llm | undefined {
+	return apiKey && model ? new AnthropicLlm(apiKey, model, effort) : undefined;
 }
