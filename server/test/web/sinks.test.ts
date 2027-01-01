@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 const ROOT = new URL("../../../", import.meta.url);
 const files = (dir: string, pattern: RegExp) =>
-	readdirSync(new URL(dir, ROOT), { recursive: true })
+	(readdirSync(new URL(dir, ROOT), { recursive: true }) as string[])
 		.filter((name) => pattern.test(name))
 		.map((name) => `${dir}${name}`);
 const read = (path: string) => readFileSync(new URL(path, ROOT), "utf8");

@@ -9,7 +9,7 @@ const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 interface PageRequest {
 	method?: string;
-	headers?: HeadersInit;
+	headers?: RequestInit["headers"];
 	body?: string | Iterable<[string, unknown]>;
 	signal?: AbortSignal;
 }

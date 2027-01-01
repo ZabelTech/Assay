@@ -32,6 +32,8 @@ async function api(path, options) {
 	return body;
 }
 
+const webLink = (url) => (typeof url === "string" && /^https?:\/\//i.test(url) ? url : undefined);
+
 function showFailure(message) {
 	$("failure").textContent = message;
 	show("failed");
@@ -114,7 +116,9 @@ function showSource({ kind, url, text }) {
 	const link = $("source-link");
 	link.hidden = kind !== "url";
 	if (kind === "url") {
-		link.href = url;
+		const href = webLink(url);
+		if (href) link.href = href;
+		else link.removeAttribute("href");
 		link.textContent = url;
 	}
 	$("source-text").hidden = kind === "url";
