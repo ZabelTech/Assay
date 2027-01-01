@@ -111,16 +111,21 @@ describe("AnthropicLlm", () => {
 	it.each(["json", "text"] as const)("gives up a %s request when its signal ends", async (kind) => {
 		// WHY: the deadline of an assessment is only as good as the request that obeys it.
 		replies = ["hang", "hang", "hang"];
-		const signal = AbortSignal.timeout(50);
-		const call =
+		const deadline = new AbortController();
+		const { signal } = deadline;
+		const call = (
 			kind === "json"
 				? llm().json({ ...ask, signal })
-				: llm().text({ system: "s", messages: [{ role: "user", content: "q" }], signal });
+				: llm().text({ system: "s", messages: [{ role: "user", content: "q" }], signal })
+		).then(
+			() => "answered",
+			() => "gave up",
+		);
+		// A deadline that ends before the request has arrived would show nothing.
+		await vi.waitFor(() => expect(requests).toHaveLength(1), 5_000);
+		deadline.abort();
 		const outcome = await Promise.race([
-			call.then(
-				() => "answered",
-				() => "gave up",
-			),
+			call,
 			// Only ends a broken run.
 			new Promise((r) => setTimeout(r, 2_000, "still waiting").unref()),
 		]);
