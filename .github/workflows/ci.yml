@@ -63,6 +63,7 @@ jobs:
           context: .
           load: true
           tags: assay:ci
+          build-args: GIT_SHA=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Start the image and ask it the smoke questions
@@ -70,8 +71,10 @@ jobs:
           docker run --detach --name assay-ci --publish 127.0.0.1:3000:3000 \
             --env SUBJECT=smoke@example.com assay:ci
           node server/test/smoke.mjs --url http://127.0.0.1:3000
-          docker exec assay-ci node server/dist/cli/index.js ban add 203.0.113.9 --hours 1
-          docker exec assay-ci node server/dist/cli/index.js ban list | grep --fixed-strings 203.0.113.9
+          docker exec assay-ci cairn ban add 203.0.113.9 --hours 1
+          docker exec assay-ci cairn ban list | grep --fixed-strings 203.0.113.9
+      - name: Check the user, the commit and the stop of the image
+        run: node server/test/container-check.mjs --image assay:ci --commit ${{ github.sha }}
       - name: Container log
         if: always()
         run: docker logs assay-ci
