@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Attestation, Claim } from "../../../src/domain/types.js";
 import { ClaimsRepo, encodeCursor } from "../../../src/storage/claims.repo.js";
 import { openDatabase } from "../../../src/storage/db.js";
+import { emailAttestedEndorsement } from "../../fixtures/claims.js";
 
 const OLD = "old@example.com";
 const NEW = "new@example.com";
@@ -22,22 +23,9 @@ function claim(claim_id: string, over: Partial<Claim> = {}): Claim {
 	};
 }
 
-const endorsed: Attestation = {
-	level: "email_attested",
-	endorser_email_domain: "example.org",
-	verification: {
-		verification_id: "ver_invented",
-		verified_at: "2030-01-01T00:00:00.000Z",
-		verifier_url: "https://verifier.example.org",
-		verifier_is_subject_host: true,
-		challenge_method: "click_through_link",
-		payload_hash: "invented",
-	},
-};
-
 const derived: Attestation = {
 	level: "derived",
-	derived_by: "invented",
+	derived_by: "https://example.org",
 	derived_at: "2030-01-01T00:00:00.000Z",
 	method: "invented",
 	derived_from: ["c_self"],
@@ -50,8 +38,20 @@ describe("ClaimsRepo.rewriteSelfAttestedSubject", () => {
 		const db = openDatabase(":memory:");
 		const repo = new ClaimsRepo(db);
 		repo.insert(claim("c_self"));
-		repo.insert(claim("c_endorsed", { attestation: endorsed }));
-		repo.insert(claim("c_derived", { attestation: derived }));
+		repo.insert(claim("c_endorsed", { attestation: emailAttestedEndorsement.attestation }));
+		// Earlier writers could persist a derived claim. A subject change must skip that row.
+		const legacy = claim("c_derived", { attestation: derived });
+		db.prepare(
+			"INSERT INTO claims (claim_id, subject, type, visibility, created_at, updated_at, body) VALUES (?, ?, ?, ?, ?, ?, ?)",
+		).run(
+			legacy.claim_id,
+			legacy.subject,
+			legacy.type,
+			legacy.visibility,
+			legacy.created_at,
+			legacy.updated_at,
+			JSON.stringify(legacy),
+		);
 		repo.insert(claim("c_other", { subject: "other@example.com" }));
 
 		expect(repo.rewriteSelfAttestedSubject(OLD, NEW)).toBe(1);
@@ -82,7 +82,7 @@ describe("ClaimsRepo.rewriteSelfAttestedSubject", () => {
 		repo.insert(claim("c_one"));
 		repo.insert(claim("c_two"));
 		db.exec(
-			"CREATE TRIGGER refuse BEFORE UPDATE ON claims WHEN OLD.claim_id = 'c_two' BEGIN SELECT RAISE(ABORT, 'invented failure'); END",
+			"CREATE TRIGGER refuse BEFORE INSERT ON claims WHEN NEW.claim_id = 'c_two' BEGIN SELECT RAISE(ABORT, 'invented failure'); END",
 		);
 
 		expect(() => repo.rewriteSelfAttestedSubject(OLD, NEW)).toThrow("invented failure");
@@ -107,8 +107,8 @@ describe("ClaimsRepo deletion", () => {
 		// WHY: a partly removed set of endorsements would still be served as current.
 		const db = openDatabase(":memory:");
 		const repo = new ClaimsRepo(db);
-		repo.insert(claim("c_one", { attestation: endorsed }));
-		repo.insert(claim("c_two", { attestation: endorsed }));
+		repo.insert(claim("c_one", { attestation: emailAttestedEndorsement.attestation }));
+		repo.insert(claim("c_two", { attestation: emailAttestedEndorsement.attestation }));
 		db.exec(
 			"CREATE TRIGGER refuse BEFORE DELETE ON claims WHEN OLD.claim_id = 'c_two' BEGIN SELECT RAISE(ABORT, 'invented failure'); END",
 		);
@@ -122,8 +122,8 @@ describe("ClaimsRepo deletion", () => {
 describe("ClaimsRepo.insert", () => {
 	// The text is ASCII, so the length of the serialised claim is also its size in bytes.
 	function claimOfSize(size: number): Claim {
-		const empty = JSON.stringify(claim("c_big", { value: { text: "" } })).length;
-		return claim("c_big", { value: { text: "x".repeat(size - empty) } });
+		const empty = JSON.stringify(claim("c_big", { value: { name: "" } })).length;
+		return claim("c_big", { value: { name: "x".repeat(size - empty) } });
 	}
 
 	it("stores a claim of exactly 64 KiB and refuses one byte more", () => {

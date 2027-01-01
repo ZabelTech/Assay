@@ -14,6 +14,7 @@ import { IpGuardRepo } from "../../../src/storage/ip_guard.repo.js";
 import { MatchesRepo } from "../../../src/storage/matches.repo.js";
 import { SubjectRepo } from "../../../src/storage/subject.repo.js";
 import { TokensRepo } from "../../../src/storage/tokens.repo.js";
+import { emailAttestedEndorsement } from "../../fixtures/claims.js";
 import { tableRows } from "../../helpers/schema.js";
 
 const KEY = "key_m";
@@ -188,16 +189,17 @@ describe("ClaimsRepo by claim_id", () => {
 describe("ClaimsRepo.rewriteSelfAttestedSubject", () => {
 	it("by subject rewrites the claims of that address alone", () => {
 		const repo = new ClaimsRepo(db);
-		for (const subject of ROWS) repo.insert(claim(`clm of ${subject}`, { subject }));
+		const email = (key: string) => `${key}@example.com`;
+		for (const key of ROWS) repo.insert(claim(`clm of ${key}`, { subject: email(key) }));
 		const before = tableRows(db);
 		for (const absent of ABSENT) {
-			expect(repo.rewriteSelfAttestedSubject(absent, "new@example.com"), absent).toBe(0);
+			expect(repo.rewriteSelfAttestedSubject(email(absent), "new@example.com"), absent).toBe(0);
 		}
 		expect(tableRows(db)).toEqual(before);
 
-		expect(repo.rewriteSelfAttestedSubject(KEY, "new@example.com")).toBe(1);
+		expect(repo.rewriteSelfAttestedSubject(email(KEY), "new@example.com")).toBe(1);
 		expect(repo.get(`clm of ${KEY}`)?.subject).toBe("new@example.com");
-		for (const other of OTHERS) expect(repo.get(`clm of ${other}`)?.subject).toBe(other);
+		for (const other of OTHERS) expect(repo.get(`clm of ${other}`)?.subject).toBe(email(other));
 	});
 
 	it("writes each claim back by its claim_id and to no other row", () => {
@@ -217,7 +219,7 @@ describe("ClaimsRepo.deleteByAttestationLevel", () => {
 	it("removes each matching claim by its claim_id and no other row", () => {
 		const repo = new ClaimsRepo(db);
 		for (const id of OTHERS) repo.insert(claim(id));
-		repo.insert(claim(KEY, { attestation: { level: "email_attested" } as Claim["attestation"] }));
+		repo.insert(claim(KEY, { attestation: emailAttestedEndorsement.attestation }));
 
 		expectOthersUntouched("claims", "claim_id", () => {
 			expect(repo.deleteByAttestationLevel("email_attested")).toBe(1);
@@ -231,27 +233,37 @@ describe("ClaimsRepo.list", () => {
 
 	it("by type lists the claims of that type alone", () => {
 		const repo = new ClaimsRepo(db);
-		for (const type of ROWS) repo.insert(claim(`clm of ${type}`, { type: type as Claim["type"] }));
+		for (const key of ROWS) repo.insert(claim(`clm of ${key}`, { type: `x:${key}` }));
 
-		expect(ids(repo.list({ type: KEY }))).toEqual([`clm of ${KEY}`]);
-		for (const absent of ABSENT) expect(repo.list({ type: absent }), absent).toEqual([]);
+		expect(ids(repo.list({ type: `x:${KEY}` }))).toEqual([`clm of ${KEY}`]);
+		for (const absent of ABSENT) expect(repo.list({ type: `x:${absent}` }), absent).toEqual([]);
 	});
 
 	it("after a cursor, by created_at, continues within that exact instant alone", () => {
 		// The cursor comes from the reader, so its time may be anything.
 		const repo = new ClaimsRepo(db);
 		const at = (claim_id: string, created_at: string) => claim(claim_id, { created_at });
-		const here = "2030-01-02T00:00:00Z";
+		const here = "2030-01-02T00:00:00.000Z";
 		for (const c of [
 			at("clm_z_earlier", "2030-01-01T00:00:00Z"),
 			at("clm_a", here),
 			at("clm_m", here),
 			at("clm_z", here),
-			at("clm_z_other_case", here.toLowerCase()),
 			at("clm_later", "2030-01-03T00:00:00Z"),
 		]) {
 			repo.insert(c);
 		}
+		// A stored timestamp from before validation can still differ in spelling.
+		const legacy = at("clm_z_other_case", here.toLowerCase());
+		insert("claims", {
+			claim_id: legacy.claim_id,
+			subject: legacy.subject,
+			type: legacy.type,
+			visibility: legacy.visibility,
+			created_at: legacy.created_at,
+			updated_at: legacy.updated_at,
+			body: JSON.stringify(legacy),
+		});
 		const following = (created_at: string) =>
 			ids(repo.list({ cursor: encodeCursor(at("clm_m", created_at)) }));
 
