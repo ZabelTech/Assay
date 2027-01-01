@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from "vitest";
 import type { Claim, Visibility } from "../../../src/domain/types.js";
 import type { MatchResult } from "../../../src/match/evaluate.js";
+import { ClaimsRepo } from "../../../src/storage/claims.repo.js";
 import { MatchesRepo } from "../../../src/storage/matches.repo.js";
 import { JOB, finished, submit } from "../../helpers/match.js";
 import { applyThrough, databaseBefore } from "../../helpers/schema.js";
@@ -435,16 +436,15 @@ it("backfills only finished matches and keeps them subject to later claim change
 	const step = "match-used-claims";
 	const db = databaseBefore(step);
 	try {
-		const putClaim = db.prepare(
-			"INSERT INTO claims (claim_id, subject, type, visibility, created_at, updated_at, body) VALUES (?, 'alice@example.com', 'narrative', ?, ?, ?, '{}')",
-		);
+		const claims = new ClaimsRepo(db);
 		for (const [id, visibility] of [
 			["z", "public"],
 			["a", "permissioned"],
 			["b", "confidential"],
 			["p", "private"],
-		])
-			putClaim.run(id, visibility, AT, AT);
+		] as const) {
+			claims.insert(claim(id, visibility));
+		}
 		const putMatch = db.prepare(
 			"INSERT INTO matches (match_id, created_at, status, result_json, job_text) VALUES (?, ?, ?, ?, 'Invented job.')",
 		);
@@ -470,7 +470,7 @@ it("backfills only finished matches and keeps them subject to later claim change
 			now: () => Date.parse(AT),
 		});
 		expect(repo.getPublic("public-old")).toBeDefined();
-		db.exec("UPDATE claims SET visibility = 'private' WHERE claim_id = 'z'");
+		claims.update("z", (current) => ({ ...current, visibility: "private" }));
 		expect(repo.getPublic("public-old")).toBeUndefined();
 	} finally {
 		db.close();
