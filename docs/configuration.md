@@ -2,7 +2,7 @@
 
 The server and the `cairn` command line read their settings from environment variables, and `server/src/config.ts` is the only file that reads them. A value that breaks a rule stops the start with one line per setting; the line names the setting and never shows the value. A test keeps this table equal to the settings in that file.
 
-An empty value means unset for free text, mail addresses, `LLM_EFFORT`, `CORS_ORIGINS` and `GIT_SHA`. For every other setting an empty value is refused.
+An empty value means unset for free text, mail addresses, `LLM_EFFORT`, `CORS_ORIGINS`, `GIT_SHA` and `OLD_HOSTS`. For every other setting an empty value is refused.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -12,6 +12,7 @@ An empty value means unset for free text, mail addresses, `LLM_EFFORT`, `CORS_OR
 | `DB_PATH` | `/data/cairn.db` | Path of the SQLite file. The default fits the container. The folder has to exist. |
 | `SUBJECT` | unset | Mail address of the candidate. The server needs it to start, the command line does not. It names the subject of a new database; after that the stored address counts. |
 | `OPERATOR_URL` | `http://localhost:3000` | Public address of this server: http or https, no path. Share links and mail links start with it. |
+| `OLD_HOSTS` | unset | Comma-separated lowercase host names this server used before. Use bare names without a scheme, port or path. Invalid names and the host of `OPERATOR_URL` prevent startup. Requests on these hosts receive a 308 redirect to the same path and query at `OPERATOR_URL`. The `/healthz` route remains available on every host. Tokens in the link survive the redirect. Clients may drop the `Authorization` header when the host changes, so give token holders the new address. |
 | `OPERATOR_TYPE` | `self_hosted` | One of `hosted`, `self_hosted`, `experimental`. The resource `cairn://server_info` reports it. |
 | `MAILER` | `off` | `off` sends no mail, and a request that needs a mail fails. `smtp` sends through `SMTP_HOST`. |
 | `SMTP_HOST` | unset | Mail server. Required when `MAILER` is `smtp`. |
