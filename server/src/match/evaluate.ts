@@ -9,7 +9,7 @@ import { z } from "zod";
 import type { CallOptions, ChatMessage, Llm } from "../adapters/llm.js";
 import type { Claim } from "../domain/types.js";
 import { quotesPermissioned, scoringEvidence, shareableEvidence } from "./disclosure.js";
-import { CATEGORIES, type Category, type JudgedRequirement, scoreOf } from "./score.js";
+import { CATEGORIES, type Category, type JudgedRequirement, bandOf, scoreOf } from "./score.js";
 
 export interface MatchResult {
 	title: string;
@@ -164,12 +164,13 @@ ${UNTRUSTED}`;
 
 // The score decides the tone, not the model.
 function toneFor(overall: number): string {
-	if (overall > 66) {
+	const band = bandOf(overall);
+	if (band === "pitch") {
 		return `Tone: a pitch. This is a strong match, so win the recruiter over. Open with the best argument, tie proven strengths to what this employer is trying to achieve, and show what they would gain.
 Be clearly partial, but never untrue: name gaps and conflicts briefly and with confidence, and never present
 an unmet requirement as met.`;
 	}
-	if (overall >= 33) {
+	if (band === "neutral") {
 		return `Tone: neutral. This is a mixed match. Weigh strengths and gaps evenly, sell nothing, and leave the
 conclusion to the recruiter.`;
 	}
@@ -186,7 +187,7 @@ function achievementsFor(overall: number, claims: Claim[]): string {
 		(c) => c.visibility === "public" && c.value.scope === ACHIEVEMENT_SCOPE,
 	);
 	// Asking for more than there are would invite invention.
-	if (overall > 66 && open.length >= MIN_ACHIEVEMENTS) {
+	if (bandOf(overall) === "pitch" && open.length >= MIN_ACHIEVEMENTS) {
 		return `Personal achievements: this is mandatory. Weave a handful of the open entries with the scope
 "${ACHIEVEMENT_SCOPE}" into the text, at least ${MIN_ACHIEVEMENTS} different ones, with at least one in the summary. Pick those that
 suit this job and tie each to a point you are making, so that it reads as character and not as a list. Give

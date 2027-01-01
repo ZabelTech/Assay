@@ -34,3 +34,14 @@ export function scoreOf(requirements: JudgedRequirement[]): number | null {
 	// order never changes.
 	return Math.round(share * share * (3 - 2 * share) * 100);
 }
+
+// Product constants. The page states both numbers and uses them to colour scores.
+export const PITCH_ABOVE = 66;
+export const NEUTRAL_FROM = 33;
+
+export type Band = "pitch" | "neutral" | "no";
+
+export function bandOf(overall: number): Band {
+	if (overall > PITCH_ABOVE) return "pitch";
+	return overall >= NEUTRAL_FROM ? "neutral" : "no";
+}
