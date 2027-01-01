@@ -3,7 +3,6 @@
 // caller-overridable up to MAX_EXPIRY_MS in the future.
 import type { Hono } from "hono";
 import { CairnError } from "../domain/errors.js";
-import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
 import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
 import type { TokensRepo } from "../storage/tokens.repo.js";
@@ -12,7 +11,6 @@ import { readJsonObject } from "./body.js";
 
 export interface AdminTokenDeps {
 	adminTokens: AdminTokensRepo;
-	adminAudit: AdminAuditRepo;
 	subjects: SubjectRepo;
 	tokens: TokensRepo;
 }
@@ -24,7 +22,7 @@ const NINETY_DAYS_MS = 90 * 86400_000;
 export const MAX_EXPIRY_MS = 365 * 86400_000;
 
 export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
-	const admin = requireAdmin(deps.adminTokens);
+	const admin = requireAdmin(deps);
 
 	const requireVerifiedSubject = (): void => {
 		const current = deps.subjects.currentSubject();
@@ -67,7 +65,7 @@ export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
 			audience_hint: body.audience_hint,
 			purpose: body.purpose,
 		});
-		deps.adminAudit.record({
+		c.var.audit({
 			action: "token.issue",
 			target: token_id,
 			details: {
@@ -98,7 +96,7 @@ export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
 		// or was already-succeeded.
 		const token_id = c.req.param("token_id");
 		deps.tokens.revoke(token_id);
-		deps.adminAudit.record({ action: "token.revoke", target: token_id });
+		c.var.audit({ action: "token.revoke", target: token_id });
 		return c.body(null, 204);
 	});
 }

@@ -22,7 +22,7 @@ export interface AdminEndorsementDeps {
 }
 
 export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDeps): void {
-	const admin = requireAdmin(deps.adminTokens);
+	const admin = requireAdmin(deps);
 
 	const requireVerifiedSubject = (): void => {
 		const current = deps.subjects.currentSubject();
@@ -45,6 +45,7 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
 		if (!result.ok) {
 			throw new CairnError("malformed_input", "endorser_email and value required");
 		}
+		c.var.audit({ action: "endorsement.solicit", target: result.solicitation_id });
 		return c.json(result, 202);
 	});
 
@@ -80,6 +81,7 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
 			subject: `Confirm endorsement for ${currentSubject} (reminder)`,
 			body: `Reminder: you have been asked to endorse ${currentSubject}.\n\nConfirm: ${link}\n`,
 		});
+		c.var.audit({ action: "endorsement.resolicit", target: id });
 		return c.json({ ok: true }, 202);
 	});
 
@@ -88,7 +90,8 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
 	app.get("/admin/api/endorsement/complete", (c) => {
 		const challenge = c.req.query("challenge");
 		const discloseLocal = c.req.query("disclose_local") === "1";
-		const ok = handleEndorsementComplete(deps, { challenge, discloseLocal });
-		return c.json({ ok }, ok ? 200 : 400);
+		const claim_id = handleEndorsementComplete(deps, { challenge, discloseLocal });
+		if (claim_id) c.var.audit({ action: "endorsement.complete", target: claim_id });
+		return c.json({ ok: Boolean(claim_id) }, claim_id ? 200 : 400);
 	});
 }

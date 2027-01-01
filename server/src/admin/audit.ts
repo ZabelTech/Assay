@@ -18,7 +18,7 @@ export interface AdminAuditDeps {
 }
 
 export function mountAdminAuditRoutes(app: Hono, deps: AdminAuditDeps): void {
-	const admin = requireAdmin(deps.adminTokens);
+	const admin = requireAdmin(deps);
 
 	app.get("/admin/api/audit", admin, (c) => {
 		const entries = deps.audit.list({

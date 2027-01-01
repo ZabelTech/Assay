@@ -15,7 +15,7 @@ export interface AdminCvDeps {
 }
 
 export function mountAdminCvRoutes(app: Hono, deps: AdminCvDeps): void {
-	const admin = requireAdmin(deps.adminTokens);
+	const admin = requireAdmin(deps);
 
 	app.post("/admin/api/cv/compose", admin, async (c) => {
 		const { job_description } = await readJsonObject(c);

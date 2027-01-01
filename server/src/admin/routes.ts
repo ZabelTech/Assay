@@ -2,8 +2,12 @@
 // on every path except the completion endpoints in OPEN_ADMIN_ROUTES.
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { routePath } from "hono/route";
 import type { Mailer } from "../adapters/mailer.js";
 import { CairnError } from "../domain/errors.js";
+import { clientIp } from "../mcp/client_ip.js";
+import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
+import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import { type AdminAuditDeps, mountAdminAuditRoutes } from "./audit.js";
 import { requireAdmin } from "./auth.js";
 import { type AdminClaimDeps, mountAdminClaimRoutes } from "./claims.js";
@@ -12,9 +16,18 @@ import { type AdminEndorsementDeps, mountAdminEndorsementRoutes } from "./endors
 import { type AdminSubjectDeps, mountAdminSubjectRoutes } from "./subject.js";
 import { type AdminTokenDeps, mountAdminTokenRoutes } from "./tokens.js";
 
+// What this file itself reads: the gate, the audit writer and the clock.
+interface AdminDoorDeps {
+	adminTokens: AdminTokensRepo;
+	adminAudit: AdminAuditRepo;
+	clientIpHeader?: string;
+	now: () => number;
+}
+
 // Each module names what it reads, and the app's deps object has to satisfy all of them.
 export type AdminRouteDeps = Omit<
-	AdminSubjectDeps &
+	AdminDoorDeps &
+		AdminSubjectDeps &
 		AdminClaimDeps &
 		AdminEndorsementDeps &
 		AdminTokenDeps &
@@ -40,10 +53,15 @@ export const OPEN_ADMIN_ROUTES: ReadonlySet<string> = new Set([
 	"GET /admin/api/endorsement/complete",
 ]);
 
+// A POST that stores nothing leaves no audit row. Every other method than GET and HEAD does. The
+// reason for each entry stands in server/test/integration/admin/audit-writer.test.ts and must be
+// added there too.
+const READ_ONLY_POSTS: ReadonlySet<string> = new Set(["POST /admin/api/cv/compose"]);
+
 export const ADMIN_MAX_BODY_BYTES = 128 * 1024;
 
 export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
-	const admin = requireAdmin(deps.adminTokens);
+	const admin = requireAdmin(deps);
 	const mailDeps = { ...deps, mailer: deps.mailer ?? MAIL_OFF };
 
 	// In front of every route. The match is exact, so a spelling nobody listed needs the token.
@@ -62,6 +80,32 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 			},
 		}),
 	);
+
+	// The one place that writes admin_audit for a request. A handler names what it did with
+	// c.var.audit(...); a request with the admin token that may have changed something and named
+	// nothing gets a row from its method and route. What the gate (401) or the limit (413) refused
+	// never gets here.
+	app.use("/admin/api/*", async (c, next) => {
+		const tokenId = c.get("adminTokenId");
+		// Who: only for a request that carried the admin token. The address of somebody who
+		// clicked a mailed link is not kept.
+		const who = tokenId ? { token_id: tokenId, ip: clientIp(c, deps.clientIpHeader) } : {};
+		let named = false;
+		c.set("audit", (record) => {
+			named = true;
+			deps.adminAudit.record({ ...record, details: { ...record.details, ...who } });
+		});
+		await next();
+		// Also reached when the handler threw: the status is then what the error handler answered.
+		const action = `${c.req.method} ${routePath(c, -1)}`;
+		const reads = c.req.method === "GET" || c.req.method === "HEAD" || READ_ONLY_POSTS.has(action);
+		if (named || !tokenId || reads) return;
+		deps.adminAudit.record({
+			action,
+			target: c.req.path,
+			details: { status: c.res.status, ...who },
+		});
+	});
 
 	app.get("/admin/api/whoami", admin, (c) => {
 		const current = deps.subjects.currentSubject();

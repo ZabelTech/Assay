@@ -37,16 +37,17 @@ export async function handleEndorsementStart(
 	return { ok: true, solicitation_id };
 }
 
+// Returns the id of the new claim, or undefined when nothing was completed.
 export function handleEndorsementComplete(
 	deps: EndorserDeps,
 	input: { challenge?: string; discloseLocal?: boolean },
-): boolean {
-	if (!input.challenge) return false;
+): string | undefined {
+	if (!input.challenge) return undefined;
 	const consumed = deps.subjects.consumeEndorsementChallenge(input.challenge);
-	if (!consumed) return false;
+	if (!consumed) return undefined;
 
 	const [local, domain] = consumed.endorser_email.split("@");
-	if (!local || !domain) return false;
+	if (!local || !domain) return undefined;
 	const value = consumed.value as Record<string, unknown>;
 	const claim_id = `clm_endorsement_${randomBytes(6).toString("hex")}`;
 	const payload_hash = `sha256:${canonicalizeForHash(value)}`;
@@ -82,7 +83,7 @@ export function handleEndorsementComplete(
 		updated_at: now,
 	};
 	deps.claims.insert(claim);
-	return true;
+	return claim_id;
 }
 
 // Canonicalization for payload_hash. RFC 8785-style: deterministic key sort, no whitespace.
