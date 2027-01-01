@@ -8,24 +8,17 @@ import type { Hono } from "hono";
 import { CairnError } from "../domain/errors.js";
 import type { Claim, Visibility } from "../domain/types.js";
 import { parseClaim } from "../domain/validators.js";
-import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
-import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
-import { requireAdmin } from "./auth.js";
 import { readJsonObject } from "./body.js";
 
 export interface AdminClaimDeps {
 	claims: ClaimsRepo;
 	subjects: SubjectRepo;
-	adminTokens: AdminTokensRepo;
-	adminAudit: AdminAuditRepo;
 }
 
 export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
-	const admin = requireAdmin(deps.adminTokens);
-
-	app.post("/admin/api/claims", admin, async (c) => {
+	app.post("/admin/api/claims", async (c) => {
 		const body = await readJsonObject(c);
 		const type = body.type;
 		const value = body.value;
@@ -63,7 +56,7 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
 			throw new CairnError("malformed_input", err instanceof Error ? err.message : String(err));
 		}
 		deps.claims.insert(claim);
-		deps.adminAudit.record({
+		c.var.audit({
 			action: "claim.create",
 			target: claim.claim_id,
 			details: { type: claim.type, visibility: claim.visibility },
@@ -71,7 +64,7 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
 		return c.json({ claim }, 201);
 	});
 
-	app.get("/admin/api/claims", admin, (c) => {
+	app.get("/admin/api/claims", (c) => {
 		const type = c.req.query("type") ?? undefined;
 		const rawLimit = c.req.query("limit");
 		const limit = rawLimit === undefined ? undefined : Number(rawLimit);
@@ -80,13 +73,13 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
 		return c.json({ claims });
 	});
 
-	app.get("/admin/api/claims/:claim_id", admin, (c) => {
+	app.get("/admin/api/claims/:claim_id", (c) => {
 		const claim = deps.claims.get(c.req.param("claim_id"));
 		if (!claim) throw new CairnError("claim_not_found", "claim not found");
 		return c.json({ claim });
 	});
 
-	app.put("/admin/api/claims/:claim_id", admin, async (c) => {
+	app.put("/admin/api/claims/:claim_id", async (c) => {
 		const id = c.req.param("claim_id");
 		const existing = deps.claims.get(id);
 		if (!existing) throw new CairnError("claim_not_found", "claim not found");
@@ -122,7 +115,7 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
 			}
 		}
 		deps.claims.insert(updated); // insert is upsert (INSERT OR REPLACE).
-		deps.adminAudit.record({
+		c.var.audit({
 			action: "claim.update",
 			target: updated.claim_id,
 			details: { type: updated.type, visibility: updated.visibility, value_changed: valueTouched },
@@ -130,11 +123,11 @@ export function mountAdminClaimRoutes(app: Hono, deps: AdminClaimDeps): void {
 		return c.json({ claim: updated });
 	});
 
-	app.delete("/admin/api/claims/:claim_id", admin, (c) => {
+	app.delete("/admin/api/claims/:claim_id", (c) => {
 		const id = c.req.param("claim_id");
 		const ok = deps.claims.delete(id);
 		if (!ok) throw new CairnError("claim_not_found", "claim not found");
-		deps.adminAudit.record({ action: "claim.delete", target: id });
+		c.var.audit({ action: "claim.delete", target: id });
 		return c.body(null, 204);
 	});
 }

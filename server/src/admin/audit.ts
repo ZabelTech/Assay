@@ -5,35 +5,52 @@
 //   - GET /admin/api/audit        — the MCP request log (tool calls, claim_ids_returned).
 //   - GET /admin/api/admin_audit  — the candidate's own control-plane actions
 //                                   (token issue/revoke, claim CRUD, etc.).
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
+import { CairnError } from "../domain/errors.js";
 import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
-import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { AuditRepo } from "../storage/audit.repo.js";
-import { requireAdmin } from "./auth.js";
 
 export interface AdminAuditDeps {
-	adminTokens: AdminTokensRepo;
 	audit: AuditRepo;
 	adminAudit: AdminAuditRepo;
 }
 
-export function mountAdminAuditRoutes(app: Hono, deps: AdminAuditDeps): void {
-	const admin = requireAdmin(deps.adminTokens);
+const PAGE_DEFAULT = 100;
+const PAGE_MAX = 1000;
 
-	app.get("/admin/api/audit", admin, (c) => {
-		const entries = deps.audit.list({
-			token_id: c.req.query("token_id"),
-			since: c.req.query("since"),
-			tool: c.req.query("tool"),
-		});
-		return c.json({ entries });
+function pageParams(c: Context): { limit: number; cursor?: number } {
+	const rawLimit = c.req.query("limit") ?? String(PAGE_DEFAULT);
+	const limit = /^[0-9]+$/.test(rawLimit) ? Number(rawLimit) : 0;
+	if (limit < 1 || limit > PAGE_MAX) {
+		throw new CairnError("malformed_input", `limit must be a whole number from 1 to ${PAGE_MAX}`);
+	}
+	const rawCursor = c.req.query("cursor");
+	if (rawCursor === undefined) return { limit };
+	if (!/^[0-9]{1,15}$/.test(rawCursor)) {
+		throw new CairnError("malformed_input", "cursor is not one this server issued");
+	}
+	return { limit, cursor: Number(rawCursor) };
+}
+
+export function mountAdminAuditRoutes(app: Hono, deps: AdminAuditDeps): void {
+	app.get("/admin/api/audit", (c) => {
+		return c.json(
+			deps.audit.page({
+				...pageParams(c),
+				token_id: c.req.query("token_id"),
+				since: c.req.query("since"),
+				tool: c.req.query("tool"),
+			}),
+		);
 	});
 
-	app.get("/admin/api/admin_audit", admin, (c) => {
-		const entries = deps.adminAudit.list({
-			action: c.req.query("action"),
-			since: c.req.query("since"),
-		});
-		return c.json({ entries });
+	app.get("/admin/api/admin_audit", (c) => {
+		return c.json(
+			deps.adminAudit.page({
+				...pageParams(c),
+				action: c.req.query("action"),
+				since: c.req.query("since"),
+			}),
+		);
 	});
 }
