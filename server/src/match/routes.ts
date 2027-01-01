@@ -1,6 +1,6 @@
 // The open recruiter page: submit a job description, read the assessment, ask follow-up questions.
 import { readFileSync } from "node:fs";
-import type { Context, Hono } from "hono";
+import type { Context, Hono, MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { Llm } from "../adapters/llm.js";
 import type { PdfParser } from "../adapters/pdf_parser.js";
@@ -32,6 +32,10 @@ export interface MatchRouteDeps {
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const MAX_QUESTION_CHARS = 1000;
 const MAX_QUESTIONS_PER_MATCH = 30;
+// Submissions between "let in" and "assessment ended". Each holds an upload of up to 5 MB. With three,
+// the server and the one parser process of 150 MB stay under 450 MB together, on a machine of 512 MB.
+// Questions hold no upload, so only their daily counts bound them.
+const MAX_ACTIVE_MATCHES = 3;
 const EVALUATION_TIMEOUT_MS = 5 * 60_000;
 const QUESTION_TIMEOUT_MS = 2 * 60_000;
 
@@ -127,27 +131,48 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 		}
 	};
 
+	// In memory, because a restart ends them all.
+	let active = 0;
+	// Requests whose place now belongs to the evaluation they started.
+	const handedOver = new WeakSet<Context>();
+
+	// Every check that needs no body. It has to stand in front of the size limit, which reads a body
+	// that names no length: behind it, a sender who stalls would hold 5 MB before the first check. The
+	// count per address comes last, so that it charges nobody for a refusal that is not about them.
+	const admit: MiddlewareHandler = async (c, next) => {
+		if (!deps.llm) return c.json({ error: "Assessments are not available right now." }, 503);
+		if (deps.ipGuard.totalReached("match")) return totalReached(c);
+		if (active >= MAX_ACTIVE_MATCHES) {
+			const busy = "Too many assessments are running right now. Please try again in a minute.";
+			return c.json({ error: busy }, 503);
+		}
+		// Counted before any work, so failed links use up the limit too.
+		if (!withinLimit(c, "match")) return limitReached(c);
+		active++;
+		try {
+			await next();
+		} finally {
+			if (!handedOver.has(c)) active--;
+		}
+	};
+
 	app.post(
 		"/api/match",
+		admit,
 		bodyLimit({
 			// Room for the multipart framing around a file of the maximum size.
 			maxSize: MAX_UPLOAD_BYTES + 10_000,
 			onError: (c) => c.json({ error: "The file is too large. 5 MB is the limit." }, 413),
 		}),
 		async (c) => {
-			const { llm } = deps;
-			if (!llm) return c.json({ error: "Assessments are not available right now." }, 503);
-			// Counted before any work, so failed links use up the limit too.
-			if (!withinLimit(c, "match")) return limitReached(c);
-
+			const llm = deps.llm as Llm; // admit has checked it
 			const form = await c.req.parseBody().catch(() => ({}) as Record<string, string | File>);
 			let jobText: string;
 			let source: JobSource;
 			try {
 				if (form.pdf instanceof File && form.pdf.size > 0) {
 					const pdf = Buffer.from(await form.pdf.arrayBuffer());
-					// The parser takes over the buffer it is given, so keep a copy.
-					source = { kind: "pdf", pdf: Buffer.from(pdf) };
+					source = { kind: "pdf", pdf };
 					jobText = await jobTextFromPdf(pdf, deps.pdfParser);
 				} else if (typeof form.text === "string" && form.text.trim()) {
 					source = { kind: "text" };
@@ -166,9 +191,13 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 				throw err;
 			}
 
+			deps.ipGuard.recordEvaluation(clientIp(c, deps.clientIpHeader));
 			const id = deps.matches.create(jobText, source);
+			handedOver.add(c);
 			// Takes longer than a proxy keeps an idle request open, so the page polls for the result.
-			void runEvaluation(llm, id, jobText);
+			void runEvaluation(llm, id, jobText).finally(() => {
+				active--;
+			});
 			return c.json({ id }, 202);
 		},
 	);
@@ -198,6 +227,9 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 				429,
 			);
 		}
+		// Nothing waits between this check and the count, so questions that arrive together cannot
+		// pass it together.
+		if (deps.ipGuard.totalReached("question")) return totalReached(c);
 		if (!withinLimit(c, "question")) return limitReached(c);
 		const signal = AbortSignal.timeout(deps.questionTimeoutMs ?? QUESTION_TIMEOUT_MS);
 		try {
@@ -246,6 +278,10 @@ function publicMessage(err: unknown): string {
 	if (err instanceof MatchError) return err.message;
 	console.error("match failed:", err);
 	return "Something went wrong on our side. Please try again.";
+}
+
+function totalReached(c: Context) {
+	return c.json({ error: "Today's assessments are used up. Please try again tomorrow." }, 503);
 }
 
 function limitReached(c: Context) {
