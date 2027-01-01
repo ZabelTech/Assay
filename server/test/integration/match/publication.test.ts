@@ -360,6 +360,48 @@ it("audits the assessment and question with their request ids and non-public cla
 	for (const row of server.audit.list()) expect(row.request_id).toMatch(/^req_/);
 });
 
+it("keeps an unknown stored claim out of entry and audit claim lists", async () => {
+	// Deleting a claim the page could never use must leave the entry public.
+	const eligible = [claim("clm_restricted", "permissioned"), claim("clm_secret", "confidential")];
+	await start({ claims: eligible });
+	const unknown = { ...claim("clm_unknown", "private"), visibility: "Private" };
+	server.db.pragma("ignore_check_constraints = ON");
+	try {
+		server.db
+			.prepare(
+				"INSERT INTO claims (claim_id, subject, type, visibility, created_at, updated_at, body) VALUES (?, ?, ?, ?, ?, ?, ?)",
+			)
+			.run(
+				unknown.claim_id,
+				unknown.subject,
+				unknown.type,
+				unknown.visibility,
+				unknown.created_at,
+				unknown.updated_at,
+				JSON.stringify(unknown),
+			);
+	} finally {
+		server.db.pragma("ignore_check_constraints = OFF");
+	}
+
+	const response = await submit(server, { text: JOB });
+	expect(response.status).toBe(202);
+	const { id } = (await response.json()) as { id: string };
+	const match = await finished(server, id);
+	const expected = eligible.map(({ claim_id, visibility }) => [claim_id, visibility]);
+	expect(storedPairs(id)).toBe(JSON.stringify(expected));
+	expect(match.status).toBe("done");
+	expect((await ask(id)).status).toBe(200);
+	expect(storedPairs(id)).toBe(JSON.stringify(expected));
+	expect(server.audit.list().map((row) => row.claim_ids_consulted)).toEqual([
+		eligible.map((entry) => entry.claim_id),
+		eligible.map((entry) => entry.claim_id),
+	]);
+	expect(server.matches.publishedWith(unknown.claim_id)).toBe(0);
+	expect(server.claims.delete(unknown.claim_id)).toBe(true);
+	expect((await opened(sourceId(id))).status).toBe(200);
+});
+
 it("exposes only the named result fields in both views and preserves requirement notes", async () => {
 	await start();
 	const { id, publicId } = await evaluated();

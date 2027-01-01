@@ -31,25 +31,37 @@ const rows = [
 const PUBLIC = ["clm_2_public", "clm_6_public"];
 const WITH_TOKEN = ["clm_2_public", "clm_4_permissioned", "clm_6_public"];
 
+function insertClaim(server: TestServer, row: Claim) {
+	if (row.visibility !== ("Private" as Claim["visibility"])) {
+		server.claims.insert(row);
+		return;
+	}
+	// Only the deliberately unknown level bypasses repository and table validation.
+	server.db.pragma("ignore_check_constraints = ON");
+	try {
+		server.db
+			.prepare(
+				"INSERT INTO claims (claim_id, subject, type, visibility, created_at, updated_at, body) VALUES (?, ?, ?, ?, ?, ?, ?)",
+			)
+			.run(
+				row.claim_id,
+				row.subject,
+				row.type,
+				row.visibility,
+				row.created_at,
+				row.updated_at,
+				JSON.stringify(row),
+			);
+	} finally {
+		server.db.pragma("ignore_check_constraints = OFF");
+	}
+}
+
 describe("MCP and visibility levels", () => {
 	let server: TestServer;
 	beforeEach(async () => {
-		server = await buildTestServer({ claims: [] });
-		// Written with SQL: the write path refuses a level it does not know, and so does the table.
-		server.db.pragma("ignore_check_constraints = ON");
-		const insert = server.db.prepare(
-			"INSERT INTO claims (claim_id, subject, type, visibility, created_at, updated_at, body) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		);
-		for (const c of rows)
-			insert.run(
-				c.claim_id,
-				c.subject,
-				c.type,
-				c.visibility,
-				c.created_at,
-				c.updated_at,
-				JSON.stringify(c),
-			);
+		server = await buildTestServer({ subjectVerified: true, mcpPublic: true });
+		for (const row of rows) insertClaim(server, row);
 	});
 	afterEach(() => server.close());
 
@@ -103,19 +115,7 @@ describe("MCP and visibility levels", () => {
 				type: "identity",
 				value: { name: "Quillmoor Person" },
 			};
-			server.db
-				.prepare(
-					"INSERT INTO claims (claim_id, subject, type, visibility, created_at, updated_at, body) VALUES (?, ?, ?, ?, ?, ?, ?)",
-				)
-				.run(
-					identity.claim_id,
-					identity.subject,
-					identity.type,
-					identity.visibility,
-					identity.created_at,
-					identity.updated_at,
-					JSON.stringify(identity),
-				);
+			insertClaim(server, identity);
 			for (const token of [undefined, server.issueToken().token]) {
 				const res = await server.request({
 					method: "resources/read",
