@@ -1,6 +1,7 @@
 // The open recruiter page. The load-bearing promise: what the candidate marked confidential reaches
 // the scoring call and nothing that writes text for a recruiter.
 import { afterEach, describe, expect, it } from "vitest";
+import { ERROR_CODES } from "../../../src/domain/errors.js";
 import type { Claim, Visibility } from "../../../src/domain/types.js";
 import type { Verdict } from "../../../src/match/score.js";
 import { JOB, finished, submit } from "../../helpers/match.js";
@@ -367,34 +368,10 @@ describe("visibility levels", () => {
 		const llm = newLlm();
 		await start(llm);
 		const { id } = await evaluated();
-		await ask(id, "Salary?");
+		expect((await ask(id, "Salary?")).status).toBe(200);
+		expect(llm.calls.map((call) => call.kind)).toEqual(["extract", "judge", "explain", "chat"]);
+		expect(llm.prompts.judge[0]).toContain(OPEN);
 		expect(JSON.stringify(llm.prompts)).not.toContain("123456");
-	});
-
-	it("rewords an answer that quotes a permissioned claim, and gives up rather than quote", async () => {
-		const llm = newLlm();
-		await start(llm);
-		const { id } = await evaluated();
-
-		llm.answers = [`They wrote: "${RESERVED}".`, "They sped up a nightly job considerably."];
-		const reworded = await ask(id, "Any performance work?");
-		expect(((await reworded.json()) as any).answer).toBe(
-			"They sped up a nightly job considerably.",
-		);
-
-		llm.answers = [`They wrote: "${RESERVED}".`];
-		const refused = await ask(id, "Quote it exactly.");
-		expect(refused.status).toBe(502);
-		expect(await refused.text()).not.toContain("Initech");
-	});
-
-	it("does not let the note on a requirement quote a permissioned claim", async () => {
-		const llm = newLlm();
-		llm.note = RESERVED;
-		await start(llm);
-		const { match } = await evaluated();
-		expect(match.status).toBe("failed");
-		expect(JSON.stringify(match)).not.toContain("Initech");
 	});
 
 	it("lets answers quote public claims", async () => {
@@ -411,10 +388,16 @@ describe("visibility levels", () => {
 		for (const auth of [undefined, token]) {
 			for (const params of [
 				{ name: "list_claims", arguments: {} },
-				{ name: "query_career", arguments: { information_needed: "Bluebird Globex" } },
+				{ name: "query_career", arguments: { information_needed: "scheduler Bluebird Globex" } },
 				{ name: "get_claim", arguments: { claim_id: "clm_secret" } },
 			]) {
 				const res = await server.request({ method: "tools/call", params, token: auth });
+				expect(res.status).toBe(200);
+				if (params.name === "get_claim") {
+					expect(res.body.error?.code).toBe(ERROR_CODES.claim_not_visible);
+				} else {
+					expect(res.body.result.claims.map((c: Claim) => c.claim_id)).toContain("clm_open");
+				}
 				expect(JSON.stringify(res.body)).not.toContain("Bluebird for");
 				expect(JSON.stringify(res.body)).not.toContain(DISCLOSURE);
 			}

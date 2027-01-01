@@ -6,14 +6,14 @@ import { bodyLimit } from "hono/body-limit";
 import type { Llm } from "../adapters/llm.js";
 import type { PdfParser } from "../adapters/pdf_parser.js";
 import type { PublicFetch } from "../adapters/public_fetch.js";
-import { filterByVisibility } from "../domain/visibility.js";
+import type { Claim } from "../domain/types.js";
+import { filterByVisibility, pageUse, usedClaims } from "../domain/visibility.js";
 import { clientIp } from "../mcp/client_ip.js";
 import type { AuditRepo } from "../storage/audit.repo.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
 import type { IpGuardRepo, LimitedAction } from "../storage/ip_guard.repo.js";
 import type { JobSource, MatchesRepo } from "../storage/matches.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
-import { type UsedClaim, usedClaims } from "./disclosure.js";
 import { MatchError, type MatchResult, answerQuestion, evaluateJob } from "./evaluate.js";
 import { jobTextFromPaste, jobTextFromPdf, jobTextFromUrl } from "./job_source.js";
 
@@ -121,16 +121,16 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 		});
 	});
 
-	const auditMatch = (requestId: string, tool: "match" | "match_question", used: UsedClaim[]) => {
+	const auditMatch = (requestId: string, tool: "match" | "match_question", claims: Claim[]) => {
 		deps.audit.record({
 			request_id: requestId,
 			timestamp: new Date(deps.now()).toISOString(),
 			tool,
 			token_id: null,
 			claim_ids_returned: [],
-			claim_ids_consulted: used
-				.filter(([, level]) => level !== "public" && level !== "private")
-				.map(([id]) => id)
+			claim_ids_consulted: claims
+				.filter((claim) => pageUse(claim) === "wording")
+				.map((claim) => claim.claim_id)
 				.sort(),
 		});
 	};
@@ -149,9 +149,9 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 		try {
 			const claims = deps.claims.list();
 			const used = usedClaims(claims);
-			const result = await evaluateJob(llm, claims, jobText, { signal, ref });
+			const result = await evaluateJob(llm, claims, jobText, { signal, ref, now: deps.now });
 			deps.db.transaction(() => {
-				if (deps.matches.finish(id, result, used)) auditMatch(requestId, "match", used);
+				if (deps.matches.finish(id, result, used)) auditMatch(requestId, "match", claims);
 			})();
 		} catch (err) {
 			status = "failed";
@@ -297,7 +297,7 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 			const saved = deps.db
 				.transaction(() => {
 					if (!deps.matches.addExchange(match.match_id, question, answer, used)) return undefined;
-					auditMatch(c.get("requestId"), "match_question", used);
+					auditMatch(c.get("requestId"), "match_question", claims);
 					return deps.matches.get(match.match_id);
 				})
 				.immediate();
