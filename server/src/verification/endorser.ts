@@ -86,19 +86,19 @@ export function handleEndorsementComplete(
 	return claim_id;
 }
 
-// Canonicalization for payload_hash. RFC 8785-style: deterministic key sort, no whitespace.
-export function canonicalizeForHash(value: unknown): string {
-	const canonical = JSON.stringify(value, sortReplacer);
-	return createHash("sha256").update(canonical).digest("hex");
+// The RFC 8785 text of a JSON value: no whitespace, keys sorted by UTF-16 code unit. It is written
+// directly, because an object with sorted keys still lists keys that look like integers first.
+export function canonicalJson(value: unknown): string {
+	if (value === null || typeof value !== "object") return JSON.stringify(value);
+	if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+	const object = value as Record<string, unknown>;
+	const members = Object.keys(object)
+		.sort()
+		.map((key) => `${JSON.stringify(key)}:${canonicalJson(object[key])}`);
+	return `{${members.join(",")}}`;
 }
 
-function sortReplacer(_key: string, val: unknown): unknown {
-	if (val && typeof val === "object" && !Array.isArray(val)) {
-		const sorted: Record<string, unknown> = {};
-		for (const k of Object.keys(val as Record<string, unknown>).sort()) {
-			sorted[k] = (val as Record<string, unknown>)[k];
-		}
-		return sorted;
-	}
-	return val;
+// Canonicalization for payload_hash: lower-case hex SHA-256 over the UTF-8 bytes of the RFC 8785 text.
+export function canonicalizeForHash(value: unknown): string {
+	return createHash("sha256").update(canonicalJson(value), "utf8").digest("hex");
 }
