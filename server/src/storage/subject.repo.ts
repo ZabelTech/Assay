@@ -2,6 +2,16 @@
 import { randomBytes } from "node:crypto";
 import type { Database } from "better-sqlite3";
 
+const HOUR_MS = 3_600_000;
+// How long a mailed link for the subject can be used.
+const SUBJECT_LINK_HOURS = 24;
+// How long the row of a link stays after the link has ended. It holds an address, which can belong
+// to somebody else.
+const LINK_ROW_KEPT_HOURS = 30 * 24;
+
+const hoursBefore = (now: number, hours: number): string =>
+	new Date(now - hours * HOUR_MS).toISOString();
+
 export class SubjectRepo {
 	constructor(private db: Database) {}
 
@@ -50,6 +60,14 @@ export class SubjectRepo {
 			.run(email);
 	}
 
+	// How many requests deleteAllPendingEndorsementChallenges would remove.
+	countPendingEndorsementChallenges(): number {
+		const row = this.db
+			.prepare(`SELECT COUNT(*) AS n FROM endorsement_challenges WHERE consumed = 0`)
+			.get() as { n: number };
+		return row.n;
+	}
+
 	deleteAllPendingEndorsementChallenges(): number {
 		// #7 change-email cascade: pending solicitations were initiated under the old subject
 		// context and are no longer meaningful. Returns how many were deleted.
@@ -79,65 +97,72 @@ export class SubjectRepo {
 			: { verified: false, verified_at: null, challenge_method: null };
 	}
 
-	markVerified(email: string, opts: { challenge_method: string }): void {
+	markVerified(email: string, opts: { challenge_method: string }, now = Date.now()): void {
 		this.db
 			.prepare(
 				`INSERT INTO subjects (email, verified, verified_at, challenge_method)
 				 VALUES (?, 1, ?, ?)
 				 ON CONFLICT(email) DO UPDATE SET verified = 1, verified_at = excluded.verified_at, challenge_method = excluded.challenge_method`,
 			)
-			.run(email, new Date().toISOString(), opts.challenge_method);
+			.run(email, new Date(now).toISOString(), opts.challenge_method);
 	}
 
-	createChallenge(
-		email: string,
-		method: "click_through_link" | "code_return",
-	): { challenge: string; code?: string } {
+	// Returns the challenge of a new link. It replaces every older link, so at most one is open.
+	createChallenge(email: string, now = Date.now()): string {
 		const challenge = randomBytes(16).toString("base64url");
-		const code =
-			method === "code_return" ? randomBytes(4).toString("hex").toUpperCase() : undefined;
-		this.db
-			.prepare(
-				`INSERT INTO subject_challenges (challenge, email, method, code, created_at, consumed)
-				 VALUES (?, ?, ?, ?, ?, 0)`,
-			)
-			.run(challenge, email, method, code ?? null, new Date().toISOString());
-		return { challenge, code };
+		this.db.transaction(() => {
+			this.db.prepare(`UPDATE subject_challenges SET consumed = 1 WHERE consumed = 0`).run();
+			this.db
+				.prepare(
+					`INSERT INTO subject_challenges (challenge, email, method, code, created_at, consumed)
+					 VALUES (?, ?, 'click_through_link', NULL, ?, 0)`,
+				)
+				.run(challenge, email, new Date(now).toISOString());
+			this.deleteOldLinkRows(now);
+		})();
+		return challenge;
 	}
 
-	consumeChallenge(opts: { challenge?: string; email?: string; code?: string }):
-		| { email: string; method: string }
-		| undefined {
+	// Every link has ended 24 hours after its mail at the latest, so the age of the row decides alone.
+	deleteOldLinkRows(now = Date.now()): void {
+		this.db
+			.prepare(`DELETE FROM subject_challenges WHERE created_at <= ?`)
+			.run(hoursBefore(now, SUBJECT_LINK_HOURS + LINK_ROW_KEPT_HOURS));
+	}
+
+	// The address that an open link was mailed to. Reads only.
+	peekChallenge(challenge: string, now = Date.now()): string | undefined {
+		const row = this.db
+			.prepare(
+				`SELECT email FROM subject_challenges WHERE challenge = ? AND consumed = 0 AND created_at > ?`,
+			)
+			.get(challenge, hoursBefore(now, SUBJECT_LINK_HOURS)) as { email: string } | undefined;
+		return row?.email;
+	}
+
+	// The address of the newest link that nobody used, also when the link is too old to work.
+	newestOpenChallengeEmail(): string | undefined {
+		const row = this.db
+			.prepare(
+				`SELECT email FROM subject_challenges WHERE consumed = 0 ORDER BY rowid DESC LIMIT 1`,
+			)
+			.get() as { email: string } | undefined;
+		return row?.email;
+	}
+
+	consumeChallenge(challenge: string, now = Date.now()): { email: string } | undefined {
 		// Atomic compare-and-swap via UPDATE ... WHERE consumed = 0 RETURNING. Two
 		// concurrent callers can both observe `consumed = 0` in a separate SELECT,
 		// then both flip the flag and both believe they consumed the challenge —
-		// the single-statement form has SQLite serialize the write.
-		let row: { email: string; method: string } | undefined;
-		if (opts.challenge) {
-			row = this.db
-				.prepare(
-					`UPDATE subject_challenges SET consumed = 1
-					 WHERE challenge = ? AND consumed = 0
-					 RETURNING email, method`,
-				)
-				.get(opts.challenge) as typeof row;
-		} else if (opts.email && opts.code) {
-			// Pick the newest matching unconsumed challenge and flip it in one shot. SQLite
-			// doesn't accept ORDER BY/LIMIT directly in UPDATE, so we scope by a subquery on
-			// rowid. The unique rowid selection plus the consumed-0 guard keeps it atomic.
-			row = this.db
-				.prepare(
-					`UPDATE subject_challenges SET consumed = 1
-					 WHERE rowid = (
-						SELECT rowid FROM subject_challenges
-						WHERE email = ? AND code = ? AND consumed = 0
-						ORDER BY rowid DESC LIMIT 1
-					 )
-					 RETURNING email, method`,
-				)
-				.get(opts.email, opts.code) as typeof row;
-		}
-		return row;
+		// the single-statement form has SQLite serialize the write. The age limit stands in
+		// the same statement, so a link cannot pass a check and end before the write.
+		return this.db
+			.prepare(
+				`UPDATE subject_challenges SET consumed = 1
+				 WHERE challenge = ? AND consumed = 0 AND created_at > ?
+				 RETURNING email`,
+			)
+			.get(challenge, hoursBefore(now, SUBJECT_LINK_HOURS)) as { email: string } | undefined;
 	}
 
 	createEndorsementChallenge(opts: {

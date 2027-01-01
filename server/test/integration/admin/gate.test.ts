@@ -7,12 +7,10 @@ import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 // Why each open route is open. A route that is open in the code and missing here fails the walk.
 const OPEN: Record<string, string> = {
-	"GET /admin/api/subject/verify/complete": "the challenge mailed to the subject is the credential",
-	"POST /admin/api/subject/verify/complete": "the code mailed to the subject is the credential",
 	"GET /admin/api/endorsement/complete": "the challenge mailed to the endorser is the credential",
 };
-// WHY: a walk over zero routes would pass. There are 19 closed and 3 open routes.
-const MIN_ROUTES = 22;
+// WHY: a walk over zero routes would pass. There are 19 closed routes and 1 open one.
+const MIN_ROUTES = 20;
 
 // The limit as a number of its own: the uploads below end at a multiple of it, also on code
 // that does not export the constant yet. With an undefined limit they would never end.
@@ -158,10 +156,10 @@ describe("admin gate", () => {
 
 	it("answers HEAD on an open completion route with 401, so a link scanner completes nothing", async () => {
 		// WHY: the router answers HEAD with the GET handler, which would use up the mailed challenge.
-		for (const path of ["/admin/api/subject/verify/complete", "/admin/api/endorsement/complete"]) {
-			const res = await server.rawFetch(`${path}?challenge=x`, { method: "HEAD" });
-			expect(res.status, path).toBe(401);
-		}
+		const res = await server.rawFetch("/admin/api/endorsement/complete?challenge=x", {
+			method: "HEAD",
+		});
+		expect(res.status).toBe(401);
 	});
 });
 
@@ -254,16 +252,5 @@ describe("admin body limit", () => {
 		});
 		expect(above.status).toBe(413);
 		expect(server.claims.list()).toHaveLength(1);
-	});
-
-	it("limits the open completion route too", async () => {
-		const { body, pulled } = upload(4 * LIMIT);
-		const res = await server.rawFetch("/admin/api/subject/verify/complete", {
-			method: "POST",
-			body,
-			duplex: "half",
-		} as RequestInit);
-		expect(res.status).toBe(413);
-		expect(pulled.bytes).toBeLessThanOrEqual(LIMIT + 16 * 1024);
 	});
 });
