@@ -1,10 +1,37 @@
 // What the tests of the recruiter page share: a job description, a submission and the wait for its end.
+import { Hono } from "hono";
+import { type MatchRouteDeps, mountMatchRoutes } from "../../src/match/routes.js";
 import type { TestServer } from "./server.js";
+
+// Whatever answers requests: a whole server, or the recruiter page alone from mountMatch.
+type Page = Pick<TestServer, "rawFetch">;
 
 export const JOB = `Staff Engineer at Acme. ${"You will build and run distributed systems with our team. ".repeat(6)}`;
 
-export function submit(
+// The recruiter page alone, on the repositories of `server`. For what no setting reaches, such as
+// its deadlines. Without an override there is no model and no network.
+export function mountMatch(
 	server: TestServer,
+	overrides: Partial<MatchRouteDeps> = {},
+): Page & { app: Hono } {
+	const app = new Hono();
+	mountMatchRoutes(app, {
+		operatorUrl: server.operatorUrl,
+		claims: server.claims,
+		matches: server.matches,
+		ipGuard: server.ipGuard,
+		llm: undefined,
+		pdfParser: server.pdfParser,
+		publicFetch: () => Promise.reject(new Error("no network in tests")),
+		now: Date.now,
+		log: (line) => server.logLines.push(line),
+		...overrides,
+	});
+	return { app, rawFetch: async (path, init) => app.request(path, init) };
+}
+
+export function submit(
+	server: Page,
 	fields: { url?: string; pdf?: string | Uint8Array; text?: string },
 	headers: Record<string, string> = {},
 ) {
@@ -16,7 +43,7 @@ export function submit(
 	return server.rawFetch("/api/match", { method: "POST", body: form, headers });
 }
 
-export async function finished(server: TestServer, id: string): Promise<any> {
+export async function finished(server: Page, id: string): Promise<any> {
 	for (let i = 0; i < 200; i++) {
 		const body = (await (await server.rawFetch(`/api/match/${id}`)).json()) as any;
 		if (body.status !== "running") return body;
