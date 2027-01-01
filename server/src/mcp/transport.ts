@@ -1,6 +1,6 @@
 // MCP transport: the credential step and the Hono routes for /mcp with three token forms;
-// JSON-RPC dispatch; rate limit. Also the ban check, which stands behind the credentials, and the
-// fault line, which the app's last-resort handler shares.
+// JSON-RPC dispatch; rate limit; who gets an audit row. Also the ban check, which stands behind the
+// credentials, and the fault line, which the app's last-resort handler shares.
 
 import { randomBytes } from "node:crypto";
 import type { Context, Hono, MiddlewareHandler } from "hono";
@@ -101,7 +101,7 @@ export interface McpRouteDeps {
 	operatorType: "hosted" | "self_hosted" | "experimental";
 	claims: ClaimsRepo;
 	tokens: TokensRepo;
-	audit: AuditRepo;
+	audit: Pick<AuditRepo, "record">;
 	subjects: SubjectRepo;
 	rateLimit: { window_ms: number; max: number };
 	ipGuard: IpGuardRepo;
@@ -112,15 +112,37 @@ export interface McpRouteDeps {
 	version: string;
 }
 
-// Simple in-memory token bucket per source (IP for unauth; token_id for auth).
-class RateLimiter {
+// A fixed window per key, in memory: a restart gives every key a new window, and no more. What has
+// to outlast a restart, the daily limits and the bans, is stored by IpGuardRepo.
+export class RateLimiter {
 	private buckets = new Map<string, { count: number; reset_at: number }>();
+	private next_sweep = 0;
+
 	constructor(
 		private window_ms: number,
 		private max: number,
-	) {}
+	) {
+		// Any other value would switch the limit off or block for ever.
+		for (const [name, value] of Object.entries({ window_ms, max })) {
+			if (!Number.isInteger(value) || value < 1) {
+				throw new Error(`rate limit ${name} must be a whole number of at least 1`);
+			}
+		}
+	}
+
+	// Keys held at the moment.
+	get size(): number {
+		return this.buckets.size;
+	}
 
 	check(key: string, now: number): { ok: boolean; retry_after_seconds: number } {
+		// Once per window: callers choose how many keys there are, and a sweep visits them all.
+		if (now >= this.next_sweep) {
+			for (const [k, bucket] of this.buckets) {
+				if (bucket.reset_at <= now) this.buckets.delete(k);
+			}
+			this.next_sweep = now + this.window_ms;
+		}
 		const b = this.buckets.get(key);
 		if (!b || b.reset_at <= now) {
 			this.buckets.set(key, { count: 1, reset_at: now + this.window_ms });
@@ -179,20 +201,53 @@ export function mcpCredentials(
 	};
 }
 
-// One function, so that the rule of who a ban blocks stands in one place.
+// A ban is set by hand and blocks what a stranger can post: the recruiter API, and MCP without a
+// valid token. Never a page, a token holder, the admin API or a mailed link, because people share
+// addresses. One function, so that this rule stands in one place.
 export function banCheck(
 	deps: Pick<McpRouteDeps, "ipGuard" | "clientIpHeader" | "now">,
 ): MiddlewareHandler {
 	return async (c, next) => {
-		if (deps.ipGuard.activeBan(clientIp(c, deps.clientIpHeader), deps.now())) {
-			return c.json({ error: "Your address is temporarily blocked." }, 403);
+		const path = c.req.path;
+		const isMcp = isMcpPath(path);
+		if (c.req.method !== "POST" || !(isMcp || path.startsWith("/api/"))) return next();
+		if (isMcp) {
+			const auth = c.get("mcpAuth");
+			if (!(auth instanceof CairnError) && auth.authenticated) return next();
 		}
-		await next();
+		const now = deps.now();
+		const ban = deps.ipGuard.activeBan(clientIp(c, deps.clientIpHeader), now);
+		if (!ban) return next();
+		if (!isMcp) return c.json({ error: "Your address is temporarily blocked." }, 403);
+		const blocked = new CairnError("rate_limited", "this address is temporarily blocked", {
+			retry_after_seconds: Math.ceil((ban.until - now) / 1000),
+		});
+		// Answers by itself: the status table gives this symbol 429, which stands for a spent limit.
+		return c.json(rpcError(null, blocked), 403);
 	};
 }
 
+// Tells the operator once that the log is full. From then on each new row removes an old one, and a
+// line for each would bury the others.
+function reportingAudit(deps: McpRouteDeps): McpRouteDeps["audit"] {
+	let reported = false;
+	return {
+		record(entry) {
+			const rows = deps.audit.record(entry);
+			if (rows > 0 && !reported) {
+				reported = true;
+				deps.log({ event: "audit_rows_removed", rows });
+			}
+			return rows;
+		},
+	};
+}
+
+const SILENT_AUDIT: McpRouteDeps["audit"] = { record: () => 0 };
+
 export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 	const limiter = new RateLimiter(deps.rateLimit.window_ms, deps.rateLimit.max);
+	const dispatchDeps = { ...deps, audit: reportingAudit(deps) };
 
 	// MCP transport: POST to /mcp, /mcp?t=, or /mcp/t/<token>
 	const mcpHandler = async (c: Context) => {
@@ -216,13 +271,11 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 		const auth: RequestAuth =
 			authResult instanceof CairnError ? { authenticated: false, token_id: null } : authResult;
 
-		// Rate limit unauthenticated query_career; per-token for authenticated.
-		const ip = clientIp(c, deps.clientIpHeader);
-		const rateKey = auth.token_id ?? `anon:${ip}`;
-		if (isRateLimited(payload)) {
+		// Every tool call counts: per token, or per address for a caller without one.
+		if (payload?.method === "tools/call") {
+			const rateKey = auth.token_id ?? `anon:${clientIp(c, deps.clientIpHeader)}`;
 			const check = limiter.check(rateKey, deps.now());
 			if (!check.ok) {
-				if (!auth.token_id) deps.ipGuard.recordViolation(ip);
 				return c.json(
 					rpcError(
 						payload?.id ?? null,
@@ -236,7 +289,7 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 		}
 
 		try {
-			const result = await dispatch(deps, payload, auth, c.get("requestId"));
+			const result = await dispatch(dispatchDeps, payload, auth, c.get("requestId"));
 			return c.json({ jsonrpc: "2.0", id: payload.id ?? null, result }, 200);
 		} catch (err) {
 			if (err instanceof CairnError) {
@@ -306,7 +359,9 @@ async function dispatch(
 		subject: deps.subjects.currentSubject(),
 		operatorUrl: deps.operatorUrl,
 		claims: deps.claims,
-		audit: deps.audit,
+		// Without a token a caller sees public claims only, so there is no disclosure to record, and a
+		// row per call would let a stranger fill the disk.
+		audit: auth.token_id ? deps.audit : SILENT_AUDIT,
 		auth,
 		requestId,
 	};
@@ -372,10 +427,6 @@ function wrapResult(out: unknown) {
 		content: [{ type: "text", text: JSON.stringify(out) }],
 		structuredContent: out,
 	};
-}
-
-function isRateLimited(payload: RpcPayload): boolean {
-	return payload?.method === "tools/call" && payload?.params?.name === "query_career";
 }
 
 function isAuthSensitive(payload: RpcPayload): boolean {

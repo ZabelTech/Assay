@@ -280,7 +280,7 @@ describe("IpGuardRepo by ip", () => {
 	const banAll = () => {
 		for (const ip of [...OTHER_IPS, IP]) {
 			repo.ban(ip, 1, `ban of ${ip}`, NOW);
-			events(ip, "violation", 1);
+			events(ip, "match", 1);
 		}
 	};
 
@@ -291,17 +291,15 @@ describe("IpGuardRepo by ip", () => {
 		for (const absent of ABSENT_IPS) expect(repo.activeBan(absent, NOW), absent).toBeUndefined();
 	});
 
-	it("unban lifts the ban and forgets the violations of that address alone", () => {
+	it("unban lifts the ban of that address alone, and forgets no counted use", () => {
 		banAll();
 		const before = tableRows(db);
 		for (const absent of ABSENT_IPS) expect(repo.unban(absent), absent).toBe(false);
 		expect(tableRows(db)).toEqual(before);
 
 		expect(repo.unban(IP)).toBe(true);
-		for (const table of ["ip_bans", "ip_events"]) {
-			const others = (before[table] as { ip: string }[]).filter((row) => row.ip !== IP);
-			expect(tableRows(db)[table], table).toEqual(others);
-		}
+		const others = (before.ip_bans as { ip: string }[]).filter((row) => row.ip !== IP);
+		expect(tableRows(db)).toEqual({ ...before, ip_bans: others });
 	});
 
 	it("take counts the uses of that address alone", () => {

@@ -50,10 +50,10 @@ export class SubjectRepo {
 			.run(email);
 	}
 
-	deleteAllPendingEndorsementChallenges(): void {
+	deleteAllPendingEndorsementChallenges(): number {
 		// #7 change-email cascade: pending solicitations were initiated under the old subject
-		// context and are no longer meaningful.
-		this.db.prepare(`DELETE FROM endorsement_challenges WHERE consumed = 0`).run();
+		// context and are no longer meaningful. Returns how many were deleted.
+		return this.db.prepare(`DELETE FROM endorsement_challenges WHERE consumed = 0`).run().changes;
 	}
 
 	isVerified(email: string): boolean {
