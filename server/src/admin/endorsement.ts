@@ -6,15 +6,12 @@
 import type { Hono } from "hono";
 import type { Mailer } from "../adapters/mailer.js";
 import { CairnError } from "../domain/errors.js";
-import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
 import { handleEndorsementComplete, handleEndorsementStart } from "../verification/endorser.js";
-import { requireAdmin } from "./auth.js";
 import { readJsonObject } from "./body.js";
 
 export interface AdminEndorsementDeps {
-	adminTokens: AdminTokensRepo;
 	subjects: SubjectRepo;
 	claims: ClaimsRepo;
 	mailer: Mailer;
@@ -22,8 +19,6 @@ export interface AdminEndorsementDeps {
 }
 
 export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDeps): void {
-	const admin = requireAdmin(deps);
-
 	const requireVerifiedSubject = (): void => {
 		const current = deps.subjects.currentSubject();
 		if (!deps.subjects.isVerified(current)) {
@@ -34,7 +29,7 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
 		}
 	};
 
-	app.post("/admin/api/endorsement/solicit", admin, async (c) => {
+	app.post("/admin/api/endorsement/solicit", async (c) => {
 		requireVerifiedSubject();
 		const body = (await readJsonObject(c)) as {
 			endorser_email?: string;
@@ -49,7 +44,7 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
 		return c.json(result, 202);
 	});
 
-	app.get("/admin/api/endorsement", admin, (c) => {
+	app.get("/admin/api/endorsement", (c) => {
 		const rows = deps.subjects.listEndorsementSolicitations();
 		return c.json({
 			solicitations: rows.map((r) => ({
@@ -62,7 +57,7 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
 		});
 	});
 
-	app.post("/admin/api/endorsement/:solicitation_id/resolicit", admin, async (c) => {
+	app.post("/admin/api/endorsement/:solicitation_id/resolicit", async (c) => {
 		const id = c.req.param("solicitation_id");
 		const sol = deps.subjects.findEndorsementSolicitation(id);
 		if (!sol) {

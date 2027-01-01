@@ -6,18 +6,15 @@ import type { Hono } from "hono";
 import type { Mailer } from "../adapters/mailer.js";
 import { CairnError } from "../domain/errors.js";
 import type { AdminAuditRecord } from "../storage/admin_audit.repo.js";
-import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
 import { handleSubjectVerifyComplete, handleSubjectVerifyStart } from "../verification/subject.js";
-import { requireAdmin } from "./auth.js";
 import { readJsonObject } from "./body.js";
 
 export interface AdminSubjectDeps {
 	db: Database;
 	subjects: SubjectRepo;
 	claims: ClaimsRepo;
-	adminTokens: AdminTokensRepo;
 	mailer: Mailer;
 	operatorUrl: string;
 }
@@ -28,14 +25,12 @@ interface PendingTarget {
 }
 
 export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void {
-	const admin = requireAdmin(deps);
-
 	// Per-app pending-challenge registry. Used by /resend (which needs to repeat the most
 	// recent start) and tracked when /change-email kicks off a fresh challenge. Single-tenant
 	// v0; one app == one candidate, so a flat map keyed by current subject is enough.
 	const pendingByCurrent = new Map<string, PendingTarget>();
 
-	app.get("/admin/api/subject", admin, (c) => {
+	app.get("/admin/api/subject", (c) => {
 		const email = deps.subjects.currentSubject();
 		const verified = deps.subjects.isVerified(email);
 		return c.json({ email, verified });
@@ -97,7 +92,7 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
 		return true;
 	};
 
-	app.post("/admin/api/subject/verify/start", admin, async (c) => {
+	app.post("/admin/api/subject/verify/start", async (c) => {
 		const body = (await readJsonObject(c)) as {
 			email?: string;
 			method?: "click_through_link" | "code_return";
@@ -111,7 +106,7 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
 		return c.json(result, 202);
 	});
 
-	app.post("/admin/api/subject/verify/resend", admin, async (c) => {
+	app.post("/admin/api/subject/verify/resend", async (c) => {
 		const pending = pendingByCurrent.get(currentKey());
 		if (!pending) {
 			throw new CairnError("malformed_input", "no pending verification");
@@ -121,7 +116,7 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
 		return c.json(result, 202);
 	});
 
-	app.post("/admin/api/subject/change-email", admin, async (c) => {
+	app.post("/admin/api/subject/change-email", async (c) => {
 		const body = (await readJsonObject(c)) as { new_email?: string };
 		if (!body.new_email || typeof body.new_email !== "string") {
 			throw new CairnError("malformed_input", "new_email required");

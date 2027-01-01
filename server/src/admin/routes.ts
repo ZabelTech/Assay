@@ -107,7 +107,7 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 		});
 	});
 
-	app.get("/admin/api/whoami", admin, (c) => {
+	app.get("/admin/api/whoami", (c) => {
 		const current = deps.subjects.currentSubject();
 		return c.json({
 			subject: current,

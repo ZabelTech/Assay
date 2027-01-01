@@ -3,14 +3,11 @@
 // caller-overridable up to MAX_EXPIRY_MS in the future.
 import type { Hono } from "hono";
 import { CairnError } from "../domain/errors.js";
-import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
 import type { TokensRepo } from "../storage/tokens.repo.js";
-import { requireAdmin } from "./auth.js";
 import { readJsonObject } from "./body.js";
 
 export interface AdminTokenDeps {
-	adminTokens: AdminTokensRepo;
 	subjects: SubjectRepo;
 	tokens: TokensRepo;
 }
@@ -22,8 +19,6 @@ const NINETY_DAYS_MS = 90 * 86400_000;
 export const MAX_EXPIRY_MS = 365 * 86400_000;
 
 export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
-	const admin = requireAdmin(deps);
-
 	const requireVerifiedSubject = (): void => {
 		const current = deps.subjects.currentSubject();
 		if (!deps.subjects.isVerified(current)) {
@@ -34,7 +29,7 @@ export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
 		}
 	};
 
-	app.post("/admin/api/tokens", admin, async (c) => {
+	app.post("/admin/api/tokens", async (c) => {
 		requireVerifiedSubject();
 		const body = (await readJsonObject(c)) as {
 			expires_at?: string;
@@ -86,11 +81,11 @@ export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
 		);
 	});
 
-	app.get("/admin/api/tokens", admin, (c) => {
+	app.get("/admin/api/tokens", (c) => {
 		return c.json({ tokens: deps.tokens.list() });
 	});
 
-	app.delete("/admin/api/tokens/:token_id", admin, (c) => {
+	app.delete("/admin/api/tokens/:token_id", (c) => {
 		// Idempotent: revoking an unknown or already-revoked token still returns 204. The
 		// candidate is signalling "this token must not work"; the operation either succeeds
 		// or was already-succeeded.
