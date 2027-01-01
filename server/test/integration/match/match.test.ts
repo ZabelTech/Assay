@@ -464,7 +464,7 @@ describe("highscore", () => {
 		expect((await open(id)).status).toBe(404);
 	});
 
-	it("shows the original as it was sent: PDF, link or text", async () => {
+	it("shows the original as text or link, never as a file", async () => {
 		const url = "https://jobs.example.com/1";
 		const llm = newLlm();
 		await start(llm, {
@@ -483,12 +483,9 @@ describe("highscore", () => {
 		expect((await source({ url })).source).toEqual({ kind: "url", url, text: null });
 
 		const sent = await source({ pdf: JOB });
-		expect(sent.source).toEqual({ kind: "pdf", url: null, text: null });
+		expect(sent.source).toEqual({ kind: "pdf", url: null, text: JOB.trim() });
 		const file = await server.rawFetch(`/api/highscores/${sent.id}/pdf`);
-		expect(await file.text()).toBe(JOB);
-		// WHY: a stranger's upload must not be able to run as a page on this origin.
-		expect(file.headers.get("content-type")).toBe("application/pdf");
-		expect(file.headers.get("x-content-type-options")).toBe("nosniff");
+		expect(file.status).toBe(404);
 	});
 
 	it("does not publish the original of jobs from before it was announced", async () => {

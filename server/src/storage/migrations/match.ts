@@ -12,4 +12,21 @@ export const matchSteps: Step[] = [
 			db.exec("CREATE INDEX idx_ip_events_kind_at ON ip_events (kind, at)");
 		},
 	},
+	{
+		name: "match-failed-runs-keep-nothing",
+		up(db) {
+			db.exec(`
+				DELETE FROM match_sources WHERE match_id IN (SELECT match_id FROM matches WHERE status = 'failed');
+				UPDATE matches SET job_text = '', result_json = NULL, messages_json = '[]' WHERE status = 'failed';
+			`);
+		},
+	},
+	{
+		name: "match-no-stored-file",
+		up(db, log) {
+			const { n } = db.prepare("SELECT count(*) AS n FROM match_sources WHERE pdf IS NOT NULL").get() as { n: number };
+			db.exec("ALTER TABLE match_sources DROP COLUMN pdf");
+			log(`migration: removed stored files from ${n} match_sources rows; this step is one-way`);
+		},
+	},
 ];
