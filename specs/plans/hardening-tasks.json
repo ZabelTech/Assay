@@ -578,6 +578,72 @@
 			"accept": "On the frozen SHA every removed feature is shown absent from routes, settings, commands, dependencies and documents or is listed as a leftover, a database written by the tagged version opens with its rows intact, and the guard of each kept strength that has one from M0 on passes and fails on a planted fault. Every row part named under Input has a result, a command and a control, or is listed as open."
 		},
 		{
+			"id": "GATESFIX2",
+			"title": "Make the skip check search the whole repository",
+			"owner": "Platform",
+			"model": "L",
+			"effort": "size",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"X0R"
+			],
+			"files": [
+				"server/test/check-skips.mjs",
+				"server/test/unit/gates.test.ts"
+			],
+			"brief": "hardening-briefs.md#gatesfix2",
+			"accept": "`npm run verify` exits 0 on the untouched tree. It exits non-zero, and the skip check names the file, for a test file renamed to `.test.ts.off`, for one moved to `server/checks/`, and for a failing test in `web/` and one directly in `server/`. The four cases that the check caught before are still caught. `server/test/unit/gates.test.ts` fails for a test over an empty list and for a workflow whose image job no longer runs `ban list`. No coverage floor is lower than before."
+		},
+		{
+			"id": "X0R2",
+			"title": "Freeze the ground a third time",
+			"owner": "Lead",
+			"model": "L",
+			"effort": "size",
+			"after": [
+				"GATESFIX2"
+			],
+			"files": [
+				"specs/plans/hardening-record.md"
+			],
+			"brief": "hardening-briefs.md#x0",
+			"accept": "The record names one candidate commit on which npm run verify passes in a fresh clone and the image builds and answers /healthz, or the container rows are recorded as open with the reason. The commit of this task differs from the candidate only in the record."
+		},
+		{
+			"id": "V0AR2",
+			"title": "Plant a fault against every gate, third run",
+			"owner": "Lead",
+			"model": "L",
+			"effort": "size",
+			"after": [
+				"X0R2"
+			],
+			"files": [],
+			"batch": "g0r2",
+			"brief": "hardening-briefs.md#v0a",
+			"accept": "On the frozen SHA every gate of npm run verify and the container start fails on a fault of the verifier's own making and passes without it, and every exclusion in the lint, type, test and coverage settings is listed with its reason. Every row part named under Input has a result, a command and a control, or is listed as open."
+		},
+		{
+			"id": "V0BR2",
+			"title": "Check the cut and the kept strengths, third run",
+			"owner": "Verifier",
+			"model": "L",
+			"effort": "size",
+			"context": {
+				"strategy": "fresh",
+				"independent": true
+			},
+			"after": [
+				"X0R2"
+			],
+			"files": [],
+			"batch": "g0r2",
+			"brief": "hardening-briefs.md#v0b",
+			"accept": "On the frozen SHA every removed feature is shown absent from routes, settings, commands, dependencies and documents or is listed as a leftover, a database written by the tagged version opens with its rows intact, and the guard of each kept strength that has one from M0 on passes and fails on a planted fault. Every row part named under Input has a result, a command and a control, or is listed as open."
+		},
+		{
 			"id": "E0",
 			"title": "Decide M0",
 			"owner": "Lead",
@@ -587,7 +653,9 @@
 				"V0A",
 				"V0B",
 				"V0AR",
-				"V0BR"
+				"V0BR",
+				"V0AR2",
+				"V0BR2"
 			],
 			"files": [],
 			"brief": "hardening-briefs.md#e0",

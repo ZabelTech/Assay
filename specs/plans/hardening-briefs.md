@@ -836,6 +836,29 @@ Tasks with the owner Lead are not done in a container. The owner opens a session
 
 **Done when:** `npm run verify` exits 0 on the untouched tree and non-zero for a test file renamed to `.spec.ts` or `.tests.ts`, for a test in `server/test/unit/planted.test.mts` and for one in `server/src/domain/planted.test.ts`, and the skip check names the file each time. `server/test/unit/gates.test.ts` fails for each weakened setting in the brief. The exclusion of `src/index.ts` from coverage has its reason beside it, and no coverage floor is lower than before.
 
+### GATESFIX2
+
+**Make the skip check search the whole repository.** Platform, after X0R. May change: `server/test/check-skips.mjs`, `server/test/unit/gates.test.ts`.
+
+- **Goal:** The second check of the frozen ground found that `npm run verify` stays green when a test file is renamed to `.test.ts.off` or moved to `server/checks/`, and when a failing test lies in `web/` or directly in `server/`. The skip check looks into two folders and at script endings only. After this task it looks at every file of the repository, so that neither a folder nor an ending can hide a test.
+- **Build:**
+  1. `check-skips.mjs`: take the files from `git ls-files --cached --others --exclude-standard`, run in the root of the repository, without `specs/`. A file is a test file if its name holds `.test.`, `.tests.` or `.spec.`, or if its text imports `vitest`, whatever its ending. In Markdown files only the name counts, because a document may show an import. Each test file that is not in the report is a problem `not run: <path>`. Skip a listed file that is not on the disk. If Git cannot be run or lists no file, the check fails and says so. A trial of this rule caught the first three faults below and named nothing on the untouched tree.
+  2. `gates.test.ts`: fail for `it.each([])`, `test.each([])` and `describe.each([])` with an empty list written in place, which run no case and pass. Fail when the image job of the workflow no longer runs `ban list`. Read the files as the existing tests do, without a new dependency.
+- **Rules:** Do not widen the `include` of the runner. Do not change what `verify` runs or its order. Keep every case that the check names today. No list of allowed exceptions: if a file of the untouched tree is named wrongly, ask as in rule 1.
+- **Control:** first show `npm run verify` exit 0 with each of the faults 1 to 6 on the tree as found. After the fix each exits 1, and for 1 to 4 the output names the file. Then put the old files back and show them pass again. Show 7 caught before and after.
+- **Planted faults to report:**
+  1. `server/test/unit/visibility-filter.test.ts` renamed to `visibility-filter.test.ts.off` | must fail: `npm run check:skips` after the test run.
+  2. The same file moved to `server/checks/visibility-filter.test.ts` | must fail: the same.
+  3. A failing test in the new file `web/planted.test.ts` | must fail: the same.
+  4. A failing test in the new file `server/planted.test.ts` | must fail: the same.
+  5. `it.each([])` with a title and a body in a scratch test file that holds one more, passing test | must fail: `gates.test.ts`.
+  6. `.github/workflows/ci.yml` (plant only) | the `ban list` call removed from the image job | must fail: `gates.test.ts`.
+  7. The faults 1 to 4 of GATESFIX: a test file renamed to `.spec.ts` and to `.tests.ts`, a failing `server/test/unit/planted.test.mts`, a failing `server/src/domain/planted.test.ts` | must fail: as there.
+- **Check:** SC20 and SC21. `npm run verify` before the hand-over.
+- **Hand over:** PAGETEST: the check covers `web/` now, nothing to extend. TESTS: a list that is empty only at run time is still not noticed, and neither is a lowered coverage floor. FAULTS: the faults above.
+
+**Done when:** `npm run verify` exits 0 on the untouched tree. It exits non-zero, and the skip check names the file, for a test file renamed to `.test.ts.off`, for one moved to `server/checks/`, and for a failing test in `web/` and one directly in `server/`. The four cases that the check caught before are still caught. `server/test/unit/gates.test.ts` fails for a test over an empty list and for a workflow whose image job no longer runs `ban list`. No coverage floor is lower than before.
+
 ### E0
 
 **Decide M0.** Lead, after V0A, V0B. May change: nothing, read-only.
