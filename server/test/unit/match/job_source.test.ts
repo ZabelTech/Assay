@@ -71,11 +71,11 @@ describe("htmlToText", () => {
 	});
 
 	it("stays fast on a page of many small elements", () => {
-		// WHY: work on the whole page at every tag makes a page of 250 KB block the server for seconds.
+		// WHY: work on the whole page at every tag makes a page of 500 KB block the server for seconds.
 		const started = process.cpuUsage();
-		htmlToText("<script></script><p>a</p>".repeat(10_000));
+		htmlToText("<script></script><p>a</p>".repeat(20_000));
 		const { user, system } = process.cpuUsage(started);
-		expect((user + system) / 1000).toBeLessThan(1000);
+		expect((user + system) / 1000).toBeLessThan(500);
 	});
 
 	it("stays fast on embedded data that is long and nested", () => {

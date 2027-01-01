@@ -105,6 +105,12 @@ describe("PDF parser limits", () => {
 		await expect(parser.extractText(pdfWith("Still working"))).rejects.toThrow("1 ms");
 	});
 
+	it("survives a process that ends before it has read its file", async () => {
+		// WHY: writing to a process that is gone is an error of its own. Unheard, it ends the server.
+		const parser = new UnpdfParser({ timeoutMs: 1, memoryMb: 150 });
+		await expect(parser.extractText(Buffer.alloc(5 * MB))).rejects.toThrow("1 ms");
+	});
+
 	it("reports why a file is refused and not what the PDF library prints about it", async () => {
 		// WHY: the library can print a line for every fault in a stranger's file, and the reason is logged.
 		await expect(new UnpdfParser().extractText(Buffer.from("not a pdf"))).rejects.toThrow(
