@@ -332,6 +332,22 @@ describe("visibility levels", () => {
 		expect(JSON.stringify(match)).not.toContain("clm_");
 	});
 
+	it("says nothing of a confidential entry that has no approved wording", async () => {
+		// WHY: the validator asks for the wording, but a stored claim may lack it. Its text must
+		// still not reach a call that writes for a recruiter.
+		const llm = newLlm();
+		await start(llm, { claims: [claims[0]!, claim("clm_secret", "confidential", SECRET)] });
+		const { id, match } = await evaluated();
+		await ask(id, "What is the confidential project?");
+
+		expect(match.status).toBe("done");
+		expect(llm.prompts.explain).toHaveLength(1);
+		expect(llm.prompts.chat).toHaveLength(1);
+		for (const prompt of [...llm.prompts.explain, ...llm.prompts.chat]) {
+			expect(prompt).not.toContain("Bluebird");
+		}
+	});
+
 	it("drops what the scoring call reads between the lines of the profile", async () => {
 		// WHY: these notes may rest on confidential entries, so one that gets through would be a leak.
 		const llm = newLlm();
@@ -572,5 +588,16 @@ describe("IP limits and bans", () => {
 		const { id } = await evaluated();
 		expect((await ask(id, "One?")).status).toBe(200);
 		expect((await ask(id, "Two?")).status).toBe(429);
+	});
+
+	it("sends a question over the limit to no model", async () => {
+		// WHY: every call to the model costs money, so the limit has to hold before it.
+		const llm = newLlm();
+		await start(llm, { ipLimits: { questions_per_day: 1 } });
+		const { id } = await evaluated();
+		await ask(id, "One?");
+
+		expect((await ask(id, "Two?")).status).toBe(429);
+		expect(llm.prompts.chat).toHaveLength(1);
 	});
 });
