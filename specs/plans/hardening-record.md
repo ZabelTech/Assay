@@ -373,3 +373,102 @@ From `b68ef20490e951804724bdff8b6fca61b83386b2` to the candidate: 121 commits wi
 - (5) Only ordinary words that are also task ids, the tag name, and the places that the scorecard allows to name `specs/`. Nothing under `specs/reviews/` is tracked.
 
 **Control:** the query flags `ca57840` for check (2). In a throw-away clone it flags a change to the admin gate under `chore: tidy`, a body that names a finding, and a subject without a type.
+
+## X0R2: the ground, frozen a third time
+
+Measured on 1 January 2027. This section takes the place of X0R for the third run of the checks.
+
+### Candidate
+
+| What | Value |
+| --- | --- |
+| Candidate | `1ec360206157acbf1f692f6ec849bd685fe74221` |
+| What it is | The result of GATESFIX2, with the second freeze and all other work of M0 before it |
+| Frozen commit | The commit that adds this section. It differs from the candidate in this file only |
+
+Against the candidate of X0R, the differences outside `specs/plans/` are 2 files: `server/test/check-skips.mjs` and `server/test/unit/gates.test.ts`. Nothing under `server/src`, `web`, `docs`, `schemas` or `.github` changed, and neither did the packages, the `Dockerfile` or `server/vitest.config.ts`.
+
+### Plan files
+
+Three files changed in `abdee0c`, which added the wider skip check, this freeze and the third run of the checks. SHA-256 on the candidate:
+
+| File | SHA-256 | Against X0R |
+| --- | --- | --- |
+| Plan, `hardening.plan.md` | `7127de2b29fe6b780ff9565dd89b35e3df179041bdf1bfea13be14ba6774ca7a` | changed |
+| Briefs, `hardening-briefs.md` | `8670ca224bd45c7b4e0c8a067b8683d3d13b30125c1018e10db997bce1e8e911` | changed |
+| Findings, `hardening-findings.md` | `f9cc7d8c77695d48ae19d9e3d8918d11e29ef97c030c46dfe624ae9fd4a06f13` | same |
+| Scorecard, `hardening-scorecard.md` | `6ea8f57d172ac4d6a8b4a6e458209f31c06535b9add0c99bd16b94ba9743adc1` | same |
+| Manifest, `hardening-tasks.json` | `9bf1651c2eaa8f0ec8738ff83d1bea67ea7fe24749bf6c95fa32209476d96c2e` | changed |
+
+### Fresh clone
+
+A new clone of the candidate on Node 22.21.1 with npm 10.9.4.
+
+| What | BASE | X0R | Candidate |
+| --- | --- | --- | --- |
+| `npm ci` | passes | exit 0 | exit 0 |
+| `npm run verify` | did not exist | exit 0 | exit 0 |
+| Lint | 452 errors, 6 warnings | 0 and 0, 146 files | 0 and 0, 146 files |
+| Type errors, tests included | not measured | 0 | 0 |
+| Tests | 513 in 71 files | 677 in 70 files | 679 in 70 files, all pass |
+| Skipped tests | 0 | 0 | 0 |
+| Files and lines in `server/src` | 76 and 10,166 | 57 and 5,395 | 57 and 5,395 |
+| Runtime dependencies | 9 | 7 | 7 |
+| Advisories in runtime dependencies | 3 | 0 | 0 |
+| Advisories in all dependencies | 9 | 1, low | 1, low: esbuild, a development dependency (GHSA-g7r4-m6w7-qqqr) |
+
+### Coverage
+
+The whole tree has 95.3% statements, 89.85% branches, 96.22% functions and 96.61% lines, as at X0R. The floors are the same as at X0R, and every one holds.
+
+The first floors of GATES come from the counter of the old test runner and do not compare directly, see X0. The same five values as in X0R lie under them: `src/adapters` branches 82.47, `src/match` branches 88.75 and functions 92.4, `src/mcp` lines 94.57, `src/tools` branches 80.76.
+
+### What CUT removed
+
+Counted again, and equal to its summary:
+
+- 62 tracked files: 31 under `server/src`, 26 under `server/test`, 5 under `wiki`. None of them is back.
+- 39 routes at run time, 22 of them under `/admin/api/`. The numbers before the cut, 61 and 43, were not measured again.
+- No test file was deleted or renamed after CUT.
+- A new database has 14 tables: the 13 of CUT and `schema_migrations`.
+
+### Container
+
+Docker client and server 29.10.0. 5.8 GB were free on the disk that holds Docker's data.
+
+| What | Result |
+| --- | --- |
+| `docker build` | passes, image `sha256:148d34de57fa2d657a76665949dc98983597d3bff30559409168489c26f39078`. Docker could use layers from its cache |
+| Start with an empty volume, `SUBJECT` as the only setting | runs |
+| `GET /healthz` | 200, `ok 0.0.0` |
+| `server/test/smoke.mjs --url` against the container | exit 0 |
+| `ban add` and `ban list` in the container, as in the workflow | exit 0, the address is listed |
+| `docker stop` | killed after 10 seconds, exit code 137, as before. A clean stop is the work of SHUTDOWN |
+
+### CI
+
+| What | Value |
+| --- | --- |
+| Run | <https://github.com/ZabelTech/Assay/actions/runs/53159754365> |
+| Commit | `1ec360206157acbf1f692f6ec849bd685fe74221`, the candidate itself |
+| Result | success; `test`, `audit` and `docker` are green |
+
+### Query of SC46, checks (1) to (5)
+
+From `b68ef20490e951804724bdff8b6fca61b83386b2` to the candidate: 128 commits without merges. 34 are saves of the board and 9 change only `specs/plans/`. The other 85 were checked: the 83 of X0R and 2 new ones. The query was written anew for this freeze.
+
+**One new hit, check (5):** `server/test/check-skips.mjs` names the folder `specs/`, once in a comment and once as the path it leaves out. `962f71f` brought it in, as the brief of GATESFIX2 asks. The list of allowed places in SC46 does not hold this file. The file names no plan, finding or task. A new commit message cannot correct this: either the list in SC46 gets this file, or the check has to leave the folder out in another way. Open for E0, at the latest for PIN.
+
+**To correct in the final history:** still the one entry of X0, `f1cefbc` into `2b46431`. No check of the query finds it.
+
+**The 2 new commits** are `962f71f` and `0d4a2f1`. Both have an allowed type, a body and under 400 changed lines. Neither touches a guard file, removes a test or names a finding or task in its message.
+
+**The 83 older commits** give the same lines as in X0 and X0R, and the judgement of X0 was taken over, not repeated:
+
+- (1) Four commits with more than 400 changed lines: `eca48dd`, `7b217ec`, `e504873`, `b6e3a0c`.
+- (2) Four commits that touch a guard file without one of the four words: `7b217ec`, `f1cefbc`, `9136d4c`, `ce17fa4`. X0 read them and found no changed guard.
+- (3) Seven commits that remove or rename tests and touch a guard file: `eca48dd`, `51f0e8a`, `88dbb8c`, `0860ce4`, `af32a47`, `b499824`, `b6e3a0c`.
+- (4) `b499824` removes `DEV_BYPASS_ADMIN_AUTH`.
+- (5) Apart from the new hit only ordinary words that are also task ids, and the places that SC46 allows to name `specs/`. Nothing under `specs/reviews/` is tracked.
+
+**Control:** the query flags `ca57840` for check (2). In a throw-away clone it flags a change to the admin gate under `chore: tidy`, a body that names a finding, and a subject without a type.
