@@ -1,14 +1,16 @@
+import type { Database } from "better-sqlite3";
 // #7 admin subject lifecycle: start / resend / complete verification, GET current subject,
 // and change-email with the §4 cascade (rewrite self_attested subjects, remove email_attested
 // claims, remove pending endorsement solicitations).
 import type { Hono } from "hono";
-import type { Database } from "better-sqlite3";
+import type { Mailer } from "../adapters/mailer.js";
+import { CairnError } from "../domain/errors.js";
+import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
-import type { Mailer } from "../adapters/mailer.js";
-import { handleSubjectVerifyStart, handleSubjectVerifyComplete } from "../verification/subject.js";
+import { handleSubjectVerifyComplete, handleSubjectVerifyStart } from "../verification/subject.js";
 import { requireAdmin } from "./auth.js";
-import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
+import { readJsonObject } from "./body.js";
 
 export interface AdminSubjectDeps {
 	db: Database;
@@ -17,8 +19,6 @@ export interface AdminSubjectDeps {
 	adminTokens: AdminTokensRepo;
 	mailer: Mailer;
 	operatorUrl: string;
-	// Default subject from config — used to seed the current_subject pointer the first time.
-	defaultSubject: string;
 }
 
 interface PendingTarget {
@@ -34,19 +34,17 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
 	// v0; one app == one candidate, so a flat map keyed by current subject is enough.
 	const pendingByCurrent = new Map<string, PendingTarget>();
 
-	// Ensure the current_subject pointer is seeded — required for the rest of the flow to work.
-	// Idempotent.
-	deps.subjects.seedSubject(deps.defaultSubject);
-
 	app.get("/admin/api/subject", admin, (c) => {
-		const email = deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
+		const email = deps.subjects.currentSubject();
 		const verified = deps.subjects.isVerified(email);
 		return c.json({ email, verified });
 	});
 
-	const currentKey = (): string => deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
+	const currentKey = (): string => deps.subjects.currentSubject();
 
-	const peekChallengeEmail = (body: { challenge?: string; email?: string; code?: string }): string | undefined => {
+	const peekChallengeEmail = (body: { challenge?: string; email?: string; code?: string }):
+		| string
+		| undefined => {
 		if (body.challenge) {
 			const row = deps.db
 				.prepare(`SELECT email FROM subject_challenges WHERE challenge = ? AND consumed = 0`)
@@ -65,7 +63,11 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
 		return undefined;
 	};
 
-	const completeAndMaybeCascade = (body: { challenge?: string; email?: string; code?: string }): boolean => {
+	const completeAndMaybeCascade = (body: {
+		challenge?: string;
+		email?: string;
+		code?: string;
+	}): boolean => {
 		const verifyingEmail = peekChallengeEmail(body);
 		if (!verifyingEmail) return false;
 		const ok = handleSubjectVerifyComplete(deps, body);
@@ -90,13 +92,14 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
 	};
 
 	app.post("/admin/api/subject/verify/start", admin, async (c) => {
-		const body = (await c.req.json().catch(() => ({}))) as {
+		const body = (await readJsonObject(c)) as {
 			email?: string;
 			method?: "click_through_link" | "code_return";
 		};
-		const email = body.email ?? deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
+		const email = body.email ?? deps.subjects.currentSubject();
 		const method = body.method ?? "click_through_link";
 		const result = await handleSubjectVerifyStart(deps, { email, method });
+		if (!result.ok) throw new CairnError("malformed_input", "email and a known method required");
 		pendingByCurrent.set(currentKey(), { email, method });
 		return c.json(result, 202);
 	});
@@ -104,16 +107,16 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
 	app.post("/admin/api/subject/verify/resend", admin, async (c) => {
 		const pending = pendingByCurrent.get(currentKey());
 		if (!pending) {
-			return c.json({ error: "no pending verification" }, 400);
+			throw new CairnError("malformed_input", "no pending verification");
 		}
 		const result = await handleSubjectVerifyStart(deps, pending);
 		return c.json(result, 202);
 	});
 
 	app.post("/admin/api/subject/change-email", admin, async (c) => {
-		const body = (await c.req.json().catch(() => ({}))) as { new_email?: string };
+		const body = (await readJsonObject(c)) as { new_email?: string };
 		if (!body.new_email || typeof body.new_email !== "string") {
-			return c.json({ error: "new_email required" }, 400);
+			throw new CairnError("malformed_input", "new_email required");
 		}
 		// Triggers a fresh challenge against the new address. Per #7 the change takes effect
 		// only on successful verification — completion handler detects the email-mismatch and
@@ -132,7 +135,7 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
 		return c.json({ ok }, ok ? 200 : 400);
 	});
 	app.post("/admin/api/subject/verify/complete", async (c) => {
-		const body = (await c.req.json().catch(() => ({}))) as { email?: string; code?: string };
+		const body = (await readJsonObject(c)) as { email?: string; code?: string };
 		const ok = completeAndMaybeCascade(body);
 		return c.json({ ok }, ok ? 200 : 400);
 	});

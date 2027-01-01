@@ -1,9 +1,9 @@
 // §10.1.2 — list_claims. Type filter, since, limit, cursor. Derived claims absent.
 import { z } from "zod";
-import { CairnError } from "../mcp/errors.js";
-import type { ToolContext } from "../mcp/transport.js";
+import { CairnError } from "../domain/errors.js";
 import { filterByVisibility } from "../domain/visibility.js";
 import { encodeCursor } from "../storage/claims.repo.js";
+import type { ToolContext } from "./context.js";
 
 const ArgsZ = z
 	.object({
@@ -27,7 +27,7 @@ export async function handleListClaims(ctx: ToolContext, args: unknown) {
 	const visibility = ctx.auth.authenticated ? ["public", "permissioned"] : ["public"];
 
 	// Fetch one extra to determine whether more remain (so we can emit next_cursor).
-	const fetched = ctx.deps.claims.list({
+	const fetched = ctx.claims.list({
 		type: opts.type,
 		since: opts.since,
 		cursor: opts.cursor,
@@ -39,9 +39,10 @@ export async function handleListClaims(ctx: ToolContext, args: unknown) {
 	const filtered = filterByVisibility(fetched, { authenticated: ctx.auth.authenticated });
 	const window = filtered.slice(0, limit);
 	const hasMore = filtered.length > limit;
-	const next_cursor = hasMore && window.length > 0 ? encodeCursor(window[window.length - 1]!) : undefined;
+	const last = window.at(-1);
+	const next_cursor = hasMore && last ? encodeCursor(last) : undefined;
 
-	ctx.deps.audit.record({
+	ctx.audit.record({
 		request_id: ctx.requestId,
 		token_id: ctx.auth.token_id,
 		audience_hint: ctx.auth.audience_hint,

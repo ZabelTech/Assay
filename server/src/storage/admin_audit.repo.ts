@@ -22,9 +22,7 @@ export class AdminAuditRepo {
 
 	record(entry: AdminAuditRecord): void {
 		this.db
-			.prepare(
-				`INSERT INTO admin_audit (timestamp, action, target, details) VALUES (?, ?, ?, ?)`,
-			)
+			.prepare(`INSERT INTO admin_audit (timestamp, action, target, details) VALUES (?, ?, ?, ?)`)
 			.run(
 				new Date().toISOString(),
 				entry.action,

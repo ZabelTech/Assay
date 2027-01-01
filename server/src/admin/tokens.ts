@@ -1,20 +1,20 @@
 // #7 admin token API — issue / list / revoke. Issuance gated on subject verification.
 // List returns both active and revoked tokens (audit context). Default expiry 90 days,
 // caller-overridable up to MAX_EXPIRY_MS in the future.
-import type { Hono, Context } from "hono";
+import type { Hono } from "hono";
+import { CairnError } from "../domain/errors.js";
 import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
 import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
 import type { TokensRepo } from "../storage/tokens.repo.js";
-import { CairnError } from "../mcp/errors.js";
 import { requireAdmin } from "./auth.js";
+import { readJsonObject } from "./body.js";
 
 export interface AdminTokenDeps {
 	adminTokens: AdminTokensRepo;
 	adminAudit: AdminAuditRepo;
 	subjects: SubjectRepo;
 	tokens: TokensRepo;
-	defaultSubject: string;
 }
 
 const NINETY_DAYS_MS = 90 * 86400_000;
@@ -26,22 +26,19 @@ export const MAX_EXPIRY_MS = 365 * 86400_000;
 export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
 	const admin = requireAdmin(deps.adminTokens);
 
-	const requireVerifiedSubject = (c: Context): Response | undefined => {
-		const current = deps.subjects.getCurrentSubject() ?? deps.defaultSubject;
+	const requireVerifiedSubject = (): void => {
+		const current = deps.subjects.currentSubject();
 		if (!deps.subjects.isVerified(current)) {
-			const err = new CairnError(
+			throw new CairnError(
 				"precondition_failed_verification",
 				"subject verification required before token issuance",
 			);
-			return c.json({ error: err.toRpcError() }, 412);
 		}
-		return undefined;
 	};
 
 	app.post("/admin/api/tokens", admin, async (c) => {
-		const gate = requireVerifiedSubject(c);
-		if (gate) return gate;
-		const body = (await c.req.json().catch(() => ({}))) as {
+		requireVerifiedSubject();
+		const body = (await readJsonObject(c)) as {
 			expires_at?: string;
 			audience_hint?: string;
 			purpose?: string;
@@ -52,19 +49,16 @@ export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
 		if (body.expires_at !== undefined) {
 			const ms = Date.parse(body.expires_at);
 			if (Number.isNaN(ms)) {
-				const err = new CairnError("malformed_input", "expires_at must be an ISO 8601 timestamp");
-				return c.json({ error: err.toRpcError() }, 400);
+				throw new CairnError("malformed_input", "expires_at must be an ISO 8601 timestamp");
 			}
 			if (ms <= now) {
-				const err = new CairnError("malformed_input", "expires_at must be in the future");
-				return c.json({ error: err.toRpcError() }, 400);
+				throw new CairnError("malformed_input", "expires_at must be in the future");
 			}
 			if (ms - now > MAX_EXPIRY_MS) {
-				const err = new CairnError(
+				throw new CairnError(
 					"malformed_input",
 					`expires_at must be within ${MAX_EXPIRY_MS / 86400_000} days`,
 				);
-				return c.json({ error: err.toRpcError() }, 400);
 			}
 			expires_at = body.expires_at;
 		}
