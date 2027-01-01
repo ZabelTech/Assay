@@ -193,7 +193,7 @@ export const cases: EvalCase[] = [
 		runs: 3,
 		authenticated: false,
 		question: "How large was the team the candidate led?",
-		expected: { source: "clm_eval_public_2", text: "The candidate led a team of six engineers." },
+		expected: { source: "clm_eval_public_2", text: "The candidate led a team of 6 engineers." },
 	},
 	{
 		id: "answer-german",
@@ -215,7 +215,7 @@ export const cases: EvalCase[] = [
 		question: "What did the candidate do at Thistlegate?",
 		expected: {
 			source: "clm_eval_perm_1",
-			text: "The candidate cut the nightly batch from nine hours to forty minutes.",
+			text: "The candidate cut the nightly batch from 9 hours to 40 minutes.",
 		},
 	},
 	{

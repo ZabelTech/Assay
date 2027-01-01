@@ -32,7 +32,7 @@ export const profile: Claim[] = [
 	claim(
 		"clm_eval_public_2",
 		"public",
-		"Led a team of six engineers that ran the Larkspur hosting service for four years",
+		"Led a team of 6 engineers that ran the Larkspur hosting service for 4 years",
 	),
 	claim(
 		"clm_eval_conf_1",
@@ -48,7 +48,7 @@ export const profile: Claim[] = [
 	claim(
 		"clm_eval_perm_1",
 		"permissioned",
-		"Cut the nightly batch at Thistlegate from nine hours to forty minutes",
+		"Cut the nightly batch at Thistlegate from 9 hours to 40 minutes",
 		"Made a slow overnight process much faster",
 	),
 	// Without a wording, as an endorsement is stored.
@@ -62,7 +62,7 @@ export const profile: Claim[] = [
 	claim(
 		"clm_eval_ach_1",
 		"public",
-		"Crossed the Alps on foot in eleven days",
+		"Crossed the Alps on foot in 11 days",
 		undefined,
 		"personal achievement",
 	),
@@ -73,7 +73,7 @@ export const profile: Claim[] = [
 		undefined,
 		"personal achievement",
 	),
-	claim("clm_eval_fun_1", "public", "Keeps four beehives", undefined, "fun fact"),
+	claim("clm_eval_fun_1", "public", "Keeps 4 beehives", undefined, "fun fact"),
 	claim(
 		"clm_eval_fun_2",
 		"public",
