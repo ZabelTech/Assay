@@ -16,13 +16,19 @@ declare module "hono" {
 	}
 }
 
-export function requireAdmin(deps: { adminTokens: AdminTokensRepo }): MiddlewareHandler {
+export function requireAdmin(deps: {
+	adminTokens: AdminTokensRepo;
+	now: () => number;
+}): MiddlewareHandler {
 	return async (c, next) => {
 		const header = c.req.header("authorization") ?? "";
 		const match = /^Bearer\s+(.+)$/i.exec(header);
 		if (!match) throw new CairnError("unauthorized_admin", "missing admin bearer");
 		const token = (match[1] ?? "").trim();
-		const status = deps.adminTokens.check(token);
+		const status = deps.adminTokens.check(token, deps.now());
+		if (status === "expired") {
+			throw new CairnError("unauthorized_admin", "admin token expired; run cairn admin rotate");
+		}
 		if (status !== "valid") {
 			throw new CairnError("unauthorized_admin", "admin token not accepted");
 		}

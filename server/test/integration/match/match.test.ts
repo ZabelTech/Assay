@@ -3,14 +3,13 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { Claim, Visibility } from "../../../src/domain/types.js";
 import type { Verdict } from "../../../src/match/score.js";
+import { JOB, finished, submit } from "../../helpers/match.js";
 import {
 	type BuildTestServerOpts,
 	type TestServer,
 	buildTestServer,
 } from "../../helpers/server.js";
 import { StubLlm } from "../../helpers/stub_llm.js";
-
-const JOB = `Staff Engineer at Acme. ${"You will build and run distributed systems with our team. ".repeat(6)}`;
 
 function claim(id: string, visibility: Visibility, text: string, disclosure?: string): Claim {
 	return {
@@ -80,32 +79,11 @@ async function start(llm: StubLlm | undefined, opts: BuildTestServerOpts = {}) {
 
 const newLlm = () => new StubLlm(requirements.map((r) => ({ ...r, claim_ids: [...r.claim_ids] })));
 
-function submit(
-	fields: { url?: string; pdf?: string; text?: string },
-	headers: Record<string, string> = {},
-) {
-	const form = new FormData();
-	if (fields.url !== undefined) form.set("url", fields.url);
-	if (fields.text !== undefined) form.set("text", fields.text);
-	if (fields.pdf !== undefined)
-		form.set("pdf", new File([fields.pdf], "job.pdf", { type: "application/pdf" }));
-	return server.rawFetch("/api/match", { method: "POST", body: form, headers });
-}
-
-async function finished(id: string): Promise<any> {
-	for (let i = 0; i < 200; i++) {
-		const body = (await (await server.rawFetch(`/api/match/${id}`)).json()) as any;
-		if (body.status !== "running") return body;
-		await new Promise((r) => setTimeout(r, 5));
-	}
-	throw new Error("evaluation did not finish");
-}
-
 async function evaluated(): Promise<{ id: string; match: any }> {
-	const res = await submit({ pdf: JOB });
+	const res = await submit(server, { pdf: JOB });
 	expect(res.status).toBe(202);
 	const { id } = (await res.json()) as { id: string };
-	return { id, match: await finished(id) };
+	return { id, match: await finished(server, id) };
 }
 
 const ask = (id: string, question: string, headers: Record<string, string> = {}) =>
@@ -265,9 +243,9 @@ describe("evaluation", () => {
 		await start(llm, {
 			publicFetch: async () => ({ body: Buffer.from(`<p>${JOB}</p>`), contentType: "text/html" }),
 		});
-		const res = await submit({ url: "https://jobs.example.com/1" });
+		const res = await submit(server, { url: "https://jobs.example.com/1" });
 		expect(res.status).toBe(202);
-		await finished(((await res.json()) as any).id);
+		await finished(server, ((await res.json()) as any).id);
 		expect(llm.prompts.extract[0]).toContain("Staff Engineer at Acme");
 	});
 
@@ -280,14 +258,14 @@ describe("evaluation", () => {
 		form.set("url", "");
 		const res = await server.rawFetch("/api/match", { method: "POST", body: form });
 		expect(res.status).toBe(202);
-		await finished(((await res.json()) as any).id);
+		await finished(server, ((await res.json()) as any).id);
 		expect(llm.prompts.extract[0]).toContain("Staff Engineer at Acme");
 	});
 
 	it("turns down a pasted snippet without calling the model", async () => {
 		const llm = newLlm();
 		await start(llm);
-		const res = await submit({ text: "Staff Engineer" });
+		const res = await submit(server, { text: "Staff Engineer" });
 		expect(res.status).toBe(422);
 		expect(((await res.json()) as any).error).toMatch(/whole text/);
 		expect(llm.prompts.extract).toHaveLength(0);
@@ -296,7 +274,7 @@ describe("evaluation", () => {
 	it("tells the recruiter what to do when a link cannot be read or holds no job", async () => {
 		const llm = newLlm();
 		await start(llm);
-		const blocked = await submit({ url: "https://jobs.example.com/1" });
+		const blocked = await submit(server, { url: "https://jobs.example.com/1" });
 		expect(blocked.status).toBe(422);
 		expect(((await blocked.json()) as any).error).toMatch(/PDF/);
 
@@ -308,7 +286,7 @@ describe("evaluation", () => {
 
 	it("says so when no model is configured", async () => {
 		await start(undefined);
-		expect((await submit({ pdf: JOB })).status).toBe(503);
+		expect((await submit(server, { pdf: JOB })).status).toBe(503);
 		expect(((await (await server.rawFetch("/api/profile")).json()) as any).ready).toBe(false);
 	});
 });
@@ -500,14 +478,14 @@ describe("highscore", () => {
 		expect((await open(id)).status).toBe(404);
 	});
 
-	it("shows the original as it was sent: PDF, link or text", async () => {
+	it("shows the original as text or link, never as a file", async () => {
 		const url = "https://jobs.example.com/1";
 		const llm = newLlm();
 		await start(llm, {
 			publicFetch: async () => ({ body: Buffer.from(JOB), contentType: "text/html" }),
 		});
-		const source = async (fields: Parameters<typeof submit>[0]) => {
-			await finished(((await (await submit(fields)).json()) as any).id);
+		const source = async (fields: Parameters<typeof submit>[1]) => {
+			await finished(server, ((await (await submit(server, fields)).json()) as any).id);
 			const [{ id }] = (await highscores()) as any[];
 			return { id, source: ((await (await open(id)).json()) as any).source };
 		};
@@ -519,12 +497,9 @@ describe("highscore", () => {
 		expect((await source({ url })).source).toEqual({ kind: "url", url, text: null });
 
 		const sent = await source({ pdf: JOB });
-		expect(sent.source).toEqual({ kind: "pdf", url: null, text: null });
+		expect(sent.source).toEqual({ kind: "pdf", url: null, text: JOB.trim() });
 		const file = await server.rawFetch(`/api/highscores/${sent.id}/pdf`);
-		expect(await file.text()).toBe(JOB);
-		// WHY: a stranger's upload must not be able to run as a page on this origin.
-		expect(file.headers.get("content-type")).toBe("application/pdf");
-		expect(file.headers.get("x-content-type-options")).toBe("nosniff");
+		expect(file.status).toBe(404);
 	});
 
 	it("does not publish the original of jobs from before it was announced", async () => {

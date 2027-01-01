@@ -11,48 +11,62 @@ const MAX_CLAIM_BYTES = 64 * 1024;
 export class ClaimsRepo {
 	constructor(private db: Database) {}
 
+	// Every rule of the write, without the write. Returns the claim as it would be stored. A caller
+	// that asks somebody else to agree to a claim runs this first.
+	check(input: Claim): Claim {
+		const id = typeof input?.claim_id === "string" ? input.claim_id : undefined;
+		const claimName = `claim ${id ?? "(no claim_id)"}`.replace(/[\r\n\u2028\u2029]+/g, " ");
+		const stored = id === undefined ? undefined : this.get(id);
+		if (
+			stored?.attestation.level === "email_attested" &&
+			!isDeepStrictEqual(input.value, stored.value)
+		) {
+			throw new CairnError(
+				"immutable_field",
+				`${claimName}: value is immutable on email_attested claims; delete and re-solicit to change`,
+				{ claim_id: stored.claim_id, field: "value" },
+			);
+		}
+
+		let claim: Claim;
+		try {
+			claim = parseClaim(input);
+		} catch (err) {
+			if (!(err instanceof z.ZodError)) throw err;
+			const issues = err.issues
+				.map((issue) => `${issue.path.join(".") || "claim"}: ${issue.message}`)
+				.join("; ");
+			const message = `${claimName}: ${issues}`;
+			throw new CairnError("malformed_input", message.replace(/[\r\n\u2028\u2029]+/g, " "));
+		}
+		if (claim.attestation.level === "derived") {
+			throw new CairnError(
+				"malformed_input",
+				`${claimName}: attestation.level: a derived claim is never stored`,
+			);
+		}
+		const body = JSON.stringify(claim);
+		const bytes = Buffer.byteLength(body);
+		if (bytes > MAX_CLAIM_BYTES) {
+			throw new CairnError(
+				"malformed_input",
+				`${claimName}: body: exceeds size limit (${bytes} > ${MAX_CLAIM_BYTES} bytes)`,
+			);
+		}
+		// The rules of the table read the body with SQLite, which refuses more than 1000 levels.
+		const json = this.db.prepare(`SELECT json_valid(?) AS readable`).get(body) as {
+			readable: number;
+		};
+		if (json.readable !== 1) {
+			throw new CairnError("malformed_input", `${claimName}: body: nested too deeply`);
+		}
+		return JSON.parse(body) as Claim;
+	}
+
 	insert(input: Claim): Claim {
 		return this.db
 			.transaction(() => {
-				const id = typeof input?.claim_id === "string" ? input.claim_id : undefined;
-				const claimName = `claim ${id ?? "(no claim_id)"}`.replace(/[\r\n\u2028\u2029]+/g, " ");
-				const stored = id === undefined ? undefined : this.get(id);
-				if (
-					stored?.attestation.level === "email_attested" &&
-					!isDeepStrictEqual(input.value, stored.value)
-				) {
-					throw new CairnError(
-						"immutable_field",
-						`${claimName}: value is immutable on email_attested claims; delete and re-solicit to change`,
-						{ claim_id: stored.claim_id, field: "value" },
-					);
-				}
-
-				let claim: Claim;
-				try {
-					claim = parseClaim(input);
-				} catch (err) {
-					if (!(err instanceof z.ZodError)) throw err;
-					const issues = err.issues
-						.map((issue) => `${issue.path.join(".") || "claim"}: ${issue.message}`)
-						.join("; ");
-					const message = `${claimName}: ${issues}`;
-					throw new CairnError("malformed_input", message.replace(/[\r\n\u2028\u2029]+/g, " "));
-				}
-				if (claim.attestation.level === "derived") {
-					throw new CairnError(
-						"malformed_input",
-						`${claimName}: attestation.level: a derived claim is never stored`,
-					);
-				}
-				const body = JSON.stringify(claim);
-				const bytes = Buffer.byteLength(body);
-				if (bytes > MAX_CLAIM_BYTES) {
-					throw new CairnError(
-						"malformed_input",
-						`${claimName}: body: exceeds size limit (${bytes} > ${MAX_CLAIM_BYTES} bytes)`,
-					);
-				}
+				const claim = this.check(input);
 				this.db
 					.prepare(
 						`INSERT OR REPLACE INTO claims (claim_id, subject, type, visibility, created_at, updated_at, body)
@@ -65,9 +79,9 @@ export class ClaimsRepo {
 						claim.visibility,
 						claim.created_at,
 						claim.updated_at,
-						body,
+						JSON.stringify(claim),
 					);
-				return JSON.parse(body) as Claim;
+				return claim;
 			})
 			.immediate();
 	}
@@ -95,8 +109,9 @@ export class ClaimsRepo {
 		return info.changes > 0;
 	}
 
-	rewriteSelfAttestedSubject(oldEmail: string, newEmail: string): number {
+	rewriteSelfAttestedSubject(oldEmail: string, newEmail: string, now = Date.now()): number {
 		// #7 change-email cascade: `self_attested` claim subjects are rewritten atomically.
+		// A reader that asks for changes since a date must see them, so `updated_at` moves too.
 		// Returns the number of claims rewritten.
 		// `email_attested` claims are bound to the subject at endorsement time (§4) and
 		// must be removed via deleteByAttestationLevel("email_attested") instead.
@@ -108,10 +123,21 @@ export class ClaimsRepo {
 				const claims = rows
 					.map((row) => JSON.parse(row.body) as Claim)
 					.filter((claim) => claim.attestation.level === "self_attested");
-				for (const claim of claims) this.insert({ ...claim, subject: newEmail });
+				const updated_at = new Date(now).toISOString();
+				for (const claim of claims) this.insert({ ...claim, subject: newEmail, updated_at });
 				return claims.length;
 			})
 			.immediate();
+	}
+
+	// How many claims deleteByAttestationLevel would remove.
+	countByAttestationLevel(level: "self_attested" | "email_attested" | "derived"): number {
+		const row = this.db
+			.prepare(
+				`SELECT COUNT(*) AS n FROM claims WHERE json_extract(body, '$.attestation.level') = ?`,
+			)
+			.get(level) as { n: number };
+		return row.n;
 	}
 
 	deleteByAttestationLevel(level: "self_attested" | "email_attested" | "derived"): number {

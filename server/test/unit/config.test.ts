@@ -16,17 +16,23 @@ const loadConfig = config.loadConfig as (env: Record<string, string | undefined>
 const KINDS: Record<string, string[]> = {
 	number: [
 		"PORT",
+		"SHUTDOWN_GRACE_SECONDS",
 		"SMTP_PORT",
 		"RATE_LIMIT_WINDOW_MS",
 		"RATE_LIMIT_MAX",
 		"IP_MATCHES_PER_DAY",
 		"IP_QUESTIONS_PER_DAY",
+		"MATCHES_PER_DAY_TOTAL",
+		"QUESTIONS_PER_DAY_TOTAL",
+		"MATCH_RETENTION_DAYS",
+		"MATCH_MAX_DB_MB",
 	],
 	flag: ["SMTP_SECURE", "MCP_PUBLIC"],
 	choice: ["OPERATOR_TYPE", "MAILER", "LLM_EFFORT"],
 	url: ["OPERATOR_URL"],
 	origins: ["CORS_ORIGINS"],
 	address: ["SUBJECT", "SMTP_FROM"],
+	commit: ["GIT_SHA"],
 	// Pinned: free text cannot be checked. Adding a name here needs a reason in the review.
 	text: [
 		"DB_PATH",
@@ -43,6 +49,7 @@ const KINDS: Record<string, string[]> = {
 const JUNK: Record<string, string[]> = {
 	number: ["", "ten", "20/day", "-1", "1.5", "1e3", "0x10", "99999999999999999999"],
 	flag: ["", "TRUE", "True", "yes", "1", "0", "on", "off"],
+	commit: ["v0.1.0", "ABCDEF1", "abc12", "a".repeat(41)],
 	choice: ["nonsense"],
 	url: [
 		"",
@@ -73,9 +80,12 @@ const JUNK: Record<string, string[]> = {
 };
 const OUT_OF_RANGE: Record<string, string[]> = {
 	PORT: ["65536"],
+	SHUTDOWN_GRACE_SECONDS: ["0", "301"],
 	SMTP_PORT: ["0", "65536"],
 	RATE_LIMIT_WINDOW_MS: ["0"],
 	RATE_LIMIT_MAX: ["0"],
+	MATCH_RETENTION_DAYS: ["0"],
+	MATCH_MAX_DB_MB: ["0"],
 };
 const WRONG_CASE: Record<string, string[]> = {
 	OPERATOR_TYPE: ["Hosted", "hostd", ""],
@@ -158,6 +168,8 @@ describe("settings: values", () => {
 	// WHY: a setting that is parsed but never reaches Config has no effect, silently.
 	const OTHER: Record<string, string> = {
 		PORT: "8080",
+		GIT_SHA: "abcdef1",
+		SHUTDOWN_GRACE_SECONDS: "30",
 		DB_PATH: "/var/lib/other.db",
 		SUBJECT: "bob@example.com",
 		OPERATOR_URL: "https://cv.example",
@@ -175,6 +187,10 @@ describe("settings: values", () => {
 		CLIENT_IP_HEADER: "Fly-Client-IP",
 		IP_MATCHES_PER_DAY: "1",
 		IP_QUESTIONS_PER_DAY: "2",
+		MATCHES_PER_DAY_TOTAL: "3",
+		QUESTIONS_PER_DAY_TOTAL: "4",
+		MATCH_RETENTION_DAYS: "7",
+		MATCH_MAX_DB_MB: "1",
 		MCP_PUBLIC: "false",
 		ANTHROPIC_API_KEY: "invented-key",
 		LLM_MODEL: "model-a",
@@ -185,6 +201,8 @@ describe("settings: values", () => {
 		expect(Object.keys(OTHER)).toEqual(Object.keys((config as any).SETTINGS.shape));
 		expect(loadConfig(OTHER)).toEqual({
 			port: 8080,
+			buildCommit: "abcdef1",
+			shutdownGraceMs: 30_000,
 			dbPath: "/var/lib/other.db",
 			subject: "bob@example.com",
 			operatorUrl: "https://cv.example",
@@ -200,7 +218,14 @@ describe("settings: values", () => {
 			corsOrigins: ["https://a.example"],
 			rateLimit: { window_ms: 1000, max: 5 },
 			clientIpHeader: "Fly-Client-IP",
-			ipLimits: { matches_per_day: 1, questions_per_day: 2 },
+			ipLimits: {
+				matches_per_day: 1,
+				questions_per_day: 2,
+				matches_per_day_total: 3,
+				questions_per_day_total: 4,
+			},
+			matchRetentionDays: 7,
+			matchMaxDbBytes: 1024 ** 2,
 			mcpPublic: false,
 			llm: { apiKey: "invented-key", model: "model-a", effort: "low" },
 		});
@@ -221,6 +246,8 @@ describe("settings: values", () => {
 	it("an empty environment gives the documented defaults", () => {
 		expect(loadConfig({})).toEqual({
 			port: 3000,
+			buildCommit: undefined,
+			shutdownGraceMs: 8000,
 			dbPath: "/data/cairn.db",
 			subject: "",
 			operatorUrl: "http://localhost:3000",
@@ -232,16 +259,23 @@ describe("settings: values", () => {
 			ipLimits: {
 				matches_per_day: 20,
 				questions_per_day: 100,
+				matches_per_day_total: 50,
+				questions_per_day_total: 250,
 			},
+			matchRetentionDays: 90,
+			matchMaxDbBytes: 500 * 1024 ** 2,
 			mcpPublic: true,
 			llm: { apiKey: undefined, model: undefined, effort: undefined },
 		});
 	});
 
-	it("an empty value means unset for free text, addresses and LLM_EFFORT", () => {
+	it("an empty value means unset for free text, addresses, LLM_EFFORT, CORS_ORIGINS and GIT_SHA", () => {
 		// WHY: `docker run -e ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY` passes an empty string when the host has none.
 		const empty = Object.fromEntries(
-			[...KINDS.text!, ...KINDS.address!, "LLM_EFFORT", "CORS_ORIGINS"].map((name) => [name, ""]),
+			[...KINDS.text!, ...KINDS.address!, "LLM_EFFORT", "CORS_ORIGINS", "GIT_SHA"].map((name) => [
+				name,
+				"",
+			]),
 		);
 		expect(loadConfig(empty)).toEqual(loadConfig({}));
 	});
@@ -305,8 +339,14 @@ describe("settings: values", () => {
 		expect(Object.keys(flyEnv).length).toBeGreaterThan(0);
 		expect(problemsOf(flyEnv)).toEqual([]);
 		const docker = readFileSync(join(ROOT, "Dockerfile"), "utf8");
+		const buildArgs = new Set(
+			[...docker.matchAll(/^ARG[ \t]+([A-Z][A-Z0-9_]*)(?=[=\s]|$)/gm)].map((m) => m[1]),
+		);
 		const dockerEnv = Object.fromEntries(
-			[...docker.matchAll(/^ENV\s+([A-Z][A-Z0-9_]*)=(\S+)/gm)].map((m) => [m[1]!, m[2]!]),
+			[...docker.matchAll(/^ENV\s+([A-Z][A-Z0-9_]*)=(\S+)/gm)]
+				// A matching ARG supplies the value at build time, so there is no literal to validate.
+				.filter((m) => m[2] !== `$${m[1]}` || !buildArgs.has(m[1]))
+				.map((m) => [m[1]!, m[2]!]),
 		);
 		expect(Object.keys(dockerEnv)).toContain("DB_PATH");
 		expect(problemsOf(dockerEnv)).toEqual([]);

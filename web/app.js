@@ -46,7 +46,7 @@ async function openPublic(id) {
 		const match = await api(`/api/highscores/${id}`);
 		if (publicId() !== id) return;
 		showResult(match);
-		showSource(id, match.source);
+		showSource(match.source);
 		$("ask").hidden = true;
 		$("ask-title").textContent = "Follow-up questions";
 		$("follow-up").hidden = match.messages.length === 0;
@@ -110,14 +110,14 @@ function scoreItem({ id, title, company, score }, index) {
 	return item;
 }
 
-function showSource(id, { kind, url, text }) {
+function showSource({ kind, url, text }) {
 	const link = $("source-link");
-	link.hidden = kind === "text";
-	if (kind !== "text") {
-		link.href = kind === "pdf" ? `/api/highscores/${id}/pdf` : url;
-		link.textContent = kind === "pdf" ? "Open the PDF" : url;
+	link.hidden = kind !== "url";
+	if (kind === "url") {
+		link.href = url;
+		link.textContent = url;
 	}
-	$("source-text").hidden = kind !== "text";
+	$("source-text").hidden = kind === "url";
 	$("source-text").textContent = text ?? "";
 	$("source").hidden = false;
 }
