@@ -45,6 +45,9 @@ describe("admin gate", () => {
 			"no bearer": {},
 			"wrong bearer": { authorization: "Bearer wrong" },
 			"revoked bearer": { authorization: `Bearer ${revoked}` },
+			"expired bearer": {
+				authorization: `Bearer ${server.adminTokens.issue(Date.now() - 91 * 86400_000).token}`,
+			},
 			"reader token as bearer": { authorization: `Bearer ${server.issueToken().token}` },
 		};
 	}
@@ -54,7 +57,7 @@ describe("admin gate", () => {
 		expect([...OPEN_ADMIN_ROUTES].sort()).toEqual(Object.keys(OPEN).sort());
 	});
 
-	it("refuses every route outside the open table on all four legs", async () => {
+	it("refuses every route outside the open table on all five legs", async () => {
 		const routes = adminRoutes();
 		expect(routes.length).toBeGreaterThanOrEqual(MIN_ROUTES);
 		for (const [route, why] of Object.entries(OPEN)) {
@@ -78,7 +81,7 @@ describe("admin gate", () => {
 		expect(closedOpen).toEqual([]);
 	});
 
-	it("closes a route that was added without any auth code, on all four legs", async () => {
+	it("closes a route that was added without any auth code, on all five legs", async () => {
 		// WHY: the real routes also carry their own check, so only a route without auth code
 		// shows what the gate itself lets through.
 		// Hono refuses new routes after the first request, so register before fetching.
