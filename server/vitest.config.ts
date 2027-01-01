@@ -24,9 +24,14 @@ export default defineConfig({
 			provider: "v8",
 			reporter: ["text", "html", "lcov"],
 			include: ["src/**/*.ts"],
-			// It runs in a process of its own, where nothing is measured: `start.test.ts` starts the
-			// source and the smoke script starts the build.
-			exclude: ["src/index.ts"],
+			exclude: [
+				// It runs in a process of its own, where nothing is measured: `start.test.ts` starts the
+				// source and the smoke script starts the build.
+				"src/index.ts",
+				// A test is not source, and measured as source it stops the run at a floor before the
+				// skip check can name it. No source can hide here: the skip check refuses each such name.
+				"src/**/*.{test,tests,spec}.*",
+			],
 			thresholds: {
 				...floor(94, 88, 95, 95),
 				"src/adapters/**": floor(95, 81, 96, 96),
