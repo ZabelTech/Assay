@@ -1,7 +1,7 @@
 // PDF parsing port and the parser production runs. The test double lives under server/test/doubles.
+import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
-import { Worker } from "node:worker_threads";
 
 export interface PdfParser {
 	extractText(buffer: Buffer): Promise<string>;
@@ -9,12 +9,12 @@ export interface PdfParser {
 
 export interface PdfLimits {
 	timeoutMs: number;
-	// How far the whole process may grow during one parse. Fits the 512 MB machine in fly.toml.
+	// Total memory of the parser process. Fits next to the server on the 512 MB machine in fly.toml.
 	memoryMb: number;
 }
 
-// Inline, so that it runs the same from dist, tsx and vitest.
-const WORKER = `
+// Both scripts are inline, so that they run the same from dist, tsx and vitest.
+const PARSE = `
 const { parentPort, workerData } = require("node:worker_threads");
 import(workerData.unpdf).then(async ({ extractText, getDocumentProxy }) => {
 	const pdf = await getDocumentProxy(new Uint8Array(workerData.pdf));
@@ -26,44 +26,71 @@ import(workerData.unpdf).then(async ({ extractText, getDocumentProxy }) => {
 });
 `;
 
+// Inflating blocks its thread, so the parse gets a worker and the main thread watches the memory.
+// The look every 5 ms is part of the limit: a file can inflate by many megabytes between two looks.
+const CHILD = `
+const { Worker } = require("node:worker_threads");
+const [unpdf, memoryMb] = process.argv.slice(1);
+const chunks = [];
+process.stdin.on("data", (chunk) => chunks.push(chunk)).on("end", () => {
+	const finish = (code, stream, text) => stream.write(text, () => process.exit(code));
+	const workerData = { unpdf, pdf: Buffer.concat(chunks) };
+	// PDF.js prints warnings about the file. Kept apart, they get neither into the text nor the reason.
+	const options = { eval: true, workerData, stdout: true, stderr: true };
+	const worker = new Worker(${JSON.stringify(PARSE)}, options);
+	worker.on("message", (text) => finish(0, process.stdout, text));
+	worker.on("error", (err) => finish(1, process.stderr, err.message));
+	setInterval(() => {
+		if (process.memoryUsage.rss() > memoryMb * 1024 * 1024)
+			finish(1, process.stderr, "PDF needed more than " + memoryMb + " MB");
+	}, 5);
+});
+`;
+
 // Parses strangers' files. A few hundred KB can hold thousands of pages or inflate to gigabytes, so
-// the work happens in a worker that can be stopped, and one file at a time.
+// each file gets a process of its own that can be stopped, and one file is parsed at a time. When the
+// process ends, the system has all of its memory back.
 export class UnpdfParser implements PdfParser {
 	private last: Promise<unknown> = Promise.resolve();
 
-	constructor(private limits: PdfLimits = { timeoutMs: 15_000, memoryMb: 200 }) {}
+	constructor(private limits: PdfLimits = { timeoutMs: 15_000, memoryMb: 150 }) {}
 
 	extractText(buffer: Buffer): Promise<string> {
-		const result = this.last.then(() => parseInWorker(buffer, this.limits));
+		const result = this.last.then(() => parseInChild(buffer, this.limits));
 		this.last = result.catch(() => undefined);
 		return result;
 	}
 }
 
-async function parseInWorker(pdf: Buffer, { timeoutMs, memoryMb }: PdfLimits): Promise<string> {
+function parseInChild(pdf: Buffer, { timeoutMs, memoryMb }: PdfLimits): Promise<string> {
 	const unpdf = pathToFileURL(createRequire(import.meta.url).resolve("unpdf")).href;
-	const maxRss = process.memoryUsage.rss() + memoryMb * 1024 * 1024;
-	const worker = new Worker(WORKER, { eval: true, execArgv: [], workerData: { unpdf, pdf } });
-	let timer: NodeJS.Timeout | undefined;
-	let memoryCheck: NodeJS.Timeout | undefined;
-	try {
-		return await new Promise<string>((resolve, reject) => {
-			worker.on("message", resolve);
-			worker.on("error", reject);
-			worker.on("exit", () => reject(new Error("PDF worker stopped without a result")));
-			timer = setTimeout(
-				() => reject(new Error(`PDF took longer than ${timeoutMs} ms`)),
-				timeoutMs,
-			);
-			// resourceLimits would not help: inflated streams live outside the JS heap.
-			memoryCheck = setInterval(() => {
-				if (process.memoryUsage.rss() > maxRss)
-					reject(new Error(`PDF needed more than ${memoryMb} MB`));
-			}, 20);
+	return new Promise((resolve, reject) => {
+		const child = spawn(process.execPath, ["-e", CHILD, unpdf, String(memoryMb)], {
+			// The process reads strangers' files and needs no key or setting of the server.
+			env: {},
 		});
-	} finally {
-		clearTimeout(timer);
-		clearInterval(memoryCheck);
-		await worker.terminate();
-	}
+		// First of all: a process that could not start has no streams, and an unheard error would end
+		// the server.
+		child.on("error", reject);
+		const text: Buffer[] = [];
+		const problem: Buffer[] = [];
+		let timedOut = false;
+		const timer = setTimeout(() => {
+			timedOut = true;
+			child.kill("SIGKILL");
+		}, timeoutMs);
+		// Settled on "close", when the process is gone and the next one may start.
+		child.on("close", (code) => {
+			clearTimeout(timer);
+			if (code === 0) return resolve(Buffer.concat(text).toString("utf8"));
+			if (timedOut) return reject(new Error(`PDF took longer than ${timeoutMs} ms`));
+			const reason = Buffer.concat(problem).toString("utf8");
+			reject(new Error(reason || "PDF process stopped without a result"));
+		});
+		child.stdout.on("data", (chunk: Buffer) => text.push(chunk));
+		child.stderr.on("data", (chunk: Buffer) => problem.push(chunk));
+		// A process that was stopped early no longer reads its input. "close" tells why.
+		child.stdin.on("error", () => {});
+		child.stdin.end(pdf);
+	});
 }

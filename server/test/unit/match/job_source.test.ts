@@ -1,10 +1,10 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { deflateSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { UnpdfParser } from "../../../src/adapters/pdf_parser.js";
 import { createPublicFetch, isPublicAddress } from "../../../src/adapters/public_fetch.js";
 import { htmlToText, jobTextFromPdf, jobTextFromUrl } from "../../../src/match/job_source.js";
+import { pdfWith } from "../../helpers/match.js";
 
 describe("htmlToText", () => {
 	it("prefers the embedded JobPosting over the page around it", () => {
@@ -240,34 +240,6 @@ describe("public fetch", () => {
 });
 
 describe("PDF", () => {
-	function pdfWith(text: string): Buffer {
-		// One Tj per line: pdf.js skips text that runs off the page.
-		const lines = (text.match(/.{1,60}/g) ?? []).map((line) => `(${line}) Tj 0 -14 Td`);
-		return pdfOf(`BT /F1 12 Tf 40 700 Td ${lines.join(" ")} ET`);
-	}
-
-	function pdfOf(stream: string, filter = ""): Buffer {
-		const objects = [
-			"<</Type/Catalog/Pages 2 0 R>>",
-			"<</Type/Pages/Kids[3 0 R]/Count 1>>",
-			"<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
-			`<</Length ${stream.length}${filter}>>\nstream\n${stream}\nendstream`,
-			"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
-		];
-		let body = "%PDF-1.4\n";
-		const offsets = objects.map((object, i) => {
-			const at = body.length;
-			body += `${i + 1} 0 obj\n${object}\nendobj\n`;
-			return at;
-		});
-		const xref = body.length;
-		body += `xref\n0 6\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`;
-		return Buffer.from(
-			`${body}trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`,
-			"latin1",
-		);
-	}
-
 	it("extracts the text of a real PDF", async () => {
 		const text = "Senior Haskell engineer, remote. ".repeat(10).trim();
 		expect(await jobTextFromPdf(pdfWith(text), new UnpdfParser())).toContain(
@@ -293,28 +265,5 @@ describe("PDF", () => {
 		);
 		expect(warn).toHaveBeenLastCalledWith(expect.stringContaining("Invalid PDF structure"));
 		warn.mockRestore();
-	});
-
-	it("stops a small file that inflates far beyond its size, then reads the next one", async () => {
-		// WHY: anyone can upload, and running out of memory takes the whole server down.
-		const bomb = pdfOf(
-			deflateSync(Buffer.alloc(150 * 1024 * 1024, " ")).toString("latin1"),
-			"/Filter/FlateDecode",
-		);
-		expect(bomb.length).toBeLessThan(1024 * 1024);
-		const parser = new UnpdfParser({ timeoutMs: 9_000, memoryMb: 80 });
-		await expect(parser.extractText(bomb)).rejects.toThrow("80 MB");
-		expect(await parser.extractText(pdfWith("Still working"))).toContain("Still working");
-	});
-
-	it("keeps the server responsive and gives up on a file that takes too long", async () => {
-		const slow = pdfWith("hello world ".repeat(200_000));
-		let ticks = 0;
-		const ticker = setInterval(() => ticks++, 10);
-		await expect(
-			new UnpdfParser({ timeoutMs: 300, memoryMb: 1_000 }).extractText(slow),
-		).rejects.toThrow("300 ms");
-		clearInterval(ticker);
-		expect(ticks).toBeGreaterThan(10);
 	});
 });
