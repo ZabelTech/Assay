@@ -252,6 +252,9 @@ describe("every way to write a claim", () => {
 			expect(() =>
 				s.claims.insert(full({ ...good, subject: "invalid", visibility: "Private" }, "clm_row\n1")),
 			).toThrow(/^claim clm_row 1: subject: must be an email address; visibility: [^\r\n]+$/);
+			expect(() => s.claims.insert(null as unknown as Claim)).toThrow(
+				/^claim \(no claim_id\): claim: [^\r\n]+$/,
+			);
 		});
 
 		it("stores a disclosure that shares only four words in a row with the confidential text", () => {
