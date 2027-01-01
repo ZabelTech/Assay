@@ -1,8 +1,10 @@
 // MCP transport: the credential step and the Hono routes for /mcp with three token forms;
-// JSON-RPC dispatch; rate limit. Also the ban check, which stands behind the credentials.
+// JSON-RPC dispatch; rate limit. Also the ban check, which stands behind the credentials, and the
+// fault line, which the app's last-resort handler shares.
 
 import { randomBytes } from "node:crypto";
 import type { Context, Hono, MiddlewareHandler } from "hono";
+import { matchedRoutes } from "hono/route";
 import { CairnError } from "../domain/errors.js";
 import { readIdentityResource } from "../resources/identity.js";
 import { readSchemaResource } from "../resources/schema.js";
@@ -22,6 +24,8 @@ import { clientIp } from "./client_ip.js";
 // What the chain in front of the routes leaves for a handler: `c.get(name)`.
 declare module "hono" {
 	interface ContextVariableMap {
+		// Made by the server, one per HTTP request. Log lines, audit rows and 500 answers carry it.
+		requestId: string;
 		// Who calls, or why the token does not count. Set on every path under /mcp.
 		mcpAuth: RequestAuth | CairnError;
 	}
@@ -104,6 +108,7 @@ export interface McpRouteDeps {
 	clientIpHeader?: string;
 	mcpPublic: boolean;
 	now: () => number;
+	log: (line: { event: string } & Record<string, unknown>) => void;
 	version: string;
 }
 
@@ -132,6 +137,24 @@ class RateLimiter {
 // Every answer under these paths is JSON-RPC, also the one to a fault or to an unknown path.
 export function isMcpPath(path: string): boolean {
 	return path === "/mcp" || path.startsWith("/mcp/");
+}
+
+// The pattern of the route, never the path: the path form of the address carries the token. The
+// first match counts, because /mcp/t/:token/* also matches the plain path form. Method ALL is a
+// middleware.
+export function routeOf(c: Context): string {
+	return matchedRoutes(c).find((r) => r.method !== "ALL")?.path ?? "(unmatched)";
+}
+
+// The one line for a fault of the server.
+export function logFault(log: McpRouteDeps["log"], c: Context, err: unknown): void {
+	log({
+		event: "fault",
+		request_id: c.get("requestId"),
+		method: c.req.method,
+		route: routeOf(c),
+		error: err instanceof Error ? (err.stack ?? String(err)) : String(err),
+	});
 }
 
 // Runs for every method and before a byte of the body is read, so that a closed server costs a
@@ -213,12 +236,13 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 		}
 
 		try {
-			const result = await dispatch(deps, payload, auth);
+			const result = await dispatch(deps, payload, auth, c.get("requestId"));
 			return c.json({ jsonrpc: "2.0", id: payload.id ?? null, result }, 200);
 		} catch (err) {
 			if (err instanceof CairnError) {
 				return c.json(rpcError(payload.id ?? null, err), 200);
 			}
+			logFault(deps.log, c, err);
 			// Fall back to malformed_input for unknown errors; better than leaking internals.
 			const wrapped = new CairnError(
 				"malformed_input",
@@ -260,6 +284,7 @@ async function dispatch(
 	deps: McpRouteDeps,
 	payload: RpcPayload,
 	auth: RequestAuth,
+	requestId: string,
 ): Promise<unknown> {
 	const method = payload.method;
 
@@ -283,7 +308,7 @@ async function dispatch(
 		claims: deps.claims,
 		audit: deps.audit,
 		auth,
-		requestId: String(payload.id),
+		requestId,
 	};
 
 	if (method === "tools/call") {

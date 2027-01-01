@@ -5,7 +5,6 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
-import { routePath } from "hono/route";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { Llm } from "./adapters/llm.js";
 import type { Mailer } from "./adapters/mailer.js";
@@ -14,7 +13,16 @@ import type { PublicFetch } from "./adapters/public_fetch.js";
 import { mountAdminRoutes } from "./admin/routes.js";
 import { CairnError, HTTP_STATUS } from "./domain/errors.js";
 import { mountMatchRoutes } from "./match/routes.js";
-import { banCheck, isMcpPath, mcpCredentials, mountMcpRoutes, rpcError } from "./mcp/transport.js";
+import {
+	banCheck,
+	isMcpPath,
+	logFault,
+	makeRequestId,
+	mcpCredentials,
+	mountMcpRoutes,
+	routeOf,
+	rpcError,
+} from "./mcp/transport.js";
 import type { AdminAuditRepo } from "./storage/admin_audit.repo.js";
 import type { AdminTokensRepo } from "./storage/admin_tokens.repo.js";
 import type { AuditRepo } from "./storage/audit.repo.js";
@@ -62,6 +70,24 @@ const hasOwnLimit = (method: string, path: string) =>
 export function buildApp(deps: BuildAppDeps) {
 	const app = new Hono();
 
+	// First, so that every answer below has its id and its line. An operator's health check asks
+	// every few seconds and would bury the rest.
+	app.use("*", async (c, next) => {
+		const requestId = makeRequestId();
+		c.set("requestId", requestId);
+		const started = deps.now();
+		await next();
+		if (c.req.path === "/healthz") return;
+		deps.log({
+			event: "request",
+			request_id: requestId,
+			method: c.req.method,
+			route: routeOf(c),
+			status: c.res.status,
+			duration_ms: deps.now() - started,
+		});
+	});
+
 	app.use(
 		"*",
 		cors({
@@ -98,16 +124,10 @@ export function buildApp(deps: BuildAppDeps) {
 		// A refusal of the framework, such as a body limit, brings its own answer.
 		if (err instanceof HTTPException) return err.getResponse();
 		const isRefusal = err instanceof CairnError;
-		if (!isRefusal) {
-			deps.log({
-				event: "fault",
-				method: c.req.method,
-				// The pattern, not the path: the path form of the MCP address carries the token.
-				route: routePath(c),
-				error: err.stack ?? String(err),
-			});
-		}
-		const known = isRefusal ? err : new CairnError("internal_error", "internal error");
+		if (!isRefusal) logFault(deps.log, c, err);
+		const known = isRefusal
+			? err
+			: new CairnError("internal_error", "internal error", { request_id: c.get("requestId") });
 		const status = HTTP_STATUS[known.symbol] as ContentfulStatusCode;
 		const path = c.req.path;
 		if (isMcpPath(path)) return c.json(rpcError(null, known), status);
