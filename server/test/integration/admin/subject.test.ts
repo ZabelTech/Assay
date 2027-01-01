@@ -9,6 +9,7 @@
 // - "Resend and change-email controls are exercised by the test"
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Claim } from "../../../src/domain/types.js";
+import { verifySubjectManually } from "../../../src/verification/subject.js";
 import { emailAttestedEndorsement } from "../../fixtures/claims.js";
 import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
@@ -248,5 +249,64 @@ describe("#7 admin subject lifecycle", () => {
 				.all();
 			expect(rows.length).toBe(0);
 		});
+	});
+});
+
+describe("bootstrap shortcut", () => {
+	let server: TestServer;
+	afterEach(() => server.close());
+
+	it("a different letter case verifies the server's subject, and the admin API shows the label", async () => {
+		// WHY: the command used to mark its argument, so another spelling left the server unverified
+		// while it printed success.
+		server = await buildTestServer({ subjectVerified: false });
+		server.subjects.seedSubject("Alice@Example.test");
+		server.subjects.setCurrentSubject("Alice@Example.test");
+		expect(verifySubjectManually(server, "alice@example.test")).toMatchObject({
+			email: "Alice@Example.test",
+			verified_now: true,
+		});
+		expect(server.subjects.isVerified("Alice@Example.test")).toBe(true);
+		expect(server.subjects.isVerified("alice@example.test")).toBe(false);
+		const shown = (await (await server.adminFetch("/admin/api/subject")).json()) as Record<
+			string,
+			unknown
+		>;
+		expect(shown).toMatchObject({
+			email: "Alice@Example.test",
+			verified: true,
+			challenge_method: "x:manual_cli",
+		});
+	});
+
+	it("keeps the record of a subject that was verified by link", async () => {
+		// WHY: the label says how the address was proved. A shortcut that overwrites it hides a real proof.
+		server = await buildTestServer({ subjectVerified: false });
+		server.subjects.markVerified(server.subject, { challenge_method: "click_through_link" });
+		server.db.prepare(`UPDATE subjects SET verified_at = '2026-01-01T00:00:00.000Z'`).run();
+		expect(verifySubjectManually(server, server.subject)).toEqual({
+			email: server.subject,
+			verified_now: false,
+			verified_at: "2026-01-01T00:00:00.000Z",
+			challenge_method: "click_through_link",
+		});
+		const shown = (await (await server.adminFetch("/admin/api/subject")).json()) as Record<
+			string,
+			unknown
+		>;
+		expect(shown).toMatchObject({
+			verified_at: "2026-01-01T00:00:00.000Z",
+			challenge_method: "click_through_link",
+		});
+	});
+
+	it("another address fails with both addresses in the message and verifies nothing", async () => {
+		server = await buildTestServer({ subjectVerified: false });
+		expect(() => verifySubjectManually(server, "mallory@evil.test")).toThrow(
+			new RegExp(`${server.subject.replace(/[.+]/g, "\\$&")}.*mallory@evil\\.test`),
+		);
+		expect(() => verifySubjectManually(server, "not-an-email")).toThrow();
+		expect(server.subjects.isVerified(server.subject)).toBe(false);
+		expect(server.subjects.isVerified("mallory@evil.test")).toBe(false);
 	});
 });

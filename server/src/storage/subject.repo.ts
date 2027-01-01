@@ -63,6 +63,22 @@ export class SubjectRepo {
 		return row?.verified === 1;
 	}
 
+	// When and how an address was verified. Both are null while it is not.
+	verificationOf(email: string): {
+		verified: boolean;
+		verified_at: string | null;
+		challenge_method: string | null;
+	} {
+		const row = this.db
+			.prepare(
+				`SELECT verified_at, challenge_method FROM subjects WHERE email = ? AND verified = 1`,
+			)
+			.get(email) as { verified_at: string | null; challenge_method: string | null } | undefined;
+		return row
+			? { verified: true, ...row }
+			: { verified: false, verified_at: null, challenge_method: null };
+	}
+
 	markVerified(email: string, opts: { challenge_method: string }): void {
 		this.db
 			.prepare(

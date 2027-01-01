@@ -1,5 +1,6 @@
 // §4.1 — Subject email verification. Challenge → email → response → marked verified.
 import type { Mailer } from "../adapters/mailer.js";
+import { parseEmail } from "../domain/address.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
 
 // Structural shape — accepts both the full BuildAppDeps (transport) and the focused
@@ -40,4 +41,31 @@ export function handleSubjectVerifyComplete(
 	if (!consumed) return false;
 	deps.subjects.markVerified(consumed.email, { challenge_method: consumed.method });
 	return true;
+}
+
+// The stored subject may be in mixed case. Another spelling of it is the same address.
+export function sameAddress(a: string, b: string): boolean {
+	return a.toLowerCase() === b.toLowerCase();
+}
+
+// The shortcut for the operator's first start: no mail is sent and nothing is proved, and the label
+// says so. A subject that is verified already keeps its record, which may be a real proof.
+export function verifySubjectManually(
+	deps: { subjects: SubjectRepo },
+	input: unknown,
+): {
+	email: string;
+	verified_now: boolean;
+	verified_at: string | null;
+	challenge_method: string | null;
+} {
+	const asked = parseEmail(input);
+	const email = deps.subjects.currentSubject();
+	if (!sameAddress(email, asked)) {
+		throw new Error(`the subject of this server is ${email}, not ${asked}`);
+	}
+	const verified_now = !deps.subjects.isVerified(email);
+	if (verified_now) deps.subjects.markVerified(email, { challenge_method: "x:manual_cli" });
+	const { verified_at, challenge_method } = deps.subjects.verificationOf(email);
+	return { email, verified_now, verified_at, challenge_method };
 }

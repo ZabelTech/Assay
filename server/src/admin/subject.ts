@@ -32,8 +32,7 @@ export function mountAdminSubjectRoutes(app: Hono, deps: AdminSubjectDeps): void
 
 	app.get("/admin/api/subject", (c) => {
 		const email = deps.subjects.currentSubject();
-		const verified = deps.subjects.isVerified(email);
-		return c.json({ email, verified });
+		return c.json({ email, ...deps.subjects.verificationOf(email) });
 	});
 
 	const currentKey = (): string => deps.subjects.currentSubject();
