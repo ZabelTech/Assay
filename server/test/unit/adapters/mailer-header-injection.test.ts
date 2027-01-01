@@ -1,6 +1,7 @@
 // Mailer header-injection guard.
 import { describe, expect, it } from "vitest";
-import { CaptureMailer, SmtpMailer, assertSafeMailHeaders } from "../../../src/adapters/mailer.js";
+import { SmtpMailer, assertSafeMailHeaders } from "../../../src/adapters/mailer.js";
+import { CaptureMailer } from "../../doubles/mailer.js";
 
 const NOT_ONE_PLAIN_ADDRESS = [
 	"a@evil.test(stripe.test)",

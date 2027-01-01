@@ -91,4 +91,15 @@ const claimsTableRules: Step = {
 	},
 };
 
-export const adminSteps: Step[] = [readerTokenCap, claimsTableRules];
+// The shortcut of the command line proves nothing about the address. Its label starts with x:, like
+// every method that the specification does not define, and the admin API shows it.
+const subjectBootstrapLabel: Step = {
+	name: "admin-subject-bootstrap-label",
+	up(db) {
+		db.prepare(
+			"UPDATE subjects SET challenge_method = 'x:manual_cli' WHERE challenge_method = 'manual_cli'",
+		).run();
+	},
+};
+
+export const adminSteps: Step[] = [readerTokenCap, claimsTableRules, subjectBootstrapLabel];
