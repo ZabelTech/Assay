@@ -325,7 +325,7 @@ The baseline, the measurement, the pass rule and the control of each row stand i
 
 | Milestone | What is true afterwards | Tasks | Gate |
 | --- | --- | --- | --- |
-| M0 Ground | The branch holds only what the server can defend. One command checks lint, types, build, tests, coverage and documents, and CI runs it on every push. The app is wired in one place, settings are validated in one place, and a database of any released layout opens | BASE, ADR, CV, CUT, LINT, GATES, DEPS, STORE, COMPOSE, ERRORS, PLUMB, ADDRESS, CONFIG, MIG, X0, V0A, V0B, STOREFIX, GATESFIX, X0R, V0AR, V0BR, GATESFIX2, X0R2, V0AR2, V0BR2, E0 | E0 |
+| M0 Ground | The branch holds only what the server can defend. One command checks lint, types, build, tests, coverage and documents, and CI runs it on every push. The app is wired in one place, settings are validated in one place, and a database of any released layout opens | BASE, ADR, CV, CUT, LINT, GATES, DEPS, STORE, COMPOSE, ERRORS, PLUMB, ADDRESS, CONFIG, MIG, X0, V0A, V0B, STOREFIX, GATESFIX, X0R, V0AR, V0BR, GATESFIX2, X0R2, V0AR2, V0BR2, STOREFIX2, X0R3, V0AR3, V0BR3, E0 | E0 |
 | M1 Doors | Every way in is closed by default and bounded: the admin API, the claim write path, mail links, request size, memory, time, model spend and stored rows. The container is not root, stops cleanly and can be backed up, restored and upgraded as written | ADMIN, AUDIT, AUDITPAGE, TOKENS, CLAIMS, CLAIMDB, SUBJECT, ENDORSE, EDGE1, EDGE2, FORWARD, MATCHIN, MATCHRES, SHUTDOWN, MATCHKEEP, MATCHDATA, VERSION, CONTAINER, DEPLOY, STATS, CLI, CLIADMIN, OPSDOC, X1, V1A, V1B, V1C, E1 | E1 |
 | M2 Protocol, proof and documents | MCP answers as the protocol says and a real client stays connected. The public page reveals only what code allows, and its prompts are measured. Spec, reference and README say what the server does, and tests keep them in step. A short list of planted faults is replayed on every push | MCP, IDENT, QUERY, TONE, DISC, ANSWER, EVAL, PAGETEST, PAGE, CAREER, SPEC, SPECAPI, ADMINREF, REF, TESTS, FAULTS, FIXES, README | PIN |
 | M3 Release candidate | Sessions that built nothing have measured every scorecard row on one frozen commit, attacked it from outside, changed it as a newcomer and planted their own faults. The owner has the result and the steps only the owner can take | PIN, V3A, V3B, V3C, V3D, V3E, V3F, EXIT | EXIT |
@@ -368,6 +368,12 @@ flowchart LR
     X0R2 --> V0BR2
     V0AR2 --> E0
     V0BR2 --> E0
+    X0R2 --> STOREFIX2
+    STOREFIX2 --> X0R3
+    X0R3 --> V0AR3
+    X0R3 --> V0BR3
+    V0AR3 --> E0
+    V0BR3 --> E0
     E0 --> ADMIN
     ADMIN --> AUDIT
     AUDIT --> AUDITPAGE
@@ -468,7 +474,7 @@ flowchart LR
     V3D --> EXIT
     V3E --> EXIT
     V3F --> EXIT
-    class BASE,ADR,CV,CUT,LINT,GATES,DEPS,STORE,COMPOSE,ERRORS,PLUMB,ADDRESS,CONFIG,MIG,X0,V0A,V0B,STOREFIX,GATESFIX,X0R,V0AR,V0BR,GATESFIX2,X0R2,V0AR2,V0BR2,E0 M0
+    class BASE,ADR,CV,CUT,LINT,GATES,DEPS,STORE,COMPOSE,ERRORS,PLUMB,ADDRESS,CONFIG,MIG,X0,V0A,V0B,STOREFIX,GATESFIX,X0R,V0AR,V0BR,GATESFIX2,X0R2,V0AR2,V0BR2,STOREFIX2,X0R3,V0AR3,V0BR3,E0 M0
     class ADMIN,AUDIT,AUDITPAGE,TOKENS,CLAIMS,CLAIMDB,SUBJECT,ENDORSE,EDGE1,EDGE2,FORWARD,MATCHIN,MATCHRES,SHUTDOWN,MATCHKEEP,MATCHDATA,VERSION,CONTAINER,DEPLOY,STATS,CLI,CLIADMIN,OPSDOC,X1,V1A,V1B,V1C,E1 M1
     class MCP,IDENT,QUERY,TONE,DISC,ANSWER,EVAL,PAGETEST,PAGE,CAREER,SPEC,SPECAPI,ADMINREF,REF,TESTS,FAULTS,FIXES,README M2
     class PIN,V3A,V3B,V3C,V3D,V3E,V3F,EXIT M3
@@ -595,7 +601,11 @@ Each task has one of the board's sizes S, M, L or XL, and no model. The board pi
 | [X0R2](hardening-briefs.md#x0) Freeze the ground a third time | Lead | GATESFIX2 | L | lead session | Repeat of X0 on the corrected tree |
 | [V0AR2](hardening-briefs.md#v0a) Plant a fault against every gate, third run | Lead | X0R2 | L | lead session | Repeat of V0A in a new session, with new faults |
 | [V0BR2](hardening-briefs.md#v0b) Check the cut and the kept strengths, third run | Verifier | X0R2 | L | fresh, independent | Repeat of V0B in a new session |
-| [E0](hardening-briefs.md#e0) Decide M0 | Lead | V0A, V0B, V0AR, V0BR, V0AR2, V0BR2 | L | lead session | Lead task: the gate decision |
+| [STOREFIX2](hardening-briefs.md#storefix2) Pin every exact lookup | Backend | X0R2 | M | fresh | The cause was STOREFIX, same owner and size. Its order listed 13 faults and not the whole kind, so loosened lookups still pass unnoticed |
+| [X0R3](hardening-briefs.md#x0) Freeze the ground a fourth time | Lead | STOREFIX2 | L | lead session | Repeat of X0 on the corrected tree |
+| [V0AR3](hardening-briefs.md#v0a) Plant a fault against every gate, fourth run | Lead | X0R3 | L | lead session | Repeat of V0A in a new session, with new faults |
+| [V0BR3](hardening-briefs.md#v0b) Check the cut and the kept strengths, fourth run | Verifier | X0R3 | L | fresh, independent | Repeat of V0B in a new session |
+| [E0](hardening-briefs.md#e0) Decide M0 | Lead | V0A, V0B, V0AR, V0BR, V0AR2, V0BR2, V0AR3, V0BR3 | L | lead session | Lead task: the gate decision |
 | [ADMIN](hardening-briefs.md#admin) Close the admin API by default, pinned by a walk over the route list | Backend | E0 | L | fresh | Five lines decide who reaches private and confidential claims, and a gate that is slightly wrong still looks closed in most tests |
 | [AUDIT](hardening-briefs.md#audit) One audit row per admin change, written in one place | Backend | ADMIN | L | fresh | A missing or doubled audit row, or a writer that stores an address or a secret it should not, is hard to see in review, and eleven source files change at once |
 | [AUDITPAGE](hardening-briefs.md#auditpage) The two audit reads answer in pages | Backend | AUDIT | M | fresh | A small, mechanical change with a prototype and a control that catches each wrong page, filter or limit |

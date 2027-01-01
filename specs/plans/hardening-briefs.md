@@ -859,6 +859,30 @@ Tasks with the owner Lead are not done in a container. The owner opens a session
 
 **Done when:** `npm run verify` exits 0 on the untouched tree. It exits non-zero, and the skip check names the file, for a test file renamed to `.test.ts.off`, for one moved to `server/checks/`, and for a failing test in `web/` and one directly in `server/`. The four cases that the check caught before are still caught. `server/test/unit/gates.test.ts` fails for a test over an empty list and for a workflow whose image job no longer runs `ban list`. No coverage floor is lower than before.
 
+### STOREFIX2
+
+**Pin every exact lookup.** Backend, after X0R2. May change: `server/test/unit/storage/exact-lookups.test.ts`, `server/test/integration/admin/subject-exact-challenge.test.ts`, `server/test/unit/cli/first-open.test.ts`, `server/test/integration/match/match.test.ts`, `server/test/unit/token-transport.test.ts`.
+
+- **Goal:** The third check of the frozen ground found that no test notices when a lookup by id, address or secret is loosened, for example when `%` matches every row. Measured afterwards: each of the 32 conditions `column = ?` in `server/src/storage/` and `server/src/admin/subject.ts` has at least one such fault that leaves the tests green. The code is right. After this task a lookup that answers for any row but the exact one turns a test red. Three smaller gaps in the guards on disclosure, limits and access are closed with it.
+- **Build:**
+  1. `exact-lookups.test.ts`: for every lookup of the repository classes, rows whose key sorts lower, sorts higher, and differs only in case, beside the row asked for. Asking for the key answers or changes this row alone. Asking for `%` and for a key that is not there answers nothing and changes nothing. Use fixed keys, written with SQL where the class makes random ones: with random keys a fault is caught only by chance. For a stored hash, where the key cannot be chosen, put rows with a lower and a higher hash beside it and ask with a token that was never issued. A table of cases is fine if each case names its lookup in the title.
+  2. `subject-exact-challenge.test.ts`: the same for the two queries in `server/src/admin/subject.ts`, through the admin routes.
+  3. `first-open.test.ts`: the command line is the first program on a file that does not exist, and on a database of the first released layout. Both times the command works, and the tables equal those of a new database; the old rows stay. Use the fixtures and helpers of the migration tests. Go through `runCli` without an injected database.
+  4. `match.test.ts` and `token-transport.test.ts`: one case each for the faults 3 to 5 below.
+- **Rules:** Test files only, no change under `server/src`. No module mocks. Test the behaviour, not the SQL text. Invented data only. If a fault changes no behaviour, list it with the reason instead of writing a test for it: for example a pattern search for a hash that the server computes itself.
+- **Control:** run the input script on a private clone before your change and after it, and once more with your new files removed. The script leaves out four test files, so run `npm run verify` as well. A type error, a crash or a time-out does not count as caught.
+- **Planted faults to report:**
+  1. The faults of the input script, by number. Must fail: `exact-lookups.test.ts` or `subject-exact-challenge.test.ts`.
+  2. `server/src/cli/index.ts` | `return openDatabase(path);` | `return new BetterSqlite(path);` with `import BetterSqlite from "better-sqlite3";` | `first-open.test.ts`.
+  3. KS1e: `server/src/match/disclosure.ts` | `c.disclosure ?? "Nothing may be said about this entry."` | `c.disclosure ?? JSON.stringify(c.value)` | `match.test.ts`. Write the confidential claim without approved wording past the validator.
+  4. KS7d: `server/src/match/routes.ts` | the line `if (!withinLimit(c, "question")) return limitReached(c);` moved to just before `deps.matches.addExchange(` | `match.test.ts`. A question over the limit must not reach the model.
+  5. KS11d: `server/src/mcp/auth.ts` | `[fromHeader, fromQuery, fromPath]` | `[fromHeader, fromPath ? undefined : fromQuery, fromPath]` | `token-transport.test.ts`.
+- **Input files** (read-only, in `specs/plans/hardening-inputs/STOREFIX2/`): `sweep-lookups.mjs`: plants the 160 faults one at a time in a private clone and names the survivors. Run it from outside the checkout and never commit it. With test files as arguments it runs only those, which is much faster.
+- **Check:** SC19 and SC23. `npm run verify` before the hand-over.
+- **Hand over:** TOKENS, CLAIMS, SUBJECT, ENDORSE, MATCHRES, MATCHKEEP, CLI: which of your cases pin the lookups they change. FAULTS: one fault per area.
+
+**Done when:** `npm run verify` exits 0. The input script finds 32 lookups and 160 faults, and none survives except those listed in the summary with the reason why the fault changes no behaviour. No fault is caught only by chance: three runs of the new test files against the faults give the same result. With the command line opening the database without the migration runner, `first-open.test.ts` fails on an assertion. The faults KS1e, KS7d and KS11d of the brief each fail their named test file on an assertion. The commits change only the five test files.
+
 ### E0
 
 **Decide M0.** Lead, after V0A, V0B. May change: nothing, read-only.

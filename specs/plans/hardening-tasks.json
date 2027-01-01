@@ -644,6 +644,75 @@
 			"accept": "On the frozen SHA every removed feature is shown absent from routes, settings, commands, dependencies and documents or is listed as a leftover, a database written by the tagged version opens with its rows intact, and the guard of each kept strength that has one from M0 on passes and fails on a planted fault. Every row part named under Input has a result, a command and a control, or is listed as open."
 		},
 		{
+			"id": "STOREFIX2",
+			"title": "Pin every exact lookup",
+			"owner": "Backend",
+			"model": "M",
+			"effort": "size",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"X0R2"
+			],
+			"files": [
+				"server/test/unit/storage/exact-lookups.test.ts",
+				"server/test/integration/admin/subject-exact-challenge.test.ts",
+				"server/test/unit/cli/first-open.test.ts",
+				"server/test/integration/match/match.test.ts",
+				"server/test/unit/token-transport.test.ts"
+			],
+			"brief": "hardening-briefs.md#storefix2",
+			"accept": "`npm run verify` exits 0. The input script finds 32 lookups and 160 faults, and none survives except those listed in the summary with the reason why the fault changes no behaviour. No fault is caught only by chance: three runs of the new test files against the faults give the same result. With the command line opening the database without the migration runner, `first-open.test.ts` fails on an assertion. The faults KS1e, KS7d and KS11d of the brief each fail their named test file on an assertion. The commits change only the five test files."
+		},
+		{
+			"id": "X0R3",
+			"title": "Freeze the ground a fourth time",
+			"owner": "Lead",
+			"model": "L",
+			"effort": "size",
+			"after": [
+				"STOREFIX2"
+			],
+			"files": [
+				"specs/plans/hardening-record.md"
+			],
+			"brief": "hardening-briefs.md#x0",
+			"accept": "The record names one candidate commit on which npm run verify passes in a fresh clone and the image builds and answers /healthz, or the container rows are recorded as open with the reason. The commit of this task differs from the candidate only in the record."
+		},
+		{
+			"id": "V0AR3",
+			"title": "Plant a fault against every gate, fourth run",
+			"owner": "Lead",
+			"model": "L",
+			"effort": "size",
+			"after": [
+				"X0R3"
+			],
+			"files": [],
+			"batch": "g0r3",
+			"brief": "hardening-briefs.md#v0a",
+			"accept": "On the frozen SHA every gate of npm run verify and the container start fails on a fault of the verifier's own making and passes without it, and every exclusion in the lint, type, test and coverage settings is listed with its reason. Every row part named under Input has a result, a command and a control, or is listed as open."
+		},
+		{
+			"id": "V0BR3",
+			"title": "Check the cut and the kept strengths, fourth run",
+			"owner": "Verifier",
+			"model": "L",
+			"effort": "size",
+			"context": {
+				"strategy": "fresh",
+				"independent": true
+			},
+			"after": [
+				"X0R3"
+			],
+			"files": [],
+			"batch": "g0r3",
+			"brief": "hardening-briefs.md#v0b",
+			"accept": "On the frozen SHA every removed feature is shown absent from routes, settings, commands, dependencies and documents or is listed as a leftover, a database written by the tagged version opens with its rows intact, and the guard of each kept strength that has one from M0 on passes and fails on a planted fault. Every row part named under Input has a result, a command and a control, or is listed as open."
+		},
+		{
 			"id": "E0",
 			"title": "Decide M0",
 			"owner": "Lead",
@@ -655,7 +724,9 @@
 				"V0AR",
 				"V0BR",
 				"V0AR2",
-				"V0BR2"
+				"V0BR2",
+				"V0AR3",
+				"V0BR3"
 			],
 			"files": [],
 			"brief": "hardening-briefs.md#e0",
