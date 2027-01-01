@@ -19,8 +19,8 @@ afterEach(() => db.close());
 const ids = ["token revoke", "claim update", "claim remove", "match show", "match remove"];
 const readers = ["claim add", "claim update", "claim import"];
 
-it("describes all 21 commands and names the ones that take IDs and read files", () => {
-	expect(COMMANDS).toHaveLength(21);
+it("describes all 22 commands and names the ones that take IDs and read files", () => {
+	expect(COMMANDS).toHaveLength(22);
 	expect(COMMANDS.filter((c) => c.args.some((a) => a.endsWith("_id"))).map((c) => c.name)).toEqual(
 		ids,
 	);
