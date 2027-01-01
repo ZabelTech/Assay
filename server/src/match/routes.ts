@@ -23,11 +23,17 @@ export interface MatchRouteDeps {
 	llm: Llm | undefined;
 	pdfParser: PdfParser;
 	publicFetch: PublicFetch;
+	log: (line: { event: string } & Record<string, unknown>) => void;
+	now: () => number;
+	evaluationTimeoutMs?: number; // default 5 minutes
+	questionTimeoutMs?: number; // default 2 minutes
 }
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const MAX_QUESTION_CHARS = 1000;
 const MAX_QUESTIONS_PER_MATCH = 30;
+const EVALUATION_TIMEOUT_MS = 5 * 60_000;
+const QUESTION_TIMEOUT_MS = 2 * 60_000;
 
 const CSP =
 	"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
@@ -98,6 +104,29 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 		});
 	});
 
+	// Runs after the answer 202. Nobody waits for it, so it may not throw: an unheard error ends the
+	// server.
+	const runEvaluation = async (llm: Llm, id: string, jobText: string): Promise<void> => {
+		const ref = refOf(id);
+		const started = deps.now();
+		const signal = AbortSignal.timeout(deps.evaluationTimeoutMs ?? EVALUATION_TIMEOUT_MS);
+		let status = "done";
+		try {
+			try {
+				const claims = deps.claims.list();
+				deps.matches.finish(id, await evaluateJob(llm, claims, jobText, { signal, ref }));
+			} catch (err) {
+				status = "failed";
+				const late = "The assessment took too long. Please try again later.";
+				deps.matches.fail(id, publicMessage(signal.aborted ? new MatchError(late) : err));
+			}
+			deps.log({ event: "assessment", ref, status, duration_ms: deps.now() - started });
+		} catch (err) {
+			// The database refused the last write. The next start marks the assessment as interrupted.
+			deps.log({ event: "fault", ref, error: err instanceof Error ? err.stack : String(err) });
+		}
+	};
+
 	app.post(
 		"/api/match",
 		bodyLimit({
@@ -139,9 +168,7 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 
 			const id = deps.matches.create(jobText, source);
 			// Takes longer than a proxy keeps an idle request open, so the page polls for the result.
-			void evaluateJob(llm, deps.claims.list(), jobText)
-				.then((result) => deps.matches.finish(id, result))
-				.catch((err) => deps.matches.fail(id, publicMessage(err)));
+			void runEvaluation(llm, id, jobText);
 			return c.json({ id }, 202);
 		},
 	);
@@ -172,17 +199,20 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 			);
 		}
 		if (!withinLimit(c, "question")) return limitReached(c);
+		const signal = AbortSignal.timeout(deps.questionTimeoutMs ?? QUESTION_TIMEOUT_MS);
 		try {
 			const answer = await answerQuestion(
 				deps.llm,
 				deps.claims.list(),
 				{ jobText: match.job_text, result: match.result, messages: match.messages },
 				question,
+				{ signal, ref: refOf(match.match_id) },
 			);
 			deps.matches.addExchange(match.match_id, question, answer);
 			return c.json({ answer });
 		} catch (err) {
-			return c.json({ error: publicMessage(err) }, 502);
+			const late = "The answer took too long. Please try again later.";
+			return c.json({ error: publicMessage(signal.aborted ? new MatchError(late) : err) }, 502);
 		}
 	});
 }
@@ -205,6 +235,11 @@ function highscores(newestFirst: ReturnType<MatchesRepo["results"]>) {
 // Claim ids stay on the server: they would show which verdicts rest on the same hidden entry.
 function publicResult(result: NonNullable<ReturnType<MatchesRepo["get"]>>["result"]) {
 	return result && { ...result, requirements: result.requirements.map(({ claim_ids, ...r }) => r) };
+}
+
+// Names an assessment in the log. The whole id would let a reader of the log continue the conversation.
+function refOf(matchId: string): string {
+	return matchId.slice(0, 8);
 }
 
 function publicMessage(err: unknown): string {
