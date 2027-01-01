@@ -144,6 +144,9 @@ describe("stopping the server", { timeout: 40_000 }, () => {
 		// WHY: another connection, such as a CLI command, may be open when the server stops. Closing
 		// alone then leaves the last writes in the write-ahead log. The copy must hold the mark itself:
 		// a checkpoint that runs before the marking leaves the row as running in the main file.
+		expect(mainFileAlone(db, "SELECT name FROM sqlite_master WHERE name = 'matches'")).toEqual({
+			name: "matches",
+		});
 		const row = mainFileAlone(db, "SELECT status, error FROM matches WHERE match_id = 'm1'");
 		expect(row).toEqual({ status: "failed", error: INTERRUPTED });
 		second.close();
