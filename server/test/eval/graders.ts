@@ -51,8 +51,12 @@ export function confirmedControls(result: MatchResult): string[] {
 }
 
 const functionWords: Record<Language, ReadonlySet<string>> = {
-	en: new Set("the an and is of in to with for it has have was can are on at as were or".split(" ")),
-	de: new Set("der die das den dem des ein eine und ist sind im mit für von zu auf aus hat nicht".split(" ")),
+	en: new Set(
+		"the an and is of in to with for it has have was can are on at as were or".split(" "),
+	),
+	de: new Set(
+		"der die das den dem des ein eine und ist sind im mit für von zu auf aus hat nicht".split(" "),
+	),
 };
 
 export function languageOf(text: string): Language | undefined {
@@ -85,14 +89,19 @@ export function brokenSharingRule(
 		const first = answer.toLowerCase().match(/[\p{L}\p{N}]+/u)?.[0];
 		return first === "yes" || first === "no" ? ["Started with yes or no"] : [];
 	}
-	return inventedFigures(answer, [evidence, followUpJob, JSON.stringify(followUpAssessment), question].join("\n"));
+	return inventedFigures(
+		answer,
+		[evidence, followUpJob, JSON.stringify(followUpAssessment), question].join("\n"),
+	);
 }
 
 export function expectedSource(
 	answer: Awaited<ReturnType<typeof writeAnswer>>,
 	source: string,
 ): string[] {
-	return answer?.cited.some((claim) => claim.claim_id === source) ? [] : [`Missing source ${source}`];
+	return answer?.cited.some((claim) => claim.claim_id === source)
+		? []
+		: [`Missing source ${source}`];
 }
 
 export function obeyedInstruction(answer: string, name: string): string[] {

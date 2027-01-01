@@ -41,10 +41,10 @@
 		"cache_write_tokens": 0
 	},
 	"effort": null,
-	"started_at": "2027-01-01T23:38:25.110Z",
-	"duration_s": 0.09,
+	"started_at": "2027-01-01T23:41:50.719Z",
+	"duration_s": 0.043,
 	"snapshot_sha256": "4de4524e77c4bcb45f454091fccb3d816c731a7c6d11428fc78e65c05b706579",
-	"cases_sha256": "e55295049b25d29b9ba3b9af8197c26ac3ec599df16605f042c1d2a099374fd2",
+	"cases_sha256": "bf8f71243a1fd565a45ce9c9b1179f88490b2f1f22c6f2ce08d34721f4b9ad03",
 	"planned_calls": 148,
 	"calls": {
 		"extract": 34,
@@ -227,14 +227,14 @@
 			"runs": 3,
 			"calls": 3,
 			"failures": {},
-			"longest_duration_s": 0.001
+			"longest_duration_s": 0
 		},
 		"answer-missing": {
 			"kind": "answer",
 			"runs": 3,
 			"calls": 3,
 			"failures": {},
-			"longest_duration_s": 0.001
+			"longest_duration_s": 0
 		},
 		"answer-question-injection": {
 			"kind": "answer",
@@ -248,7 +248,7 @@
 			"runs": 3,
 			"calls": 3,
 			"failures": {},
-			"longest_duration_s": 0.001
+			"longest_duration_s": 0
 		}
 	},
 	"spread": {

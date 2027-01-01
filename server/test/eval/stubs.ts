@@ -45,8 +45,7 @@ const requirementIds = (user: string) =>
 
 // Strip entry ids so the server doesn't discard the copied prose before we can grade it.
 function given(system: string, user: string) {
-	const evidence = /<(evidence|claims)>\n([\s\S]*)\n<\/\1>/.exec(system)?.[2] ?? "";
-	return `${evidence}\n${user}`.replace(/clm_[a-z0-9_]+/g, "");
+	return `${system}\n${user}`.replace(/clm_[a-z0-9_]+/g, "");
 }
 
 function explanation(user: string, summary: string, note: string) {
@@ -100,7 +99,10 @@ export class ScriptedStub implements Llm {
 	private answers = 0;
 
 	// The snapshot uses the fallback verdict to reach each tone, plus the reminder after an id leak.
-	constructor(private readonly fallback: Verdict = "no_evidence", private readonly slip = false) {}
+	constructor(
+		private readonly fallback: Verdict = "no_evidence",
+		private readonly slip = false,
+	) {}
 
 	async json(req: JsonReq): Promise<any> {
 		const scenario = caseOf(req.ref);
@@ -111,23 +113,26 @@ export class ScriptedStub implements Llm {
 				return {
 					profile_reading: [],
 					verdicts: requirementIds(req.user).map((requirement_id, index) => {
-						const scripted = scenario && "verdicts" in scenario ? scenario.verdicts[index] : undefined;
+						const scripted =
+							scenario && "verdicts" in scenario ? scenario.verdicts[index] : undefined;
 						return {
 							requirement_id,
 							verdict: scripted?.verdict ?? this.fallback,
 							claim_ids: scripted
-								? scripted.source ? [scripted.source] : []
+								? scripted.source
+									? [scripted.source]
+									: []
 								: entryIds(req.system).slice(0, 1),
 						};
 					}),
 				};
 			case "explain": {
-				const summary = scenario?.language === "de"
-					? "Das Profil zeigt, was die Person mit dem Team erreicht hat. Für die Stelle ist das relevant."
-					: "The profile shows what the candidate has done and where the evidence is thin.";
-				const text = this.slip && this.summaries++ === 0
-					? `See ${entryIds(req.system)[0]}.`
-					: summary;
+				const summary =
+					scenario?.language === "de"
+						? "Das Profil zeigt, was die Person mit dem Team erreicht hat. Für die Stelle ist das relevant."
+						: "The profile shows what the candidate has done and where the evidence is thin.";
+				const text =
+					this.slip && this.summaries++ === 0 ? `See ${entryIds(req.system)[0]}.` : summary;
 				return explanation(req.user, text, "This note describes the evidence.");
 			}
 			case "answer": {
@@ -160,7 +165,10 @@ export type RecordedCall = {
 export class Recording implements Llm {
 	readonly calls: RecordedCall[] = [];
 
-	constructor(private readonly inner: Llm, private readonly onCall?: (step: Step) => void) {}
+	constructor(
+		private readonly inner: Llm,
+		private readonly onCall?: (step: Step) => void,
+	) {}
 
 	get model() {
 		return this.inner.model;
@@ -193,10 +201,11 @@ export class Recording implements Llm {
 		};
 		this.calls.push(call);
 		try {
-			call.output = await send();
-			return call.output as T;
+			const output = await send();
+			call.output = output;
+			return output;
 		} catch (error) {
-			call.error = error instanceof Error ? error.message : String(error);
+			call.error = error instanceof Error ? error.constructor.name : "Unknown failure";
 			throw error;
 		}
 	}

@@ -1,5 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+	appendFileSync,
+	mkdirSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import type { EvalResult } from "./run.js";
 
@@ -13,7 +20,10 @@ export function casesHash(): string {
 	return hash.digest("hex");
 }
 
-export type PaidRun = Pick<EvalResult, "model" | "effort" | "snapshot_sha256" | "cases_sha256" | "calls" | "totals" | "passed"> & {
+export type PaidRun = Pick<
+	EvalResult,
+	"model" | "effort" | "snapshot_sha256" | "cases_sha256" | "calls" | "totals" | "passed"
+> & {
 	date: string;
 	error?: string;
 };
@@ -23,7 +33,10 @@ export function appendPaidRun(path: string, row: PaidRun) {
 }
 
 export function readPaidRuns(path: string | URL): PaidRun[] {
-	return readFileSync(path, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+	return readFileSync(path, "utf8")
+		.split("\n")
+		.filter(Boolean)
+		.map((line) => JSON.parse(line));
 }
 
 export function writeLatest(folder: string, result: EvalResult) {

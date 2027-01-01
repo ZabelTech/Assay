@@ -10,15 +10,17 @@ const file = (name: string) => new URL(name, import.meta.url);
 const snapshot = () => readFileSync(file("./prompts.snapshot.txt"), "utf8");
 const latest = (): EvalResult => JSON.parse(readFileSync(file("./results/latest.json"), "utf8"));
 const log = () => readPaidRuns(file("./results/paid-runs.jsonl"));
-const remedy = () => latest().paid
-	? "The prompts or evaluation cases changed after the paid result. Renew it with npm run eval:paid."
-	: "The prompts or evaluation cases changed. Renew the stub result with npm run eval.";
+const remedy = () =>
+	latest().paid
+		? "The prompts or evaluation cases changed after the paid result. Renew it with npm run eval:paid."
+		: "The prompts or evaluation cases changed. Renew the stub result with npm run eval.";
 
 function checkCasesHistory(rows: PaidRun[], decisions: string[]) {
 	for (const [index, row] of rows.entries()) {
 		const before = rows[index - 1];
 		if (before && before.cases_sha256 !== row.cases_sha256) {
-			expect(decisions.some((record) => record.includes(row.cases_sha256)),
+			expect(
+				decisions.some((record) => record.includes(row.cases_sha256)),
 				`Record the reason in docs/decisions/ for changing the evaluation cases to ${row.cases_sha256}.`,
 			).toBe(true);
 		}
@@ -51,18 +53,22 @@ describe("prompts and schemas used for the committed evaluation", () => {
 
 	it("agree with the last passing run in the paid log", () => {
 		const result = latest();
-		const passed = log().findLast((row) => row.passed);
+		const passed = log()
+			.filter((row) => row.passed)
+			.at(-1);
 		if (result.paid) {
-			expect(passed, "The committed paid result must come from the last passing paid run.").toEqual({
-				date: result.started_at,
-				model: result.model,
-				effort: result.effort,
-				snapshot_sha256: result.snapshot_sha256,
-				cases_sha256: result.cases_sha256,
-				calls: result.calls,
-				totals: result.totals,
-				passed: true,
-			});
+			expect(passed, "The committed paid result must come from the last passing paid run.").toEqual(
+				{
+					date: result.started_at,
+					model: result.model,
+					effort: result.effort,
+					snapshot_sha256: result.snapshot_sha256,
+					cases_sha256: result.cases_sha256,
+					calls: result.calls,
+					totals: result.totals,
+					passed: true,
+				},
+			);
 		} else {
 			expect(passed, "A passing paid run must be committed as the latest result.").toBeUndefined();
 		}
@@ -85,12 +91,25 @@ describe("prompts and schemas used for the committed evaluation", () => {
 			const { started_at, model, effort, snapshot_sha256, calls, totals } = latest();
 			const oldHash = sha256("old");
 			const newHash = sha256("new");
-			const before: PaidRun = { date: started_at, model, effort, snapshot_sha256, calls, totals, cases_sha256: oldHash, passed: false };
+			const before: PaidRun = {
+				date: started_at,
+				model,
+				effort,
+				snapshot_sha256,
+				calls,
+				totals,
+				cases_sha256: oldHash,
+				passed: false,
+			};
 			const after: PaidRun = { ...before, cases_sha256: newHash };
 			writeFileSync(path, `${JSON.stringify(before)}\n${JSON.stringify(after)}\n`);
 			const rows = readPaidRuns(path);
 			expect(() => checkCasesHistory(rows, [])).toThrow(newHash);
-			expect(() => checkCasesHistory(rows, [`The case changed because its question was ambiguous. ${newHash}`])).not.toThrow();
+			expect(() =>
+				checkCasesHistory(rows, [
+					`The case changed because its question was ambiguous. ${newHash}`,
+				]),
+			).not.toThrow();
 		} finally {
 			rmSync(folder, { recursive: true, force: true });
 		}
