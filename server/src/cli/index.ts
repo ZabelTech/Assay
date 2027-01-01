@@ -64,6 +64,8 @@ interface Ctx {
 	note(line: string): void;
 }
 
+type Flags = Record<string, string | undefined>;
+
 export interface Command {
 	// One or two words, as typed.
 	name: string;
@@ -78,7 +80,9 @@ export interface Command {
 	createsDatabase?: boolean;
 	// True if the command only reads: the file is opened read-only and no schema step runs on it.
 	readOnly?: boolean;
-	run(ctx: Ctx, args: string[], flags: Record<string, string | undefined>): void;
+	// Validate address arguments before opening or migrating the database.
+	normalizeArgs?(args: string[], flags: Flags): void;
+	run(ctx: Ctx, args: string[], flags: Flags): void;
 }
 
 const DAY_MS = 86_400_000;
@@ -207,16 +211,18 @@ export const COMMANDS: Command[] = [
 			);
 			const now = new Date(ctx.now()).toISOString();
 			const claims = new ClaimsRepo(ctx.db);
-			const claim = ctx.db.transaction(() =>
-				claims.insert({
-					...input,
-					claim_id: `clm_${randomBytes(8).toString("hex")}`,
-					subject: claimSubject(ctx),
-					attestation: { level: "self_attested" },
-					created_at: now,
-					updated_at: now,
-				} as Claim),
-			).immediate();
+			const claim = ctx.db
+				.transaction(() =>
+					claims.insert({
+						...input,
+						claim_id: `clm_${randomBytes(8).toString("hex")}`,
+						subject: claimSubject(ctx),
+						attestation: { level: "self_attested" },
+						created_at: now,
+						updated_at: now,
+					} as Claim),
+				)
+				.immediate();
 			ctx.out(`added ${claim.claim_id}`);
 		},
 	},
@@ -233,7 +239,7 @@ export const COMMANDS: Command[] = [
 			const claims = new ClaimsRepo(ctx.db);
 			const updated = claims.update(id, (existing) => {
 				const next = { ...existing, ...patch, updated_at: new Date(ctx.now()).toISOString() };
-				if (patch.disclosure === null) delete next.disclosure;
+				if (patch.disclosure === null) next.disclosure = undefined;
 				return next;
 			});
 			if (!updated) fail(`claim ${id} not found`);
@@ -283,17 +289,21 @@ export const COMMANDS: Command[] = [
 			if (!Array.isArray(input)) fail("claim import reads the JSON list that claim export writes");
 			const incoming: Claim[] = input;
 			const claims = new ClaimsRepo(ctx.db);
-			const extra = ctx.db.transaction(() => {
-				const subject = claimSubject(ctx);
-				const ids = new Set<string>();
-				for (const claim of incoming) {
-					if (typeof claim?.subject === "string" && !sameAddress(claim.subject, subject)) {
-						fail(`claim ${claim.claim_id} belongs to ${claim.subject}; this server's subject is ${subject}`);
+			const extra = ctx.db
+				.transaction(() => {
+					const subject = claimSubject(ctx);
+					const ids = new Set<string>();
+					for (const claim of incoming) {
+						if (typeof claim?.subject === "string" && !sameAddress(claim.subject, subject)) {
+							fail(
+								`claim ${claim.claim_id} belongs to ${claim.subject}; this server's subject is ${subject}`,
+							);
+						}
+						ids.add(claims.insert(claim).claim_id);
 					}
-					ids.add(claims.insert(claim).claim_id);
-				}
-				return claims.list().filter((c) => !ids.has(c.claim_id));
-			}).immediate();
+					return claims.list().filter((c) => !ids.has(c.claim_id));
+				})
+				.immediate();
 			ctx.out(`imported ${incoming.length} claims`);
 			for (const c of extra) {
 				ctx.out(`not in this file, still here: ${c.claim_id} (${c.type}, ${c.visibility})`);
@@ -306,6 +316,9 @@ export const COMMANDS: Command[] = [
 		help: "marks this server's subject verified without a mail challenge",
 		args: ["email"],
 		flags: [],
+		normalizeArgs(args) {
+			args[0] = parseEmail(args[0]);
+		},
 		run(ctx, [email = ""]) {
 			const result = verifySubjectManually({ subjects: new SubjectRepo(ctx.db) }, email);
 			const record = `${result.challenge_method} at ${result.verified_at}`;
@@ -322,19 +335,24 @@ export const COMMANDS: Command[] = [
 		args: [],
 		flags: ["subject"],
 		createsDatabase: true,
+		normalizeArgs(_args, flags) {
+			if (flags.subject !== undefined) flags.subject = bootstrapAddress(flags.subject);
+		},
 		run(ctx, _args, flags) {
-			const subject = flags.subject === undefined ? undefined : bootstrapAddress(flags.subject);
+			const subject = flags.subject;
 			const subjects = new SubjectRepo(ctx.db);
 			const adminTokens = new AdminTokensRepo(ctx.db);
-			const { token, seeded } = ctx.db.transaction(() => {
-				const current = subjects.getCurrentSubject();
-				if (subject !== undefined && current !== null && !sameAddress(current, subject)) {
-					fail(`this server's subject is ${current}; --subject cannot change it to ${subject}`);
-				}
-				const seeded = current === null && subject !== undefined ? subject : undefined;
-				if (seeded !== undefined) subjects.seedSubject(seeded);
-				return { token: adminTokens.issue(ctx.now()).token, seeded };
-			}).immediate();
+			const { token, seeded } = ctx.db
+				.transaction(() => {
+					const current = subjects.getCurrentSubject();
+					if (subject !== undefined && current !== null && !sameAddress(current, subject)) {
+						fail(`this server's subject is ${current}; --subject cannot change it to ${subject}`);
+					}
+					const seeded = current === null && subject !== undefined ? subject : undefined;
+					if (seeded !== undefined) subjects.seedSubject(seeded);
+					return { token: adminTokens.issue(ctx.now()).token, seeded };
+				})
+				.immediate();
 			if (seeded !== undefined) ctx.out(`subject: ${seeded}`);
 			ctx.out(`admin_token: ${token}`);
 			ctx.note("(shown once — store it now; the server keeps only a SHA-256 hash)");
@@ -460,23 +478,25 @@ export function runCli(argv: string[], depsIn?: Partial<CliDeps>): void {
 			if (parsed.positionals.length !== command.args.length) {
 				fail(`cairn ${command.name} takes ${command.args.length} argument(s): ${command.synopsis}`);
 			}
+			const flags = parsed.values as Flags;
+			command.normalizeArgs?.(parsed.positionals, flags);
 			const config = depsIn?.config ?? loadConfig();
 			const note = (line: string) => io.stderr(oneLine(line));
 			const injected = depsIn?.db;
-			if (!injected && config.dbPath !== ":memory:" && !existsSync(config.dbPath)) {
-				if (!command.createsDatabase) fail(`no database at ${config.dbPath}; check DB_PATH`);
-				note(`creating a new database at ${config.dbPath}`);
-			}
+			const missing = !injected && config.dbPath !== ":memory:" && !existsSync(config.dbPath);
+			if (missing && !command.createsDatabase)
+				fail(`no database at ${config.dbPath}; check DB_PATH`);
 			const db = injected ?? openConfigured(config.dbPath, command.readOnly ?? false);
 			try {
 				command.run(
 					{ db, config, now: depsIn?.now ?? Date.now, out: (line) => io.stdout(line), note },
 					parsed.positionals,
-					parsed.values as Record<string, string | undefined>,
+					flags,
 				);
 			} finally {
 				if (!injected) db.close();
 			}
+			if (missing) note(`creating a new database at ${config.dbPath}`);
 			return;
 		}
 	} catch (err) {

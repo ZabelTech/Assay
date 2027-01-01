@@ -76,7 +76,7 @@ describe("claim JSON input", () => {
 		const path = join(dir, "update.db");
 		openDatabase(path).close();
 		const statements: string[] = [];
-		const traced = new BetterSqlite(path, { verbose: (sql) => statements.push(sql) });
+		const traced = new BetterSqlite(path, { verbose: (sql) => statements.push(String(sql)) });
 		try {
 			const { claim_id: id } = new ClaimsRepo(traced).insert({
 				claim_id: "clm_locked",
@@ -92,7 +92,9 @@ describe("claim JSON input", () => {
 			const r = callCli(["claim", "update", id, file({ visibility: "private" })], { db: traced });
 			expect(r.code).toBe(0);
 			const begin = statements.findIndex((sql) => /^BEGIN IMMEDIATE$/i.test(sql));
-			const read = statements.findIndex((sql) => /SELECT body FROM claims WHERE claim_id/i.test(sql));
+			const read = statements.findIndex((sql) =>
+				/SELECT body FROM claims WHERE claim_id/i.test(sql),
+			);
 			expect(begin).toBeGreaterThanOrEqual(0);
 			expect(read).toBeGreaterThan(begin);
 			expect(new ClaimsRepo(traced).get(id)).toMatchObject({
@@ -204,7 +206,9 @@ describe("claim export and import", () => {
 			const before = tableRows(target);
 			const r = callCli(argv, { db: target, config: loadConfig({ SUBJECT: "bob@example.org" }) });
 			expect(r.code).toBe(1);
-			expect(r.stderr[0]).toMatch(/belongs to alice@example.com; this server's subject is bob@example.org/);
+			expect(r.stderr[0]).toMatch(
+				/belongs to alice@example.com; this server's subject is bob@example.org/,
+			);
 			expect(tableRows(target)).toEqual(before);
 		} finally {
 			target.close();
@@ -222,13 +226,15 @@ describe("claim export and import", () => {
 		["invalid visibility", { visibility: "secret" }, /visibility/],
 		[
 			"a derived attestation",
-			{ attestation: {
-				level: "derived",
-				derived_by: "https://test.invalid",
-				derived_at: new Date(CLI_NOW).toISOString(),
-				method: "selection_only",
-				derived_from: ["clm_a"],
-			} },
+			{
+				attestation: {
+					level: "derived",
+					derived_by: "https://test.invalid",
+					derived_at: new Date(CLI_NOW).toISOString(),
+					method: "selection_only",
+					derived_from: ["clm_a"],
+				},
+			},
 			/derived claim is never stored/,
 		],
 	])("imports nothing when a later claim has %s", (_name, change, message) => {
@@ -237,7 +243,10 @@ describe("claim export and import", () => {
 		const target = openDatabase(":memory:");
 		try {
 			const before = tableRows(target);
-			const r = callCli(["claim", "import", file([good, { ...good, ...change, claim_id: "clm_bad" }])], { db: target });
+			const r = callCli(
+				["claim", "import", file([good, { ...good, ...change, claim_id: "clm_bad" }])],
+				{ db: target },
+			);
 			expect(r.code).toBe(1);
 			expect(r.stderr[0]).toMatch(message);
 			expect(tableRows(target)).toEqual(before);
@@ -252,6 +261,9 @@ describe("claim export and import", () => {
 		const incoming = file([claims.get(included)]);
 		const r = callCli(["claim", "import", incoming], { db });
 		expect(r.code).toBe(0);
-		expect(r.stdout).toEqual(["imported 1 claims", `not in this file, still here: ${kept} (skill, public)`]);
+		expect(r.stdout).toEqual([
+			"imported 1 claims",
+			`not in this file, still here: ${kept} (skill, public)`,
+		]);
 	});
 });

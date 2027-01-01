@@ -1,11 +1,15 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type { Database } from "better-sqlite3";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { loadConfig } from "../../../src/config.js";
 import { openDatabase } from "../../../src/storage/db.js";
 import { SubjectRepo } from "../../../src/storage/subject.repo.js";
-import { CLI_NOW, callCli } from "../../helpers/cli.js";
+import { CLI_NOW, callCli, cliFiles } from "../../helpers/cli.js";
 import { tableRows } from "../../helpers/schema.js";
 import { buildTestServer } from "../../helpers/server.js";
 
+const { dir } = cliFiles();
 const alice = "alice@example.com";
 let db: Database;
 let subjects: SubjectRepo;
@@ -21,7 +25,9 @@ it("refuses to verify another address and leaves both addresses unverified", () 
 	const r = callCli(["subject", "verify", "bob@example.org"], { db });
 	expect(r.code).toBe(1);
 	expect(r.stdout).toEqual([]);
-	expect(r.stderr).toEqual(["the subject of this server is alice@example.com, not bob@example.org"]);
+	expect(r.stderr).toEqual([
+		"the subject of this server is alice@example.com, not bob@example.org",
+	]);
 	expect(tableRows(db)).toEqual(before);
 });
 
@@ -107,4 +113,15 @@ it("normalizes the bootstrap address and reports it only when it is set", () => 
 	const second = callCli(argv, { db });
 	expect(second.stdout.some((line) => line.startsWith("subject:"))).toBe(false);
 	expect(subjects.currentSubject()).toBe(alice);
+});
+
+it("does not create a database when bootstrap refuses its address", () => {
+	const path = join(dir, "absent.db");
+	const r = callCli(["admin", "bootstrap", "--subject=bad"], {
+		config: loadConfig({ DB_PATH: path }),
+	});
+	expect(r.code).toBe(1);
+	expect(r.stdout).toEqual([]);
+	expect(r.stderr).toEqual(["--subject: must be one plain email address"]);
+	expect(existsSync(path)).toBe(false);
 });

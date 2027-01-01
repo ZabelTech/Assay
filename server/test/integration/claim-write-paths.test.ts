@@ -4,17 +4,17 @@
 // ClaimsRepo.insert runs parseClaim, so no entry can store what the validator refuses. This file walks
 // the entries: the repository itself, the admin API, the CLI, the endorsement completion and the
 // change-email cascade. A new way to write a claim needs a row here.
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
-import { runCli } from "../../src/cli/index.js";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../../src/config.js";
 import type { Claim } from "../../src/domain/types.js";
 import { parseClaim } from "../../src/domain/validators.js";
 import { emailAttestedEndorsement } from "../fixtures/claims.js";
+import { callCli, cliFiles } from "../helpers/cli.js";
 import { confirmLastLink } from "../helpers/confirm.js";
+import { tableRows } from "../helpers/schema.js";
 import { type TestServer, buildTestServer } from "../helpers/server.js";
 
 const JSON_HEADERS = { "content-type": "application/json" };
@@ -179,27 +179,19 @@ const invalid = (claim: Claim): string | undefined => {
 
 describe("every way to write a claim", () => {
 	let s: TestServer;
-	const dir = mkdtempSync(join(tmpdir(), "assay-write-paths-"));
-	afterAll(() => rmSync(dir, { recursive: true, force: true }));
-	const file = (content: unknown): string => {
-		const path = join(dir, `${Math.random()}.json`);
-		writeFileSync(path, JSON.stringify(content));
-		return path;
-	};
-	const cli = (...argv: string[]): string[] => {
-		const out: string[] = [];
-		runCli(argv, {
+	const { file } = cliFiles();
+	const cli = (...argv: string[]) =>
+		callCli(argv, {
 			db: s.db,
 			config: loadConfig({ SUBJECT: s.subject, DB_PATH: ":memory:", OPERATOR_URL: s.operatorUrl }),
-			io: {
-				stdout: (l) => out.push(l),
-				stderr: (l) => out.push(l),
-				exit: () => {
-					throw new Error(out.join("\n"));
-				},
-			},
 		});
-		return out;
+	const cliRefused = (...argv: string[]): void => {
+		const before = tableRows(s.db);
+		const result = cli(...argv);
+		expect(result.code).toBe(1);
+		expect(result.stderr.length).toBeGreaterThanOrEqual(1);
+		expect(result.stdout).toEqual([]);
+		expect(tableRows(s.db)).toEqual(before);
 	};
 	const post = (path: string, body: unknown, method = "POST") =>
 		s.adminFetch(path, { method, headers: JSON_HEADERS, body: JSON.stringify(body) });
@@ -391,11 +383,11 @@ describe("every way to write a claim", () => {
 		};
 		for (const [name, input] of Object.entries(createRows)) {
 			it(`add fails for ${name}`, () => {
-				expect(() => cli("claim", "add", file(input))).toThrow();
+				cliRefused("claim", "add", file(input));
 				expect(s.claims.list()).toEqual([]);
 			});
 			it(`import fails for ${name} and writes nothing`, () => {
-				expect(() => cli("claim", "import", file([full(good, "clm_ok"), full(input)]))).toThrow();
+				cliRefused("claim", "import", file([full(good, "clm_ok"), full(input)]));
 				expect(s.claims.list()).toEqual([]);
 			});
 		}
@@ -409,7 +401,7 @@ describe("every way to write a claim", () => {
 			it(`update fails for ${name}`, () => {
 				s.claims.insert(full(good));
 				const before = s.claims.get("clm_row");
-				expect(() => cli("claim", "update", "clm_row", file(patch))).toThrow();
+				cliRefused("claim", "update", "clm_row", file(patch));
 				expect(s.claims.get("clm_row")).toEqual(before);
 			});
 		}
@@ -419,12 +411,12 @@ describe("every way to write a claim", () => {
 		// WHY: the endorser attested the stored text. An edited export must not put other words under that name.
 		s.claims.insert(emailAttestedEndorsement);
 		const before = s.claims.get(emailAttestedEndorsement.claim_id);
-		cli("claim", "import", file([emailAttestedEndorsement]));
+		expect(cli("claim", "import", file([emailAttestedEndorsement])).code).toBe(0);
 		const edited = {
 			...emailAttestedEndorsement,
 			value: { ...emailAttestedEndorsement.value, summary: "The best engineer I ever managed." },
 		};
-		expect(() => cli("claim", "import", file([full(good, "clm_ok"), edited]))).toThrow();
+		cliRefused("claim", "import", file([full(good, "clm_ok"), edited]));
 		expect(s.claims.list()).toEqual([before]);
 	});
 

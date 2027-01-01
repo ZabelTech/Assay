@@ -23,13 +23,17 @@ function cairn(
 	env: Record<string, string> = {},
 	options: { nodeFlags?: string[]; cwd?: string; input?: string } = {},
 ) {
-	const result = spawnSync(process.execPath, [...(options.nodeFlags ?? []), "--import", tsx, path, ...args], {
-		encoding: "utf8",
-		cwd: options.cwd,
-		input: options.input,
-		env: { PATH: process.env.PATH ?? "", DB_PATH: ":memory:", ...env },
-		timeout: 30_000,
-	});
+	const result = spawnSync(
+		process.execPath,
+		[...(options.nodeFlags ?? []), "--import", tsx, path, ...args],
+		{
+			encoding: "utf8",
+			cwd: options.cwd,
+			input: options.input,
+			env: { PATH: process.env.PATH ?? "", DB_PATH: ":memory:", ...env },
+			timeout: 30_000,
+		},
+	);
 	if (result.error) throw result.error;
 	return result;
 }
@@ -51,12 +55,16 @@ describe("cairn runs however its path is written", () => {
 			"checkout behind a symlink, main path kept as typed",
 			() => cairn(throughLink, ["nonsense"], {}, { nodeFlags: ["--preserve-symlinks-main"] }),
 		],
-	])("%s: an unknown command prints usage and exits 1", (_form, start) => {
-		const r = start();
-		expect(r.stdout).toBe("");
-		expect(r.stderr).toMatch(/^usage:/);
-		expect(r.status).toBe(1);
-	}, 40_000);
+	])(
+		"%s: an unknown command prints usage and exits 1",
+		(_form, start) => {
+			const r = start();
+			expect(r.stdout).toBe("");
+			expect(r.stderr).toMatch(/^usage:/);
+			expect(r.status).toBe(1);
+		},
+		40_000,
+	);
 });
 
 it("reports an invalid setting in one line", () => {
@@ -69,9 +77,14 @@ it("reports an invalid setting in one line", () => {
 it("reports a rejected claim in one line that names the field", () => {
 	const db = join(work, "reject.db");
 	openDatabase(db).close();
-	const r = cairn(entry, ["claim", "add", "-"], { DB_PATH: db, SUBJECT: "alice@example.com" }, {
-		input: JSON.stringify({ type: "skill", value: { name: "Go" }, visibility: "secret" }),
-	});
+	const r = cairn(
+		entry,
+		["claim", "add", "-"],
+		{ DB_PATH: db, SUBJECT: "alice@example.com" },
+		{
+			input: JSON.stringify({ type: "skill", value: { name: "Go" }, visibility: "secret" }),
+		},
+	);
 	expect(r.status).toBe(1);
 	expect(r.stdout).toBe("");
 	expect(r.stderr).toMatch(/^claim [^\r\n]+: visibility: [^\r\n]+\n$/);
