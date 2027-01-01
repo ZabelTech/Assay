@@ -27,9 +27,11 @@ const BUILD_TIMEOUT_MS = 15 * 60_000;
 const NODE_ID = "1000";
 
 let failed = false;
+let stoppedBy;
 
 // A command that fails is a result like any other: the caller compares what it printed.
 function docker(args, timeout = CALL_TIMEOUT_MS) {
+	if (stoppedBy) throw new Error(`stopped by ${stoppedBy}`);
 	return new Promise((done) => {
 		execFile("docker", args, { cwd: ROOT, timeout, maxBuffer: 2 ** 26 }, (err, stdout, stderr) => {
 			done({ code: err ? (err.code ?? err.signal) : 0, out: stdout.trim(), err: stderr.trim() });
@@ -171,7 +173,7 @@ async function checkServer(image, version) {
 	check("wal", database.join(" "), "cairn.db");
 }
 
-// Runs at the end and when a signal ends this process, so it waits for each command.
+// Does not go through docker(), which refuses to run after a signal.
 function cleanUp(builtImage) {
 	const quiet = {
 		encoding: "utf8",
@@ -207,10 +209,11 @@ async function main() {
 	}
 
 	const builtImage = values.image ? undefined : `${NAME}:check`;
+	// The next docker call throws, and `finally` cleans up. Cleaning up at once would miss a container
+	// that docker is just creating. A second signal ends this process without the clean-up.
 	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
 		process.once(signal, () => {
-			cleanUp(builtImage);
-			process.exit(1);
+			stoppedBy = signal;
 		});
 	}
 	try {
