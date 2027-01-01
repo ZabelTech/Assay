@@ -35,12 +35,9 @@ const from = (ip: string) => ({ "fly-client-ip": ip });
 const idOf = async (res: Response) => ((await res.json()) as { id: string }).id;
 const errorOf = async (res: Response) => ((await res.json()) as { error: string }).error;
 
-// The wait only ends a broken run.
-const answerOf = (res: Promise<Response>) =>
-	Promise.race([
-		res.then((r) => r.status),
-		new Promise((r) => setTimeout(r, 2_000, "no answer").unref()),
-	]);
+// Undefined when there is no answer. The wait only ends a broken run.
+const inTime = (res: Promise<Response>) =>
+	Promise.race([res, new Promise<undefined>((r) => setTimeout(() => r(undefined), 2_000).unref())]);
 
 // A parser that reads nothing until the test opens it.
 function waitingParser() {
@@ -72,9 +69,9 @@ describe("submissions at once", () => {
 	it("answers busy to the fourth upload while three are read, and charges nobody for it", async () => {
 		// WHY: twenty uploads at once took a machine of 512 MB down.
 		const { parser, uploads } = await threeHeldUploads({ ipLimits: { matches_per_day: 4 } });
-		const fourth = await submit(server, { pdf: JOB });
-		expect(fourth.status).toBe(503);
-		expect(await errorOf(fourth)).toBe(
+		const fourth = await inTime(submit(server, { pdf: JOB }));
+		expect(fourth?.status).toBe(503);
+		expect(await errorOf(fourth!)).toBe(
 			"Too many assessments are running right now. Please try again in a minute.",
 		);
 
@@ -133,7 +130,7 @@ describe("submissions at once", () => {
 			body: endless,
 			duplex: "half",
 		} as RequestInit);
-		expect(await answerOf(fourth)).toBe(503);
+		expect((await inTime(fourth))?.status).toBe(503);
 		expect(pulls).toBe(0);
 		parser.open();
 		await Promise.all(uploads);
@@ -144,7 +141,7 @@ describe("submissions at once", () => {
 		const llm = newLlm();
 		llm.hangs = "extract";
 		await start({ llm });
-		expect(await answerOf(submit(server, { text: JOB }))).toBe(202);
+		expect((await inTime(submit(server, { text: JOB })))?.status).toBe(202);
 	});
 
 	it("survives a database that refuses the last write, and frees the place", async () => {

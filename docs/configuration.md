@@ -24,10 +24,22 @@ An empty value means unset for free text, for mail addresses, for `LLM_EFFORT` a
 | `CLIENT_IP_HEADER` | unset | Header your proxy sets to the client address. Unset uses the socket address. Only name one the proxy overwrites, or clients can forge it. |
 | `IP_MATCHES_PER_DAY` | `20` | Job descriptions per address in 24 hours. 0 accepts none. |
 | `IP_QUESTIONS_PER_DAY` | `100` | Follow-up questions per address in 24 hours. 0 accepts none. |
+| `MATCHES_PER_DAY_TOTAL` | `50` | Assessments started over all visitors in 24 hours; 0 switches assessments off. |
+| `QUESTIONS_PER_DAY_TOTAL` | `250` | Follow-up questions over all visitors in 24 hours; 0 switches questions off. |
 | `MCP_PUBLIC` | `true` | `false` refuses MCP requests without a valid token. Only `true` and `false` are accepted. |
 | `ANTHROPIC_API_KEY` | unset | Key for the model. Assessments need it and `LLM_MODEL`. |
 | `LLM_MODEL` | unset | Model id. Assessments need it and `ANTHROPIC_API_KEY`. |
 | `LLM_EFFORT` | unset | One of `low`, `medium`, `high`, `xhigh`, `max`, on models that support it. Unset leaves the choice to the model. |
+
+## Highest number of model requests a day
+
+The two totals bound what the model can cost, whoever asks:
+
+(`MATCHES_PER_DAY_TOTAL` x 8 + `QUESTIONS_PER_DAY_TOTAL` x 2) x 3 attempts
+
+With the defaults of 50 and 250 that is (400 + 500) x 3 = 2,700 attempts in 24 hours. It is the worst case. An assessment needs three requests: it sends each of them again when an answer does not fit, and the last one also when a text quotes an entry that must not be quoted. A question needs one request and sends it again for the same reason. The model client makes up to three attempts for a request when the service fails or cannot be reached. Two submissions that arrive together with the last one of a day can still start over the total of assessments.
+
+Each answer holds at most 16,000 output tokens. A few addresses together can use up a total for everybody, so the totals protect the bill and not the availability. Set a spend limit at the provider as well.
 
 ## Variables of the model client
 

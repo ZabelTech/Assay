@@ -72,7 +72,7 @@ describe("deadline of a question", () => {
 				body: JSON.stringify({ question: "Would they move?" }),
 			}),
 			// Only ends a broken run.
-			new Promise<undefined>((r) => setTimeout(r, 2_000).unref()),
+			new Promise<undefined>((r) => setTimeout(() => r(undefined), 2_000).unref()),
 		]);
 		expect(res?.status).toBe(502);
 		expect(await res?.json()).toEqual({

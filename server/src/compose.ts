@@ -36,10 +36,11 @@ function openConfigured(path: string, log: (line: LogLine) => void) {
 
 export function composeApp(config: Config, overrides: Overrides = {}) {
 	const log = overrides.log ?? ((line) => process.stdout.write(`${JSON.stringify(line)}\n`));
+	const now = overrides.now ?? Date.now;
 	const db = openConfigured(config.dbPath, log);
 
 	const mailer = overrides.mailer ?? (config.smtp ? new SmtpMailer(config.smtp) : undefined);
-	const llm = overrides.llm ?? selectLlm(config.llm);
+	const llm = overrides.llm ?? selectLlm(config.llm, { log, now });
 
 	const claims = new ClaimsRepo(db);
 	const tokens = new TokensRepo(db);
@@ -93,7 +94,7 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 		mcpPublic: config.mcpPublic,
 		llm,
 		publicFetch: overrides.publicFetch ?? createPublicFetch(),
-		now: overrides.now ?? Date.now,
+		now,
 		log,
 		version: overrides.version ?? "0.0.0",
 	});

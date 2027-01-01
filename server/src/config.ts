@@ -127,6 +127,8 @@ export const SETTINGS = z.object({
 	CLIENT_IP_HEADER: text(undefined),
 	IP_MATCHES_PER_DAY: whole(20, 0),
 	IP_QUESTIONS_PER_DAY: whole(100, 0),
+	MATCHES_PER_DAY_TOTAL: whole(50, 0),
+	QUESTIONS_PER_DAY_TOTAL: whole(250, 0),
 	MCP_PUBLIC: flag(true),
 	ANTHROPIC_API_KEY: text(undefined),
 	LLM_MODEL: text(undefined),
@@ -182,7 +184,13 @@ export interface Config {
 	// Header the reverse proxy sets to the real client address (Fly: `Fly-Client-IP`). Unset =
 	// use the socket address. Only name a header the proxy overwrites, or clients can forge it.
 	clientIpHeader?: string;
-	ipLimits: { matches_per_day: number; questions_per_day: number };
+	ipLimits: {
+		matches_per_day: number;
+		questions_per_day: number;
+		// Over all addresses: what bounds the bill of the model.
+		matches_per_day_total: number;
+		questions_per_day_total: number;
+	};
 	// False = MCP answers token holders only. The protocol default is public.
 	mcpPublic: boolean;
 	llm: { apiKey?: string; model?: string; effort?: (typeof EFFORTS)[number] };
@@ -215,6 +223,8 @@ export function loadConfig(env: Env = process.env): Config {
 		ipLimits: {
 			matches_per_day: s.IP_MATCHES_PER_DAY,
 			questions_per_day: s.IP_QUESTIONS_PER_DAY,
+			matches_per_day_total: s.MATCHES_PER_DAY_TOTAL,
+			questions_per_day_total: s.QUESTIONS_PER_DAY_TOTAL,
 		},
 		mcpPublic: s.MCP_PUBLIC,
 		llm: { apiKey: s.ANTHROPIC_API_KEY, model: s.LLM_MODEL, effort: s.LLM_EFFORT },
