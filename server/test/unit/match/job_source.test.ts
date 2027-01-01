@@ -34,6 +34,32 @@ describe("htmlToText", () => {
 		).toBe("C++ & Go\nHamburg");
 	});
 
+	it("keeps its place on letters that grow when lower-cased", () => {
+		// WHY: U+0130 becomes two characters in lower case. Positions taken from a lower-cased copy
+		// drift, and script text ends up in the job description.
+		expect(
+			htmlToText(
+				`<p>${"\u0130".repeat(40)}</p><SCRIPT>var internal = "payload";</SCRIPT><p>Hamburg</p>`,
+			),
+		).toBe(`${"\u0130".repeat(40)}\nHamburg`);
+	});
+
+	it("falls back to the visible text when the embedded data is nested too deep", () => {
+		// WHY: reading it overflows the stack, and the visitor got a server error instead of a result.
+		const nested = (inner: string) => `${'{"a":'.repeat(100_000)}${inner}${"}".repeat(100_000)}`;
+		for (const json of [nested("1"), `{"@type":"JobPosting","description":${nested('"deep"')}}`])
+			expect(
+				htmlToText(`<script type="application/ld+json">${json}</script><p>Visible text</p>`),
+			).toBe("Visible text");
+	});
+
+	it("reads the next block of embedded data after one that is broken", () => {
+		const block = (json: string) => `<script type="application/ld+json">${json}</script>`;
+		expect(
+			htmlToText(`${block("{")}${block('{"@type":"JobPosting","title":"Staff Engineer"}')}`),
+		).toBe("Staff Engineer");
+	});
+
 	it("stays fast on hostile markup", () => {
 		// WHY: anyone can submit a link; a slow parse blocks the only thread for every visitor.
 		// Processor time, not wall time: a busy host makes the wall clock run on while nothing is parsed.
@@ -42,6 +68,25 @@ describe("htmlToText", () => {
 			htmlToText(unit.repeat(500_000));
 		const { user, system } = process.cpuUsage(started);
 		expect((user + system) / 1000).toBeLessThan(5000);
+	});
+
+	it("stays fast on a page of many small elements", () => {
+		// WHY: work on the whole page at every tag makes a page of 250 KB block the server for seconds.
+		const started = process.cpuUsage();
+		htmlToText("<script></script><p>a</p>".repeat(10_000));
+		const { user, system } = process.cpuUsage(started);
+		expect((user + system) / 1000).toBeLessThan(1000);
+	});
+
+	it("stays fast on embedded data that is long and nested", () => {
+		// WHY: work on all values at every level makes 400 KB of data block the server for seconds.
+		const values = `[${Array(200_000).fill("1").join()}]`;
+		const posting = `{"@type":"JobPosting","a":${'{"a":'.repeat(500)}${values}${"}".repeat(501)}`;
+		const started = process.cpuUsage();
+		const text = htmlToText(`<script type="application/ld+json">${posting}</script>`);
+		const { user, system } = process.cpuUsage(started);
+		expect(text.length).toBe(399_999);
+		expect((user + system) / 1000).toBeLessThan(1000);
 	});
 });
 
