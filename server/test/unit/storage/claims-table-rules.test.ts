@@ -139,6 +139,17 @@ describe(`step ${STEP}`, () => {
 		});
 	}
 
+	it("names a claim whose id holds a line break in one line", () => {
+		// WHY: the message goes to a log. An id could otherwise write a log line of its own.
+		const db = databaseBefore(STEP);
+		const r = { ...typo, claim_id: "clm_a\nclm_b" };
+		write(db, r, bodyOf(r));
+		expect(() => applyThrough(db, STEP)).toThrow(
+			/^1 stored claims .*: clm_a clm_b \(visibility\)\..*$/,
+		);
+		db.close();
+	});
+
 	it("names every claim that breaks a rule, and the start is refused", () => {
 		const path = tempDatabasePath();
 		const old = new Database(path);

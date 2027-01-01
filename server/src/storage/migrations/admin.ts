@@ -60,10 +60,11 @@ const claimsTableRules: Step = {
 				.all() as { claim_id: string | null; broken: string }[]
 		).filter((r) => r.broken !== "");
 		if (broken.length > 0) {
-			// Ids and rule names only. No value: the message ends up in a log.
+			// Ids and rule names only. No value: the message ends up in a log. An id may hold a line break.
+			const oneLine = (id: string | null) => String(id).replace(/[\r\n\u2028\u2029]+/g, " ");
 			throw new Error(
 				`${broken.length} stored claims break a rule of the claims table: ${broken
-					.map((r) => `${r.claim_id} (${r.broken.slice(0, -2)})`)
+					.map((r) => `${oneLine(r.claim_id)} (${r.broken.slice(0, -2)})`)
 					.join(
 						"; ",
 					)}. No claim was changed. Correct or remove them with the version that wrote them, then start again.`,
