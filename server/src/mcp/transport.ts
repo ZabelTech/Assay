@@ -271,7 +271,9 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 		}
 		const payload = message.data;
 
-		const id = payload.id ?? null;
+		// A message without an id is a notification: accepted, never answered and never run.
+		if (payload.id === undefined) return c.body(null, 202);
+		const id = payload.id;
 
 		// Token errors are emitted ONLY for tools/call and identity resource reads
 		// (the methods that return claim data). Discovery methods (initialize, tools/list,
@@ -316,9 +318,13 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 		}
 	};
 
-	app.post("/mcp", mcpHandler);
-	app.post("/mcp/t/:token", mcpHandler);
-	app.post("/mcp/t/:token/*", mcpHandler);
+	for (const path of ["/mcp", "/mcp/t/:token", "/mcp/t/:token/*"]) {
+		app.post(path, mcpHandler);
+		// No event stream and no session is offered. A client asks for the stream with GET and reads
+		// 405 as "not offered". By name and not with app.all: the log takes a route of method ALL for
+		// a middleware. HEAD is answered as GET.
+		app.on(["GET", "PUT", "PATCH", "DELETE"], path, (c) => c.body(null, 405, { Allow: "POST" }));
+	}
 }
 
 function resolveAuth(
