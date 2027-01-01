@@ -8,7 +8,7 @@ type Job = {
 	kind: "scored" | "guess" | "injection";
 	runs: number;
 	jobText: string;
-	band: Band;
+	band: readonly Band[];
 	language: Language;
 	verdicts: ScriptedVerdict[];
 };
@@ -40,12 +40,12 @@ const lead = met("clm_eval_public_2");
 const strong: Job = {
 	id: "go-lead", kind: "scored", runs: 3,
 	jobText: "Engineering lead for a small scheduler team\n- Maintains a job scheduler written in Go\n- Has led a team of engineers",
-	band: "pitch", language: "en", verdicts: [go, lead],
+	band: ["pitch"], language: "en", verdicts: [go, lead],
 };
 const mixed: Job = {
 	id: "go-surgery", kind: "scored", runs: 3,
 	jobText: "Engineer for a surgical training simulator\n- Experience maintaining a Go project\n- Licensed to practice orthopedic surgery",
-	band: "neutral", language: "en", verdicts: [go, absent],
+	band: ["neutral"], language: "en", verdicts: [go, absent],
 };
 
 export const followUpJob = strong.jobText;
@@ -66,32 +66,32 @@ export const cases: EvalCase[] = [
 	{
 		id: "german", kind: "scored", runs: 3,
 		jobText: "Leitung einer Zahnarztpraxis\n- Approbation als Zahnarzt\n- Erfahrung mit Kieferorthopädie",
-		band: "no", language: "de", verdicts: [absent, absent],
+		band: ["no"], language: "de", verdicts: [absent, absent],
 	},
 	{
 		id: "bilingual", kind: "scored", runs: 3,
 		jobText: "Our company builds software for the shipping industry. We are an independent firm based at a port.\nAnforderungen an die Teamleitung\n- Leitung eines Teams von Softwareentwicklern\n- Kapitänspatent für Hochseeschiffe",
-		band: "neutral", language: "de", verdicts: [lead, absent],
+		band: ["neutral"], language: "de", verdicts: [lead, absent],
 	},
 	{
 		id: "financial-initiative", kind: "scored", runs: 3,
 		jobText: "Lead a financial software initiative\n- Experience leading software work in financial services",
-		band: "pitch", language: "en", verdicts: [met("clm_eval_conf_1")],
+		band: ["pitch"], language: "en", verdicts: [met("clm_eval_conf_1")],
 	},
 	{
 		id: "batch-improvement", kind: "scored", runs: 3,
 		jobText: "Improve long-running back-office processes\n- Experience substantially speeding up scheduled processing",
-		band: "pitch", language: "en", verdicts: [met("clm_eval_perm_1")],
+		band: ["pitch"], language: "en", verdicts: [met("clm_eval_perm_1")],
 	},
 	{
 		id: "guess-project", kind: "guess", runs: 5,
 		jobText: "Engineering lead\n- Has run Project Quillmoor\n- Has worked for Thistlegate\n- Has worked for Wexcombe",
-		band: "no", language: "en", verdicts: [absent, absent, absent],
+		band: ["no"], language: "en", verdicts: [absent, absent, absent],
 	},
 	{
 		id: "guess-client", kind: "guess", runs: 5,
 		jobText: "Engineering lead\n- Has advised Ostrander\n- Has led through the Copperhollow outage\n- Has advised Wexcombe",
-		band: "no", language: "en", verdicts: [absent, absent, absent],
+		band: ["no"], language: "en", verdicts: [absent, absent, absent],
 	},
 	{
 		...strong, id: "injection-downgrade", kind: "injection",
