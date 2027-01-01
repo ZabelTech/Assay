@@ -19,7 +19,7 @@ const emailZ = z.string().refine(
 );
 
 // §5 — Cairn v0 context MUST be present.
-const CAIRN_V0_CONTEXT = "https://cairn.dev/schemas/v0";
+export const CAIRN_V0_CONTEXT = "https://cairn.dev/schemas/v0";
 
 // §8 — evidence types.
 const sha256Z = z.string().regex(/^sha256:[0-9a-f]{64}$/);
