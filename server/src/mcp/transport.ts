@@ -1,6 +1,6 @@
 // MCP transport: the credential step and the Hono routes for /mcp with three token forms;
-// JSON-RPC dispatch; rate limit. Also the ban check, which stands behind the credentials, and the
-// fault line, which the app's last-resort handler shares.
+// JSON-RPC dispatch; rate limit; who gets an audit row. Also the ban check, which stands behind the
+// credentials, and the fault line, which the app's last-resort handler shares.
 
 import { randomBytes } from "node:crypto";
 import type { Context, Hono, MiddlewareHandler } from "hono";
@@ -229,6 +229,8 @@ function reportingAudit(deps: McpRouteDeps): McpRouteDeps["audit"] {
 	};
 }
 
+const SILENT_AUDIT: McpRouteDeps["audit"] = { record: () => 0 };
+
 export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 	const limiter = new RateLimiter(deps.rateLimit.window_ms, deps.rateLimit.max);
 	const dispatchDeps = { ...deps, audit: reportingAudit(deps) };
@@ -255,13 +257,11 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 		const auth: RequestAuth =
 			authResult instanceof CairnError ? { authenticated: false, token_id: null } : authResult;
 
-		// Rate limit unauthenticated query_career; per-token for authenticated.
-		const ip = clientIp(c, deps.clientIpHeader);
-		const rateKey = auth.token_id ?? `anon:${ip}`;
-		if (isRateLimited(payload)) {
+		// Every tool call counts: per token, or per address for a caller without one.
+		if (payload?.method === "tools/call") {
+			const rateKey = auth.token_id ?? `anon:${clientIp(c, deps.clientIpHeader)}`;
 			const check = limiter.check(rateKey, deps.now());
 			if (!check.ok) {
-				if (!auth.token_id) deps.ipGuard.recordViolation(ip);
 				return c.json(
 					rpcError(
 						payload?.id ?? null,
@@ -345,7 +345,9 @@ async function dispatch(
 		subject: deps.subjects.currentSubject(),
 		operatorUrl: deps.operatorUrl,
 		claims: deps.claims,
-		audit: deps.audit,
+		// Without a token a caller sees public claims only, so there is no disclosure to record, and a
+		// row per call would let a stranger fill the disk.
+		audit: auth.token_id ? deps.audit : SILENT_AUDIT,
 		auth,
 		requestId,
 	};
@@ -411,10 +413,6 @@ function wrapResult(out: unknown) {
 		content: [{ type: "text", text: JSON.stringify(out) }],
 		structuredContent: out,
 	};
-}
-
-function isRateLimited(payload: RpcPayload): boolean {
-	return payload?.method === "tools/call" && payload?.params?.name === "query_career";
 }
 
 function isAuthSensitive(payload: RpcPayload): boolean {
