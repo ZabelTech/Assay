@@ -4,7 +4,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Llm, LlmError, selectLlm } from "../../../src/adapters/llm.js";
+import { LlmError, selectLlm } from "../../../src/adapters/llm.js";
 import type { Claim } from "../../../src/domain/types.js";
 import { parseClaim } from "../../../src/domain/validators.js";
 import { IpGuardRepo } from "../../../src/storage/ip_guard.repo.js";
@@ -143,16 +143,21 @@ describe("query_career, model answer", () => {
 				secret("clm_x_token", "permissioned", "tokenword"),
 				secret("clm_x_conf", "confidential", "confword"),
 				secret("clm_x_priv", "private", "privword"),
+				secret("clm_x_unknown", "public", "unknownword"),
 			],
 		});
+		// Simulate a row stored with a visibility value this version cannot interpret.
+		server.db
+			.prepare("UPDATE claims SET visibility = ?, body = json_set(body, '$.visibility', ?) WHERE claim_id = ?")
+			.run("unknown", "unknown", "clm_x_unknown");
 		const { token } = server.issueToken();
 		const question = "Tell me about Stripe, tokenless secrets and pay";
 		for (const [reader, hidden] of [
 			[
 				undefined,
-				["tokenword", "confword", "privword", "Bob Müller", "165000", "financial reporting"],
+				["tokenword", "confword", "privword", "unknownword", "Bob Müller", "165000", "financial reporting"],
 			],
-			[token, ["confword", "privword", "165000"]],
+			[token, ["confword", "privword", "unknownword", "165000"]],
 		] as const) {
 			await ask(server, reader, question);
 			const prompt = llm.prompts.answer.at(-1)!;
@@ -252,6 +257,7 @@ describe("query_career, model answer", () => {
 		auth: { authenticated: false, token_id: null },
 		requestId: "req_test",
 		ip: "192.0.2.1",
+		now: Date.now,
 		answers: {
 			llm,
 			take: (ip) => server.ipGuard.takeAnswer(ip),
@@ -270,7 +276,7 @@ describe("query_career, model answer", () => {
 				seen = signal;
 				signal?.addEventListener("abort", () => reject(signal.reason));
 			});
-		const result: any = await handleQueryCareer(context(server, { timeoutMs: 30 }), {
+		const result = await handleQueryCareer(context(server, { timeoutMs: 30 }), {
 			information_needed: QUESTION,
 		});
 		expect(result.selection).toEqual({ by: "keywords", reason: "timeout" });
@@ -293,14 +299,15 @@ describe("query_career, model answer", () => {
 		vi.stubEnv("ANTHROPIC_BASE_URL", `http://127.0.0.1:${(api.address() as AddressInfo).port}`);
 		try {
 			const server = await serve();
-			const real = selectLlm({ ANTHROPIC_API_KEY: "test", LLM_MODEL: "model-a" }) as Llm;
-			const result: any = await handleQueryCareer(context(server, { llm: real, timeoutMs: 1500 }), {
+			const real = selectLlm({ apiKey: "test", model: "model-a" }, { now: Date.now, log: () => {} });
+			const result = await handleQueryCareer(context(server, { llm: real, timeoutMs: 1500 }), {
 				information_needed: QUESTION,
 			});
 			expect(result.selection).toEqual({ by: "keywords", reason: "timeout" });
 			expect(requests).toBe(1);
 		} finally {
-			await new Promise((r) => api.close(r));
+			api.closeAllConnections();
+			await new Promise<void>((resolve) => api.close(() => resolve()));
 		}
 	});
 
@@ -351,11 +358,9 @@ describe("query_career, model answer", () => {
 		const restarted = new IpGuardRepo(server.db, {
 			matches_per_day: 9,
 			questions_per_day: 9,
-			matches_total: 9,
-			questions_total: 9,
-			answers_total: 1,
-			ban_after_violations: 9,
-			ban_hours: 1,
+			matches_per_day_total: 9,
+			questions_per_day_total: 9,
+			answers_per_day_total: 1,
 		});
 		expect(restarted.takeAnswer("192.0.2.2", noon + day - 1)).toBe(false);
 		expect(restarted.takeAnswer("192.0.2.2", noon + day)).toBe(true);

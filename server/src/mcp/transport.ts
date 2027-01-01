@@ -15,6 +15,7 @@ import type { ClaimsRepo } from "../storage/claims.repo.js";
 import type { IpGuardRepo } from "../storage/ip_guard.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
 import type { TokensRepo } from "../storage/tokens.repo.js";
+import type { AnswerWriter } from "../tools/career_answer.js";
 import type { RequestAuth, ToolContext } from "../tools/context.js";
 import { handleGetClaim } from "../tools/get_claim.js";
 import { handleListClaims } from "../tools/list_claims.js";
@@ -47,7 +48,7 @@ const TOOLS = [
 	{
 		name: "query_career",
 		description:
-			"Keyword search over the stored claims, without a model. Returns the stored claims whose text holds at least one word of information_needed as a whole word, best match first. A word that names a claim type, or its plural (project, projects, education, talks), also matches every claim of that type. A returned claim is a word match, not a judgement that it answers the question. An empty list means that no word matched, not that the person lacks the experience; visible_claims_by_type then says how many claims of each type you can read with list_claims and its type argument. The server writes no summary and no derived claim. Function words of English are ignored, so a question in another language also matches on its function words.",
+			"Answers a question about this person's career. selection.by says how. \"model\": a model wrote the first claim (attestation level derived) from the stored claims that follow it and that derived_from names; read those to check it, because the server cannot prove that the text is faithful to them. \"keywords\": no model answer, and selection.reason says why (off, no_claims, daily_total, timeout, model_error, no_answer). The result is then a keyword search: the stored claims whose text holds at least one word of information_needed as a whole word, best match first. A word that names a claim type, or its plural (project, projects, education, talks), also matches every claim of that type. Such a claim is a word match, not a judgement that it answers the question. An empty list means that no word matched, not that the person lacks the experience; visible_claims_by_type then says how many claims of each type you can read with list_claims and its type argument. Function words of English are ignored in the keyword search, so a question in another language also matches on its function words. max_claims counts the derived claim too.",
 		inputSchema: {
 			type: "object",
 			properties: {
@@ -114,6 +115,7 @@ export interface McpRouteDeps {
 	now: () => number;
 	log: (line: { event: string } & Record<string, unknown>) => void;
 	version: string;
+	answers?: AnswerWriter;
 }
 
 // A fixed window per key, in memory: a restart gives every key a new window, and no more. What has
@@ -301,9 +303,10 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 		const auth: RequestAuth =
 			authResult instanceof CairnError ? { authenticated: false, token_id: null } : authResult;
 
+		const ip = clientIp(c, deps.clientIpHeader);
 		// Every request for claim data counts: per token, or per address for a caller without one.
 		if (returnsClaimData(payload)) {
-			const rateKey = auth.token_id ?? `anon:${clientIp(c, deps.clientIpHeader)}`;
+			const rateKey = auth.token_id ?? `anon:${ip}`;
 			const check = limiter.check(rateKey, deps.now());
 			if (!check.ok) {
 				return c.json(
@@ -319,7 +322,7 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 		}
 
 		try {
-			const result = await dispatch(dispatchDeps, payload, auth, c.get("requestId"));
+			const result = await dispatch(dispatchDeps, payload, auth, c.get("requestId"), ip);
 			return c.json({ jsonrpc: "2.0", id, result }, 200);
 		} catch (err) {
 			if (err instanceof CairnError) {
@@ -371,6 +374,7 @@ async function dispatch(
 	payload: RpcMessage,
 	auth: RequestAuth,
 	requestId: string,
+	ip: string,
 ): Promise<unknown> {
 	const method = payload.method;
 
@@ -398,6 +402,9 @@ async function dispatch(
 		audit: auth.token_id ? deps.audit : SILENT_AUDIT,
 		auth,
 		requestId,
+		ip,
+		answers: deps.answers,
+		now: deps.now,
 	};
 
 	if (method === "tools/call") {

@@ -155,6 +155,7 @@ export const SETTINGS = z.object({
 	IP_QUESTIONS_PER_DAY: whole(100, 0),
 	MATCHES_PER_DAY_TOTAL: whole(50, 0),
 	QUESTIONS_PER_DAY_TOTAL: whole(250, 0),
+	QUERY_ANSWERS_PER_DAY_TOTAL: whole(250, 0),
 	MATCH_RETENTION_DAYS: whole(90, 1),
 	MATCH_MAX_DB_MB: whole(500, 1),
 	MCP_PUBLIC: flag(true),
@@ -229,6 +230,7 @@ export interface Config {
 		// Over all addresses: what bounds the bill of the model.
 		matches_per_day_total: number;
 		questions_per_day_total: number;
+		answers_per_day_total: number;
 	};
 	matchRetentionDays: number;
 	matchMaxDbBytes: number;
@@ -269,6 +271,7 @@ export function loadConfig(env: Env = process.env): Config {
 			questions_per_day: s.IP_QUESTIONS_PER_DAY,
 			matches_per_day_total: s.MATCHES_PER_DAY_TOTAL,
 			questions_per_day_total: s.QUESTIONS_PER_DAY_TOTAL,
+			answers_per_day_total: s.QUERY_ANSWERS_PER_DAY_TOTAL,
 		},
 		matchRetentionDays: s.MATCH_RETENTION_DAYS,
 		matchMaxDbBytes: s.MATCH_MAX_DB_MB * 1024 ** 2,

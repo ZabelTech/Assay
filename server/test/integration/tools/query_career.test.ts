@@ -31,6 +31,9 @@ const EMPLOYMENT = permissionedEmploymentClaim.claim_id;
 const ENDORSEMENT = emailAttestedEndorsement.claim_id;
 const COMPENSATION = privateCompensationClaim.claim_id;
 
+// These servers have no model. The model answer has its own file, career_answer.test.ts.
+const OFF = { by: "keywords", reason: "off" };
+
 describe("§10.1.1 query_career", () => {
 	let server: TestServer;
 	let token: string;
@@ -40,10 +43,11 @@ describe("§10.1.1 query_career", () => {
 	});
 	afterEach(() => server.close());
 
-	it("returns only a list of claims, no answer, summary or confidence", async () => {
+	it("returns claims and the selection method", async () => {
 		// WHY: §10.1.1 - all output is claim-shaped, so that an agent applies the attestation rules to it.
 		const res = await callQuery(server, { information_needed: "React Native shipping" });
-		expect(Object.keys(res.body.result)).toEqual(["claims"]);
+		expect(Object.keys(res.body.result)).toEqual(["claims", "selection"]);
+		expect(res.body.result.selection).toEqual(OFF);
 		expect(ids(res)).toEqual([PROJECT_1, PROJECT_2]);
 	});
 
@@ -151,17 +155,22 @@ describe("§10.1.1 query_career", () => {
 		// WHY: an agent reports a bare empty list as "she has none", which harms the candidate. The
 		// counts must be those of this caller: a count of hidden claims would reveal that they exist.
 		const open = (await callQuery(server, { information_needed: "kubernetes" })).body.result;
-		expect(open).toEqual({ claims: [], visible_claims_by_type: { identity: 1, project: 2 } });
+		expect(open).toEqual({
+			claims: [],
+			visible_claims_by_type: { identity: 1, project: 2 },
+			selection: OFF,
+		});
 		const held = (await callQuery(server, { information_needed: "kubernetes" }, token)).body.result;
 		expect(held).toEqual({
 			claims: [],
 			visible_claims_by_type: { employment: 1, endorsement: 1, identity: 1, project: 2 },
+			selection: OFF,
 		});
 		const words = (await callQuery(server, { information_needed: "What of the?" })).body.result;
 		expect(words).toEqual(open);
-		// A question that matches gets claims and nothing beside them.
+		// A keyword match omits the claim counts.
 		const hit = (await callQuery(server, { information_needed: "Stripe" }, token)).body.result;
-		expect(Object.keys(hit)).toEqual(["claims"]);
+		expect(Object.keys(hit)).toEqual(["claims", "selection"]);
 	});
 
 	it("matches a skill of two letters", async () => {
@@ -288,13 +297,26 @@ describe("§10.1.1 query_career", () => {
 		}
 	});
 
-	it("describes itself as keyword search and points to list_claims", async () => {
-		// WHY: the description is all an agent knows about the tool. It must not promise an answer.
+	it("describes both ways of answering and points to list_claims", async () => {
+		// WHY: the description is all an agent knows about the tool. It must say who wrote the text, that
+		// nobody can prove it faithful, and what a keyword result is worth.
 		const listed = await server.request({ method: "tools/list" });
 		const description: string = listed.body.result.tools.find(
 			(t: any) => t.name === "query_career",
 		).description;
 		expect(description).toMatch(/keyword/i);
+		expect(description).toMatch(/a model wrote the first claim/i);
+		expect(description).toMatch(/cannot prove/i);
+		for (const reason of [
+			"off",
+			"no_claims",
+			"daily_total",
+			"timeout",
+			"model_error",
+			"no_answer",
+		]) {
+			expect(description).toContain(reason);
+		}
 		expect(description).toMatch(/word match, not a judgement/i);
 		expect(description).toMatch(/empty list means/i);
 		// The function-word list is English. An agent that asks in another language must be told.
