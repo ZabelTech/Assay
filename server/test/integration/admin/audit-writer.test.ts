@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { OPEN_ADMIN_ROUTES } from "../../../src/admin/routes.js";
 import { adminTokenId } from "../../../src/storage/admin_tokens.repo.js";
+import { confirmLastLink, lastLink, open, readForm, submit } from "../../helpers/confirm.js";
 import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 const ADDRESS = "203.0.113.7";
@@ -107,8 +108,7 @@ describe("admin audit writer", () => {
 			"/admin/api/subject/change-email",
 			json("POST", { new_email: "new@example.com" }),
 		);
-		const change = /challenge=([\w-]+)/.exec(server.outbox().at(-1)?.body ?? "")?.[1] as string;
-		await server.rawFetch(`/admin/api/subject/verify/complete?challenge=${change}`, {});
+		await confirmLastLink(server);
 		expect(rows().map((r) => [r.action, r.target])).toEqual([
 			["claim.create", claim.claim_id],
 			["claim.update", claim.claim_id],
@@ -191,17 +191,17 @@ describe("admin audit writer", () => {
 	describe("completion by mailed link (no token)", () => {
 		it("records a completed verification without an address, and nothing for a wrong challenge", async () => {
 			await server.adminFetch("/admin/api/subject/verify/start", json("POST", {}));
-			const challenge = /challenge=([\w-]+)/.exec(
-				server.outbox().at(-1)?.body ?? "",
-			)?.[1] as string;
+			const link = lastLink(server);
+			const form = await readForm(link, await open(server, link));
+			const reader = { "x-test-client": ADDRESS };
 			const before = rows().length;
-			await server.rawFetch("/admin/api/subject/verify/complete?challenge=wrong", {
-				headers: { "x-test-client": ADDRESS },
+			const wrong = await submit(server, form, {
+				fields: { challenge: "wrong" },
+				headers: reader,
 			});
+			expect(wrong.status).toBe(400);
 			expect(rows().length).toBe(before);
-			await server.rawFetch(`/admin/api/subject/verify/complete?challenge=${challenge}`, {
-				headers: { "x-test-client": ADDRESS },
-			});
+			expect((await submit(server, form, { headers: reader })).status).toBe(200);
 			expect(rows().slice(before)).toEqual([
 				{
 					timestamp: expect.any(String),
@@ -216,7 +216,7 @@ describe("admin audit writer", () => {
 			// WHY: this POST is open. A fallback row for it would let anybody fill a table that has no bound.
 			for (let i = 0; i < 3; i++) {
 				const res = await server.rawFetch(
-					"/admin/api/subject/verify/complete",
+					"/verify/subject",
 					json("POST", { email: server.subject, code: "000000" }),
 				);
 				expect(res.status).toBe(400);
@@ -240,14 +240,7 @@ describe("admin audit writer", () => {
 				"/admin/api/subject/change-email",
 				json("POST", { new_email: "new@example.com" }),
 			);
-			const challenge = /challenge=([\w-]+)/.exec(
-				server.outbox().at(-1)?.body ?? "",
-			)?.[1] as string;
-			const res = await server.rawFetch(
-				`/admin/api/subject/verify/complete?challenge=${challenge}`,
-				{},
-			);
-			expect(res.status).toBe(200);
+			expect((await confirmLastLink(server)).status).toBe(200);
 			expect(rows().at(-1)).toEqual({
 				timestamp: expect.any(String),
 				action: "subject.change",
@@ -272,18 +265,11 @@ describe("admin audit writer", () => {
 				"/admin/api/subject/change-email",
 				json("POST", { new_email: "new@example.com" }),
 			);
-			const challenge = /challenge=([\w-]+)/.exec(
-				server.outbox().at(-1)?.body ?? "",
-			)?.[1] as string;
 			// A real failure of the write, not a spy: the suite runs on real storage.
 			server.db.exec(
 				"CREATE TRIGGER audit_fails BEFORE INSERT ON admin_audit BEGIN SELECT RAISE(ABORT, 'disk full'); END",
 			);
-			const res = await server.rawFetch(
-				`/admin/api/subject/verify/complete?challenge=${challenge}`,
-				{},
-			);
-			expect(res.status).toBe(500);
+			expect((await confirmLastLink(server)).status).toBe(500);
 			expect(server.subjects.currentSubject()).toBe(server.subject);
 			expect(server.claims.list().map((c) => c.subject)).toEqual([server.subject]);
 		});

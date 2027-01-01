@@ -6,6 +6,7 @@
 // -> solicits an endorsement -> issues a token -> reads the claim over MCP with it ->
 // lists tokens -> revokes the token -> reads the audit log.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { confirmLastLink } from "../../helpers/confirm.js";
 import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 function extractChallenge(body: string): string {
@@ -39,17 +40,13 @@ describe("#7 end-to-end acceptance", () => {
 		});
 		expect(preToken.status).toBe(412); // precondition_failed_verification
 
-		// 2. Verification: start → consume challenge → complete.
+		// 2. Verification: start → open the mailed link → press the button.
 		await server.adminFetch("/admin/api/subject/verify/start", {
 			method: "POST",
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify({ email: server.subject, method: "click_through_link" }),
 		});
-		const challenge = extractChallenge(server.outbox()[0]!.body);
-		const verifyRes = await server.rawFetch(
-			`/admin/api/subject/verify/complete?challenge=${challenge}`,
-		);
-		expect(verifyRes.status).toBe(200);
+		expect((await confirmLastLink(server)).status).toBe(200);
 
 		// 3. Direct authoring.
 		const directRes = await server.adminFetch("/admin/api/claims", {

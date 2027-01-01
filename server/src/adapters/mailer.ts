@@ -1,6 +1,7 @@
 // Mailer adapter. The server sends through SmtpMailer, or has no mailer at all.
 import nodemailer, { type Transporter } from "nodemailer";
 import { parseEmail } from "../domain/address.js";
+import { CairnError } from "../domain/errors.js";
 
 export interface CapturedEmail {
 	to: string;
@@ -10,6 +11,15 @@ export interface CapturedEmail {
 
 export interface Mailer {
 	send(email: CapturedEmail): Promise<void>;
+}
+
+// A route that sends mail calls this first, before it reads or changes anything. Without mail
+// settings nobody would get the mail, so the caller must not hear that one is on its way.
+export function requireMailer(mailer: Mailer | undefined): Mailer {
+	if (!mailer) {
+		throw new CairnError("mail_unavailable", "mail is not configured on this server");
+	}
+	return mailer;
 }
 
 // Header-injection defence. `to` and `subject` are emitted as RFC 5322 headers;

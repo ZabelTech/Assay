@@ -13,8 +13,8 @@ import { runCli } from "../../src/cli/index.js";
 import { loadConfig } from "../../src/config.js";
 import type { Claim } from "../../src/domain/types.js";
 import { parseClaim } from "../../src/domain/validators.js";
-import { SubjectRepo } from "../../src/storage/subject.repo.js";
 import { emailAttestedEndorsement } from "../fixtures/claims.js";
+import { confirmLastLink } from "../helpers/confirm.js";
 import { type TestServer, buildTestServer } from "../helpers/server.js";
 
 const JSON_HEADERS = { "content-type": "application/json" };
@@ -451,30 +451,18 @@ describe("every way to write a claim", () => {
 	});
 
 	describe("change of the subject address", () => {
-		const changeAndConfirm = async (new_email: string) => {
-			await post("/admin/api/subject/change-email", { new_email });
-			const challenge = s
-				.outbox()
-				.at(-1)!
-				.body.match(/challenge=([A-Za-z0-9_-]+)/)![1];
-			return s.rawFetch(`/admin/api/subject/verify/complete?challenge=${challenge}`);
-		};
-
 		it("rewrites the claims of the candidate", async () => {
 			s.claims.insert(full(good));
-			expect((await changeAndConfirm("alice@new.example")).status).toBe(200);
+			await post("/admin/api/subject/change-email", { new_email: "alice@new.example" });
+			expect((await confirmLastLink(s)).status).toBe(200);
 			expect(s.claims.get("clm_row")?.subject).toBe("alice@new.example");
 		});
 
 		it("answers 400 for a new address that is no address and leaves the claims as they were", async () => {
-			// The mail guard refuses such a recipient, so change-email cannot mail this link. The row makes it
-			// in the repository, because the rule under test is the one of the claim write.
+			// No claim can carry such a subject, so the route refuses it before a link is mailed.
 			s.claims.insert(full(good));
-			const { challenge } = new SubjectRepo(s.db).createChallenge(
-				"not an address",
-				"click_through_link",
-			);
-			await refused(await s.rawFetch(`/admin/api/subject/verify/complete?challenge=${challenge}`));
+			await refused(await post("/admin/api/subject/change-email", { new_email: "not an address" }));
+			expect(s.outbox()).toEqual([]);
 			expect(s.claims.get("clm_row")?.subject).toBe("alice@example.com");
 		});
 	});

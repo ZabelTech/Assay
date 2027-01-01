@@ -95,8 +95,9 @@ export class ClaimsRepo {
 		return info.changes > 0;
 	}
 
-	rewriteSelfAttestedSubject(oldEmail: string, newEmail: string): number {
+	rewriteSelfAttestedSubject(oldEmail: string, newEmail: string, now = Date.now()): number {
 		// #7 change-email cascade: `self_attested` claim subjects are rewritten atomically.
+		// A reader that asks for changes since a date must see them, so `updated_at` moves too.
 		// Returns the number of claims rewritten.
 		// `email_attested` claims are bound to the subject at endorsement time (§4) and
 		// must be removed via deleteByAttestationLevel("email_attested") instead.
@@ -108,10 +109,21 @@ export class ClaimsRepo {
 				const claims = rows
 					.map((row) => JSON.parse(row.body) as Claim)
 					.filter((claim) => claim.attestation.level === "self_attested");
-				for (const claim of claims) this.insert({ ...claim, subject: newEmail });
+				const updated_at = new Date(now).toISOString();
+				for (const claim of claims) this.insert({ ...claim, subject: newEmail, updated_at });
 				return claims.length;
 			})
 			.immediate();
+	}
+
+	// How many claims deleteByAttestationLevel would remove.
+	countByAttestationLevel(level: "self_attested" | "email_attested" | "derived"): number {
+		const row = this.db
+			.prepare(
+				`SELECT COUNT(*) AS n FROM claims WHERE json_extract(body, '$.attestation.level') = ?`,
+			)
+			.get(level) as { n: number };
+		return row.n;
 	}
 
 	deleteByAttestationLevel(level: "self_attested" | "email_attested" | "derived"): number {

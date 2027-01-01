@@ -1,5 +1,5 @@
 // #7 admin routes — mounted at /admin/api/*, closed by default: one gate asks for the admin bearer
-// on every path except the completion endpoints in OPEN_ADMIN_ROUTES.
+// on every path except the completion endpoint in OPEN_ADMIN_ROUTES.
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { routePath } from "hono/route";
@@ -48,8 +48,6 @@ const MAIL_OFF: Mailer = {
 // /admin/api/ needs the admin token, including routes added later. The reason for each entry
 // stands in server/test/integration/admin/gate.test.ts and must be added there too.
 export const OPEN_ADMIN_ROUTES: ReadonlySet<string> = new Set([
-	"GET /admin/api/subject/verify/complete",
-	"POST /admin/api/subject/verify/complete",
 	"GET /admin/api/endorsement/complete",
 ]);
 
@@ -115,7 +113,7 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 		});
 	});
 
-	mountAdminSubjectRoutes(app, mailDeps);
+	mountAdminSubjectRoutes(app, deps);
 	mountAdminClaimRoutes(app, deps);
 	mountAdminEndorsementRoutes(app, mailDeps);
 	mountAdminTokenRoutes(app, deps);
