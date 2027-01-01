@@ -94,10 +94,12 @@ function scanHtml(html: string): { text: string; jsonLd: string[] } {
 	return { text, jsonLd };
 }
 
-function strings(value: unknown): string[] {
-	if (typeof value === "string" || typeof value === "number") return [String(value)];
-	if (value === null || typeof value !== "object") return [];
-	return Object.entries(value).flatMap(([key, v]) => (key.startsWith("@") ? [] : strings(v)));
+// Collects into one list: joining a list per level would copy every string once for each level above it.
+function strings(value: unknown, found: string[] = []): string[] {
+	if (typeof value === "string" || typeof value === "number") found.push(String(value));
+	else if (value !== null && typeof value === "object")
+		for (const [key, v] of Object.entries(value)) if (!key.startsWith("@")) strings(v, found);
+	return found;
 }
 
 function findJobPosting(node: unknown): object | undefined {
