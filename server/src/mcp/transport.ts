@@ -101,7 +101,7 @@ export interface McpRouteDeps {
 	operatorType: "hosted" | "self_hosted" | "experimental";
 	claims: ClaimsRepo;
 	tokens: TokensRepo;
-	audit: AuditRepo;
+	audit: Pick<AuditRepo, "record">;
 	subjects: SubjectRepo;
 	rateLimit: { window_ms: number; max: number };
 	ipGuard: IpGuardRepo;
@@ -213,8 +213,25 @@ export function banCheck(
 	};
 }
 
+// Tells the operator once that the log is full. From then on each new row removes an old one, and a
+// line for each would bury the others.
+function reportingAudit(deps: McpRouteDeps): McpRouteDeps["audit"] {
+	let reported = false;
+	return {
+		record(entry) {
+			const rows = deps.audit.record(entry);
+			if (rows > 0 && !reported) {
+				reported = true;
+				deps.log({ event: "audit_rows_removed", rows });
+			}
+			return rows;
+		},
+	};
+}
+
 export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 	const limiter = new RateLimiter(deps.rateLimit.window_ms, deps.rateLimit.max);
+	const dispatchDeps = { ...deps, audit: reportingAudit(deps) };
 
 	// MCP transport: POST to /mcp, /mcp?t=, or /mcp/t/<token>
 	const mcpHandler = async (c: Context) => {
@@ -258,7 +275,7 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 		}
 
 		try {
-			const result = await dispatch(deps, payload, auth, c.get("requestId"));
+			const result = await dispatch(dispatchDeps, payload, auth, c.get("requestId"));
 			return c.json({ jsonrpc: "2.0", id: payload.id ?? null, result }, 200);
 		} catch (err) {
 			if (err instanceof CairnError) {

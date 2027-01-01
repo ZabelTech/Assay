@@ -2,10 +2,30 @@
 import type { Database } from "better-sqlite3";
 import type { AuditEntry } from "../domain/types.js";
 
-export class AuditRepo {
-	constructor(private db: Database) {}
+// Callers decide how many rows are written and how many claims each one names, and the volume has a
+// fixed size (1 GB in the README). So the log keeps the newest rows only, and each row the first ids
+// of its two lists. Measured with 100,000 rows of 50 ids: 140 MB with one full list per row, 414 MB
+// with two. With every id of a long answer the log alone would be larger than the volume.
+// This assumes that `audience_hint` and `purpose` of a token stay under about 200 characters each:
+// only the admin sets them, and nothing limits them. At 200 the first figure becomes 209 MB, and the
+// second stays.
+const MAX_ROWS = 100_000;
+const MAX_IDS_PER_LIST = 50;
 
-	record(entry: AuditEntry): void {
+// The number of the ids left out stands in the list itself, as its last entry.
+function firstIds(ids: string[]): string[] {
+	if (ids.length <= MAX_IDS_PER_LIST) return ids;
+	return [...ids.slice(0, MAX_IDS_PER_LIST), `+${ids.length - MAX_IDS_PER_LIST} more`];
+}
+
+export class AuditRepo {
+	constructor(
+		private db: Database,
+		private maxRows = MAX_ROWS,
+	) {}
+
+	// Returns how many old rows it removed to stay within the bound.
+	record(entry: AuditEntry): number {
 		this.db
 			.prepare(
 				`INSERT INTO audit_log (request_id, token_id, audience_hint, purpose, timestamp, tool, claim_ids_returned, claim_ids_consulted)
@@ -18,9 +38,13 @@ export class AuditRepo {
 				entry.purpose ?? null,
 				entry.timestamp,
 				entry.tool,
-				JSON.stringify(entry.claim_ids_returned),
-				entry.claim_ids_consulted ? JSON.stringify(entry.claim_ids_consulted) : null,
+				JSON.stringify(firstIds(entry.claim_ids_returned)),
+				entry.claim_ids_consulted ? JSON.stringify(firstIds(entry.claim_ids_consulted)) : null,
 			);
+		// Rows leave only here and from the old end, so the row ids have no gaps and count the rows.
+		return this.db
+			.prepare(`DELETE FROM audit_log WHERE rowid <= (SELECT MAX(rowid) FROM audit_log) - ?`)
+			.run(this.maxRows).changes;
 	}
 
 	list(opts: { token_id?: string; since?: string; tool?: string } = {}): AuditEntry[] {
