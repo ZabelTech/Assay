@@ -191,8 +191,8 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 				throw err;
 			}
 
-			const id = deps.matches.create(jobText, source);
 			deps.ipGuard.recordEvaluation(clientIp(c, deps.clientIpHeader));
+			const id = deps.matches.create(jobText, source);
 			handedOver.add(c);
 			// Takes longer than a proxy keeps an idle request open, so the page polls for the result.
 			void runEvaluation(llm, id, jobText).finally(() => {
