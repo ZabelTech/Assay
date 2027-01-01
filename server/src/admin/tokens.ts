@@ -1,23 +1,21 @@
 // #7 admin token API — issue / list / revoke. Issuance gated on subject verification.
 // List returns both active and revoked tokens (audit context). Default expiry 90 days,
-// caller-overridable up to MAX_EXPIRY_MS in the future.
+// caller-overridable within the one rule in storage/tokens.repo.ts.
+import type { Database } from "better-sqlite3";
 import type { Hono } from "hono";
 import { CairnError } from "../domain/errors.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
-import type { TokensRepo } from "../storage/tokens.repo.js";
+import { type TokensRepo, tokenExpiryError } from "../storage/tokens.repo.js";
 import { readJsonObject } from "./body.js";
 
 export interface AdminTokenDeps {
+	db: Database;
 	subjects: SubjectRepo;
 	tokens: TokensRepo;
 	now: () => number;
 }
 
 const NINETY_DAYS_MS = 90 * 86400_000;
-// A token expiring more than a year out is almost always a misconfiguration —
-// recipients should re-engage the candidate for fresh permission. Tightening the
-// upper bound also limits damage from a leaked token.
-export const MAX_EXPIRY_MS = 365 * 86400_000;
 
 export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
 	const requireVerifiedSubject = (): void => {
@@ -37,39 +35,22 @@ export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
 			audience_hint?: string;
 			purpose?: string;
 		};
-		const now = deps.now();
-		const defaultExpiry = new Date(now + NINETY_DAYS_MS).toISOString();
-		let expires_at = body.expires_at ?? defaultExpiry;
-		if (body.expires_at !== undefined) {
-			const ms = Date.parse(body.expires_at);
-			if (Number.isNaN(ms)) {
-				throw new CairnError("malformed_input", "expires_at must be an ISO 8601 timestamp");
+		for (const field of ["expires_at", "audience_hint", "purpose"] as const) {
+			if (body[field] !== undefined && typeof body[field] !== "string") {
+				throw new CairnError("malformed_input", `${field} must be a string`);
 			}
-			if (ms <= now) {
-				throw new CairnError("malformed_input", "expires_at must be in the future");
-			}
-			if (ms - now > MAX_EXPIRY_MS) {
-				throw new CairnError(
-					"malformed_input",
-					`expires_at must be within ${MAX_EXPIRY_MS / 86400_000} days`,
-				);
-			}
-			expires_at = body.expires_at;
 		}
-		const { token, token_id } = deps.tokens.issue({
-			expires_at,
-			audience_hint: body.audience_hint,
-			purpose: body.purpose,
-		});
-		c.var.audit({
-			action: "token.issue",
-			target: token_id,
-			details: {
-				expires_at,
-				audience_hint: body.audience_hint,
-				purpose: body.purpose,
-			},
-		});
+		const now = deps.now();
+		const expires_at = body.expires_at ?? new Date(now + NINETY_DAYS_MS).toISOString();
+		const problem = tokenExpiryError(Date.parse(expires_at), now);
+		if (problem) throw new CairnError("malformed_input", problem);
+		const opts = { expires_at, audience_hint: body.audience_hint, purpose: body.purpose };
+		// The audit row comes last: when it cannot be written, no token is issued.
+		const { token, token_id } = deps.db.transaction(() => {
+			const issued = deps.tokens.issue(opts, now);
+			c.var.audit({ action: "token.issue", target: issued.token_id, details: opts });
+			return issued;
+		})();
 		return c.json(
 			{
 				token,
@@ -87,12 +68,13 @@ export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
 	});
 
 	app.delete("/admin/api/tokens/:token_id", (c) => {
-		// Idempotent: revoking an unknown or already-revoked token still returns 204. The
-		// candidate is signalling "this token must not work"; the operation either succeeds
-		// or was already-succeeded.
 		const token_id = c.req.param("token_id");
-		deps.tokens.revoke(token_id);
-		c.var.audit({ action: "token.revoke", target: token_id });
+		// The audit row comes last: when it cannot be written, the token is not revoked.
+		deps.db.transaction(() => {
+			// "Revoked" for a mistyped id would leave the real token alive.
+			if (!deps.tokens.revoke(token_id)) throw new CairnError("claim_not_found", "token not found");
+			c.var.audit({ action: "token.revoke", target: token_id });
+		})();
 		return c.body(null, 204);
 	});
 }

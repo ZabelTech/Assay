@@ -136,7 +136,9 @@ describe("TokensRepo.check by token_hash", () => {
 				created_at: AT,
 			});
 		}
-		const { token, token_id } = repo.issue({ expires_at: "2999-01-01T00:00:00.000Z" });
+		const { token, token_id } = repo.issue({
+			expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+		});
 
 		const status = repo.check(token);
 		expect(status).toMatchObject({ kind: "valid", record: { token_id } });
@@ -408,15 +410,6 @@ const EMAIL = "mid@example.com";
 const OTHER_EMAILS = ["MID@example.com", "abc@example.com", "zed@example.com"];
 const ABSENT_EMAILS = ["%", "nil@example.com", "Mid@example.com"];
 
-const addChallenge = (challenge: string, email: string, code: string | null = null) =>
-	insert("subject_challenges", {
-		challenge,
-		email,
-		method: code === null ? "click_through_link" : "code_return",
-		code,
-		created_at: AT,
-	});
-
 describe("SubjectRepo.isVerified by email", () => {
 	it("answers for that address alone", () => {
 		const repo = new SubjectRepo(db);
@@ -429,57 +422,33 @@ describe("SubjectRepo.isVerified by email", () => {
 });
 
 describe("SubjectRepo.consumeChallenge", () => {
-	// Asks with every absent key, which must use up nothing, and then with the right one.
-	function expectOneConsumed(
-		absent: Parameters<SubjectRepo["consumeChallenge"]>[0][],
-		right: Parameters<SubjectRepo["consumeChallenge"]>[0],
-		expected: { challenge: string; email: string },
-	): void {
-		const repo = new SubjectRepo(db);
-		const before = byKey("subject_challenges", "challenge");
-		for (const opts of absent) {
-			expect(repo.consumeChallenge(opts), JSON.stringify(opts)).toBeUndefined();
+	beforeEach(() => {
+		for (const key of ROWS) {
+			insert("subject_challenges", {
+				challenge: key,
+				email: `${key}@example.com`,
+				method: "click_through_link",
+				created_at: AT,
+			});
 		}
-		expect(byKey("subject_challenges", "challenge")).toEqual(before);
-
-		expect(repo.consumeChallenge(right)?.email).toBe(expected.email);
-		expect(byKey("subject_challenges", "challenge")).toEqual({
-			...before,
-			[expected.challenge]: { ...(before[expected.challenge] as object), consumed: 1 },
-		});
-	}
+	});
 
 	it("by challenge uses up that challenge alone", () => {
-		for (const key of ROWS) addChallenge(key, `${key}@example.com`);
+		const repo = new SubjectRepo(db);
+		const before = tableRows(db);
+		for (const absent of ABSENT) expect(repo.consumeChallenge(absent), absent).toBeUndefined();
+		expect(tableRows(db)).toEqual(before);
 
-		expectOneConsumed(
-			ABSENT.map((challenge) => ({ challenge })),
-			{ challenge: KEY },
-			{ challenge: KEY, email: `${KEY}@example.com` },
+		expectOthersUntouched("subject_challenges", "challenge", () =>
+			expect(repo.consumeChallenge(KEY)).toEqual({ email: `${KEY}@example.com` }),
 		);
+		expect(byKey("subject_challenges", "challenge")[KEY]).toMatchObject({ consumed: 1 });
 	});
 
-	// The newest challenge is taken first, so the neighbours are newer than the one asked for.
-	it("by email uses up the challenge of that address alone", () => {
-		addChallenge("asked", EMAIL, "CODE");
-		for (const email of OTHER_EMAILS) addChallenge(`for ${email}`, email, "CODE");
-
-		expectOneConsumed(
-			ABSENT_EMAILS.map((email) => ({ email, code: "CODE" })),
-			{ email: EMAIL, code: "CODE" },
-			{ challenge: "asked", email: EMAIL },
-		);
-	});
-
-	it("by code uses up the challenge of that code alone", () => {
-		addChallenge("asked", EMAIL, KEY);
-		for (const code of OTHERS) addChallenge(`with ${code}`, EMAIL, code);
-
-		expectOneConsumed(
-			ABSENT.map((code) => ({ email: EMAIL, code })),
-			{ email: EMAIL, code: KEY },
-			{ challenge: "asked", email: EMAIL },
-		);
+	it("peekChallenge reads the address of that challenge alone", () => {
+		const repo = new SubjectRepo(db);
+		for (const absent of ABSENT) expect(repo.peekChallenge(absent), absent).toBeUndefined();
+		expect(repo.peekChallenge(KEY)).toBe(`${KEY}@example.com`);
 	});
 });
 

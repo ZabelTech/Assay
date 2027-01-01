@@ -11,68 +11,24 @@ describe("SubjectRepo.consumeChallenge — single-use guarantee", () => {
 		// the magic link must not re-verify the subject.
 		const db = openDatabase(":memory:");
 		const subjects = new SubjectRepo(db);
-		const { challenge } = subjects.createChallenge("alice@example.com", "click_through_link");
+		const challenge = subjects.createChallenge("alice@example.com");
 
-		const first = subjects.consumeChallenge({ challenge });
-		const second = subjects.consumeChallenge({ challenge });
+		const first = subjects.consumeChallenge(challenge);
+		const second = subjects.consumeChallenge(challenge);
 
-		expect(first).toEqual({ email: "alice@example.com", method: "click_through_link" });
+		expect(first).toEqual({ email: "alice@example.com" });
 		expect(second).toBeUndefined();
-		db.close();
-	});
-
-	it("returns undefined on the second consume via email+code", () => {
-		const db = openDatabase(":memory:");
-		const subjects = new SubjectRepo(db);
-		const { code } = subjects.createChallenge("alice@example.com", "code_return");
-		expect(code).toBeDefined();
-
-		const first = subjects.consumeChallenge({ email: "alice@example.com", code: code! });
-		const second = subjects.consumeChallenge({ email: "alice@example.com", code: code! });
-
-		expect(first?.email).toBe("alice@example.com");
-		expect(second).toBeUndefined();
-		db.close();
-	});
-});
-
-describe("SubjectRepo.consumeChallenge — a code belongs to one address", () => {
-	it("refuses the code of another address and leaves it usable for its own", () => {
-		// WHY: a code proves control of the mailbox it was sent to, and of no other. A wrong guess
-		// must not use it up either.
-		const db = openDatabase(":memory:");
-		const subjects = new SubjectRepo(db);
-		const { code } = subjects.createChallenge("alice@example.com", "code_return");
-
-		expect(
-			subjects.consumeChallenge({ email: "mallory@example.com", code: code! }),
-		).toBeUndefined();
-		expect(subjects.consumeChallenge({ email: "alice@example.com", code: code! })?.email).toBe(
-			"alice@example.com",
-		);
 		db.close();
 	});
 });
 
 describe("SubjectRepo challenges — only what was sent is accepted", () => {
-	it("refuses a wrong code for the right address", () => {
-		const db = openDatabase(":memory:");
-		const subjects = new SubjectRepo(db);
-		subjects.createChallenge("alice@example.com", "code_return");
-
-		// Codes are hexadecimal, so this one was never issued.
-		expect(
-			subjects.consumeChallenge({ email: "alice@example.com", code: "NOT-A-CODE" }),
-		).toBeUndefined();
-		db.close();
-	});
-
 	it("refuses a challenge token that was never issued", () => {
 		const db = openDatabase(":memory:");
 		const subjects = new SubjectRepo(db);
-		subjects.createChallenge("alice@example.com", "click_through_link");
+		subjects.createChallenge("alice@example.com");
 
-		expect(subjects.consumeChallenge({ challenge: "never-issued" })).toBeUndefined();
+		expect(subjects.consumeChallenge("never-issued")).toBeUndefined();
 		db.close();
 	});
 
@@ -81,9 +37,10 @@ describe("SubjectRepo challenges — only what was sent is accepted", () => {
 		const db = openDatabase(":memory:");
 		const subjects = new SubjectRepo(db);
 
-		expect(
-			subjects.createChallenge("alice@example.com", "click_through_link").code,
-		).toBeUndefined();
+		subjects.createChallenge("alice@example.com");
+		expect(db.prepare("SELECT method, code FROM subject_challenges").all()).toEqual([
+			{ method: "click_through_link", code: null },
+		]);
 		db.close();
 	});
 
@@ -97,6 +54,24 @@ describe("SubjectRepo challenges — only what was sent is accepted", () => {
 		});
 
 		expect(challenge).toMatch(/^[A-Za-z0-9_-]{22,}$/);
+		db.close();
+	});
+});
+
+describe("SubjectRepo.deleteOldLinkRows", () => {
+	it("keeps the row of a link for 24 hours plus 30 days, to the millisecond", () => {
+		// WHY: the row holds an address that can belong to somebody else, so it has a last day.
+		const db = openDatabase(":memory:");
+		const subjects = new SubjectRepo(db);
+		const mailed = Date.parse("2030-01-01T00:00:00.000Z");
+		const lastDay = mailed + 31 * 86_400_000;
+		subjects.createChallenge("alice@example.com", mailed);
+		const left = () => db.prepare("SELECT email FROM subject_challenges").all().length;
+
+		subjects.deleteOldLinkRows(lastDay - 1);
+		expect(left()).toBe(1);
+		subjects.deleteOldLinkRows(lastDay);
+		expect(left()).toBe(0);
 		db.close();
 	});
 });
