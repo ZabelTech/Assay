@@ -72,7 +72,7 @@ const TOOLS = [
 			properties: {
 				type: { type: "string" },
 				since: { type: "string" },
-				limit: { type: "number" },
+				limit: { type: "integer", minimum: 1, maximum: 500 },
 				cursor: { type: "string" },
 			},
 		},
@@ -82,7 +82,7 @@ const TOOLS = [
 		description: "Retrieve a single claim by id.",
 		inputSchema: {
 			type: "object",
-			properties: { claim_id: { type: "string" } },
+			properties: { claim_id: { type: "string", minLength: 1 } },
 			required: ["claim_id"],
 		},
 	},
