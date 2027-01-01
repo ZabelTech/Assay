@@ -9,6 +9,7 @@
 // - "Resend and change-email controls are exercised by the test"
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Claim } from "../../../src/domain/types.js";
+import { emailAttestedEndorsement } from "../../fixtures/claims.js";
 import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 function extractChallenge(body: string): string | undefined {
@@ -20,7 +21,10 @@ function selfAttestedClaim(claim_id: string, subject: string, type = "skill"): C
 		claim_id,
 		subject,
 		type,
-		value: { name: "test" },
+		value:
+			type === "employment"
+				? { employer: "Example", title: "Engineer", start_date: "2020", status: "current" }
+				: { name: "test" },
 		attestation: { level: "self_attested" },
 		visibility: "permissioned",
 		created_at: "2026-01-01T00:00:00Z",
@@ -29,27 +33,7 @@ function selfAttestedClaim(claim_id: string, subject: string, type = "skill"): C
 }
 
 function emailAttestedClaim(claim_id: string, subject: string): Claim {
-	return {
-		claim_id,
-		subject,
-		type: "endorsement",
-		value: { endorser_name: "Bob", text: "great" },
-		attestation: {
-			level: "email_attested",
-			endorser_email_domain: "acme.com",
-			verification: {
-				verification_id: "vfy_test",
-				verified_at: "2026-01-01T00:00:00Z",
-				verifier_url: "https://test.invalid",
-				verifier_is_subject_host: true,
-				challenge_method: "click_through_link",
-				payload_hash: "sha256:deadbeef",
-			},
-		},
-		visibility: "permissioned",
-		created_at: "2026-01-01T00:00:00Z",
-		updated_at: "2026-01-01T00:00:00Z",
-	} as Claim;
+	return { ...emailAttestedEndorsement, claim_id, subject };
 }
 
 describe("#7 admin subject lifecycle", () => {

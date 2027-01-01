@@ -4,30 +4,11 @@
 // claims; updates to `visibility` and other non-`value` fields are accepted".
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Claim } from "../../../src/domain/types.js";
+import { emailAttestedEndorsement } from "../../fixtures/claims.js";
 import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 function emailAttestedClaim(claim_id: string, subject: string): Claim {
-	return {
-		claim_id,
-		subject,
-		type: "endorsement",
-		value: { endorser_name: "Bob", text: "great" },
-		attestation: {
-			level: "email_attested",
-			endorser_email_domain: "acme.com",
-			verification: {
-				verification_id: "vfy_1",
-				verified_at: "2026-01-01T00:00:00Z",
-				verifier_url: "https://test.invalid",
-				verifier_is_subject_host: true,
-				challenge_method: "click_through_link",
-				payload_hash: "sha256:deadbeef",
-			},
-		},
-		visibility: "permissioned",
-		created_at: "2026-01-01T00:00:00Z",
-		updated_at: "2026-01-01T00:00:00Z",
-	} as Claim;
+	return { ...emailAttestedEndorsement, claim_id, subject };
 }
 
 describe("#7 admin claim CRUD", () => {
@@ -85,7 +66,7 @@ describe("#7 admin claim CRUD", () => {
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify({
 					type: "endorsement",
-					value: { endorser_name: "Bob", text: "great" },
+					value: { endorser_name: "Bob", summary: "great" },
 					attestation: { level: "email_attested" },
 				}),
 			});
@@ -193,7 +174,7 @@ describe("#7 admin claim CRUD", () => {
 			const res = await server.adminFetch(`/admin/api/claims/clm_email_1`, {
 				method: "PUT",
 				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ value: { endorser_name: "Eve", text: "forged" } }),
+				body: JSON.stringify({ value: { endorser_name: "Eve", summary: "forged" } }),
 			});
 			expect(res.status).toBe(409);
 			const body = (await res.json()) as { error: { code: number; data?: { symbol?: string } } };
@@ -216,7 +197,7 @@ describe("#7 admin claim CRUD", () => {
 			const after = server.claims.get("clm_email_2");
 			expect(after?.visibility).toBe("public");
 			// Integrity invariant: value untouched.
-			expect((after?.value as { text: string }).text).toBe("great");
+			expect(after?.value).toEqual(claim.value);
 		});
 
 		it("returns 404 for unknown claim_id", async () => {
