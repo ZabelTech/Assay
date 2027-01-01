@@ -4,20 +4,15 @@ import type { Hono } from "hono";
 import { writeCv } from "../domain/cv.js";
 import { CairnError } from "../domain/errors.js";
 import { filterByVisibility } from "../domain/visibility.js";
-import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
-import { requireAdmin } from "./auth.js";
 import { readJsonObject } from "./body.js";
 
 export interface AdminCvDeps {
-	adminTokens: AdminTokensRepo;
 	claims: ClaimsRepo;
 }
 
 export function mountAdminCvRoutes(app: Hono, deps: AdminCvDeps): void {
-	const admin = requireAdmin(deps.adminTokens);
-
-	app.post("/admin/api/cv/compose", admin, async (c) => {
+	app.post("/admin/api/cv/compose", async (c) => {
 		const { job_description } = await readJsonObject(c);
 		const jobText = typeof job_description === "string" ? job_description : "";
 		if (!jobText.trim()) throw new CairnError("malformed_input", "job_description required");

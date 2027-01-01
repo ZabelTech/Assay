@@ -6,15 +6,12 @@
 import type { Hono } from "hono";
 import type { Mailer } from "../adapters/mailer.js";
 import { CairnError } from "../domain/errors.js";
-import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
 import { handleEndorsementComplete, handleEndorsementStart } from "../verification/endorser.js";
-import { requireAdmin } from "./auth.js";
 import { readJsonObject } from "./body.js";
 
 export interface AdminEndorsementDeps {
-	adminTokens: AdminTokensRepo;
 	subjects: SubjectRepo;
 	claims: ClaimsRepo;
 	mailer: Mailer;
@@ -22,8 +19,6 @@ export interface AdminEndorsementDeps {
 }
 
 export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDeps): void {
-	const admin = requireAdmin(deps.adminTokens);
-
 	const requireVerifiedSubject = (): void => {
 		const current = deps.subjects.currentSubject();
 		if (!deps.subjects.isVerified(current)) {
@@ -34,7 +29,7 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
 		}
 	};
 
-	app.post("/admin/api/endorsement/solicit", admin, async (c) => {
+	app.post("/admin/api/endorsement/solicit", async (c) => {
 		requireVerifiedSubject();
 		const body = (await readJsonObject(c)) as {
 			endorser_email?: string;
@@ -45,10 +40,11 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
 		if (!result.ok) {
 			throw new CairnError("malformed_input", "endorser_email and value required");
 		}
+		c.var.audit({ action: "endorsement.solicit", target: result.solicitation_id });
 		return c.json(result, 202);
 	});
 
-	app.get("/admin/api/endorsement", admin, (c) => {
+	app.get("/admin/api/endorsement", (c) => {
 		const rows = deps.subjects.listEndorsementSolicitations();
 		return c.json({
 			solicitations: rows.map((r) => ({
@@ -61,7 +57,7 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
 		});
 	});
 
-	app.post("/admin/api/endorsement/:solicitation_id/resolicit", admin, async (c) => {
+	app.post("/admin/api/endorsement/:solicitation_id/resolicit", async (c) => {
 		const id = c.req.param("solicitation_id");
 		const sol = deps.subjects.findEndorsementSolicitation(id);
 		if (!sol) {
@@ -80,6 +76,7 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
 			subject: `Confirm endorsement for ${currentSubject} (reminder)`,
 			body: `Reminder: you have been asked to endorse ${currentSubject}.\n\nConfirm: ${link}\n`,
 		});
+		c.var.audit({ action: "endorsement.resolicit", target: id });
 		return c.json({ ok: true }, 202);
 	});
 
@@ -88,7 +85,8 @@ export function mountAdminEndorsementRoutes(app: Hono, deps: AdminEndorsementDep
 	app.get("/admin/api/endorsement/complete", (c) => {
 		const challenge = c.req.query("challenge");
 		const discloseLocal = c.req.query("disclose_local") === "1";
-		const ok = handleEndorsementComplete(deps, { challenge, discloseLocal });
-		return c.json({ ok }, ok ? 200 : 400);
+		const claim_id = handleEndorsementComplete(deps, { challenge, discloseLocal });
+		if (claim_id) c.var.audit({ action: "endorsement.complete", target: claim_id });
+		return c.json({ ok: Boolean(claim_id) }, claim_id ? 200 : 400);
 	});
 }
