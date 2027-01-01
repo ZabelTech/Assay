@@ -2,6 +2,7 @@
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { MAX_CHARS } from "../match/job_source.js";
 
 export interface PdfParser {
 	extractText(buffer: Buffer): Promise<string>;
@@ -11,6 +12,9 @@ export interface PdfLimits {
 	timeoutMs: number;
 	// Total memory of the parser process. Fits next to the server on the 512 MB machine in fly.toml.
 	memoryMb: number;
+	// Reading stops after the page on which the text gets longer than this. What is returned then is
+	// longer than the limit too, so a caller with the same limit refuses it and never takes it for whole.
+	maxChars?: number;
 }
 
 // Both scripts are inline, so that they run the same from dist, tsx and vitest.
@@ -18,7 +22,12 @@ const PARSE = `
 const { parentPort, workerData } = require("node:worker_threads");
 import(workerData.unpdf).then(async ({ extractText, getDocumentProxy }) => {
 	const pdf = await getDocumentProxy(new Uint8Array(workerData.pdf));
-	const { text } = await extractText(pdf, { mergePages: true });
+	let text = "";
+	for (let n = 1; n <= pdf.numPages && text.length <= workerData.maxChars; n++) {
+		const page = await extractText(pdf, { pages: [n], mergePages: true });
+		// Trimmed, so that blank space at the edges does not count as text.
+		text = (text + "\\n" + page.text).trim();
+	}
 	parentPort.postMessage(text);
 }).catch((err) => {
 	// A plain Error: PDF.js's own error classes lose their message on the way out of the worker.
@@ -30,11 +39,11 @@ import(workerData.unpdf).then(async ({ extractText, getDocumentProxy }) => {
 // The look every 5 ms is part of the limit: a file can inflate by many megabytes between two looks.
 const CHILD = `
 const { Worker } = require("node:worker_threads");
-const [unpdf, memoryMb] = process.argv.slice(1);
+const [unpdf, memoryMb, maxChars] = process.argv.slice(1);
 const chunks = [];
 process.stdin.on("data", (chunk) => chunks.push(chunk)).on("end", () => {
 	const finish = (code, stream, text) => stream.write(text, () => process.exit(code));
-	const workerData = { unpdf, pdf: Buffer.concat(chunks) };
+	const workerData = { unpdf, pdf: Buffer.concat(chunks), maxChars: Number(maxChars) };
 	// PDF.js prints warnings about the file. Kept apart, they get neither into the text nor the reason.
 	const options = { eval: true, workerData, stdout: true, stderr: true };
 	const worker = new Worker(${JSON.stringify(PARSE)}, options);
@@ -53,7 +62,9 @@ process.stdin.on("data", (chunk) => chunks.push(chunk)).on("end", () => {
 export class UnpdfParser implements PdfParser {
 	private last: Promise<unknown> = Promise.resolve();
 
-	constructor(private limits: PdfLimits = { timeoutMs: 15_000, memoryMb: 150 }) {}
+	constructor(
+		private limits: PdfLimits = { timeoutMs: 15_000, memoryMb: 150, maxChars: MAX_CHARS },
+	) {}
 
 	extractText(buffer: Buffer): Promise<string> {
 		const result = this.last.then(() => parseInChild(buffer, this.limits));
@@ -62,13 +73,20 @@ export class UnpdfParser implements PdfParser {
 	}
 }
 
-function parseInChild(pdf: Buffer, { timeoutMs, memoryMb }: PdfLimits): Promise<string> {
+function parseInChild(
+	pdf: Buffer,
+	{ timeoutMs, memoryMb, maxChars = Number.POSITIVE_INFINITY }: PdfLimits,
+): Promise<string> {
 	const unpdf = pathToFileURL(createRequire(import.meta.url).resolve("unpdf")).href;
 	return new Promise((resolve, reject) => {
-		const child = spawn(process.execPath, ["-e", CHILD, unpdf, String(memoryMb)], {
-			// The process reads strangers' files and needs no key or setting of the server.
-			env: {},
-		});
+		const child = spawn(
+			process.execPath,
+			["-e", CHILD, unpdf, String(memoryMb), String(maxChars)],
+			{
+				// The process reads strangers' files and needs no key or setting of the server.
+				env: {},
+			},
+		);
 		// First of all: a process that could not start has no streams, and an unheard error would end
 		// the server.
 		child.on("error", reject);

@@ -17,7 +17,7 @@ function inflatingPdf(megabytes: number): Promise<Buffer> {
 		const out: Buffer[] = [];
 		deflate.on("data", (chunk: Buffer) => out.push(chunk));
 		deflate.on("error", reject);
-		deflate.on("end", () => resolve(pdfOf(Buffer.concat(out), "/Filter/FlateDecode")));
+		deflate.on("end", () => resolve(pdfOf([Buffer.concat(out)], "/Filter/FlateDecode")));
 		const block = Buffer.alloc(MB, " ");
 		let written = 0;
 		const write = () => {
@@ -116,6 +116,20 @@ describe("PDF parser limits", () => {
 		await expect(new UnpdfParser().extractText(Buffer.from("not a pdf"))).rejects.toThrow(
 			/^InvalidPDFException: Invalid PDF structure\.$/,
 		);
+	});
+
+	it("stops reading only once the text is longer than the limit", async () => {
+		// WHY: a caller tells a text that was cut off by its length. One that ends at the limit or
+		// before it would pass for the whole file, and the visitor would get a result for half a job.
+		const read = (maxChars: number, ...pages: string[]) =>
+			new UnpdfParser({ timeoutMs: 15_000, memoryMb: 150, maxChars }).extractText(
+				pdfWith(...pages),
+			);
+		expect(await read(4, "first", "second", "third")).toBe("first");
+		// Exactly at the limit there may be more to come, and blank space does not count.
+		expect(await read(5, "first", "second", "third")).toBe("first\nsecond");
+		expect(await read(5, "first", "   ", "second")).toBe("first\nsecond");
+		expect(await read(18, "first", "second", "third")).toBe("first\nsecond\nthird");
 	});
 
 	it("leaves the server responsive while it parses", { timeout: 60_000 }, async () => {

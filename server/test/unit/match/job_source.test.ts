@@ -261,6 +261,25 @@ describe("PDF", () => {
 		await expect(jobTextFromPdf(pdfWith(""), new UnpdfParser())).rejects.toThrow("scan");
 	});
 
+	it("reads a file of the longest allowed text whole and calls one more character too long", async () => {
+		const page = "x".repeat(3_000); // 50 lines, so 3,049 characters with the breaks between them
+		const pages = (last: number) => [...Array(19).fill(page), "x".repeat(last)];
+		// 19 full pages and their breaks are 57,950 characters. The last page brings 2,050 or one more.
+		const text = await jobTextFromPdf(pdfWith(...pages(2_017)), new UnpdfParser());
+		expect(text).toHaveLength(60_000);
+		expect(text.replaceAll("\n", "")).toHaveLength(19 * 3_000 + 2_017);
+		await expect(jobTextFromPdf(pdfWith(...pages(2_018)), new UnpdfParser())).rejects.toThrow(
+			"too long",
+		);
+	});
+
+	it("tells the visitor that a very long file is too long", async () => {
+		// WHY: read whole, it needs more memory than the parser has, and "could not be read" helps nobody.
+		const pdf = pdfWith(...Array(1_000).fill("Senior Haskell engineer, remote. ".repeat(90)));
+		expect(pdf.length).toBeLessThan(5 * 1024 * 1024); // small enough to be uploaded
+		await expect(jobTextFromPdf(pdf, new UnpdfParser())).rejects.toThrow("too long");
+	});
+
 	it("logs why a PDF could not be read", async () => {
 		// WHY: on Node 20 the parser itself was broken, and the logs showed nothing.
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

@@ -4,7 +4,7 @@ import type { PublicFetch } from "../adapters/public_fetch.js";
 import { MatchError } from "./evaluate.js";
 
 const MIN_CHARS = 200;
-const MAX_CHARS = 60_000;
+export const MAX_CHARS = 60_000;
 
 export function jobTextFromPaste(text: string): string {
 	return checked(text, "This is too short for a job description. Please paste the whole text.");
