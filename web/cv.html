@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="robots" content="noindex">
+	<title>Assay: write a CV for one job</title>
+	<link rel="stylesheet" href="/style.css">
+	<script src="/cv.js" defer></script>
+</head>
+<body>
+	<header>
+		<a class="brand" href="/"><strong>Assay</strong><small>career as an endpoint</small></a>
+	</header>
+	<main>
+		<h1>A CV for one job.</h1>
+		<p class="lead">For the candidate. Paste a job description and get a plain-text CV from your own claims.</p>
+		<!-- No field has a name, so a submit without the script cannot put the token into the address. -->
+		<form id="compose" class="card">
+			<p class="request"><b>POST</b> /admin/api/cv/compose</p>
+			<p><label for="token">Admin token</label>
+			<input id="token" type="password" autocomplete="off" required></p>
+			<p><label for="jd">Job description</label>
+			<textarea id="jd" rows="10" required></textarea></p>
+			<button type="submit">Write the CV</button>
+			<p id="compose-error" class="error" role="alert"></p>
+			<p class="fine">The token stays in this page and is gone when you close or reload it. The CV uses your public and permissioned claims, so read it before you send it. No AI model is involved: a claim is included when it shares a word with the job description.</p>
+		</form>
+		<section id="output" hidden>
+			<h2><label for="cv">Your CV</label></h2>
+			<p><textarea id="cv" rows="24" readonly></textarea></p>
+			<button id="copy" type="button">Copy</button>
+			<p class="fine">Every entry comes from one of these claims: <span id="derived"></span></p>
+		</section>
+	</main>
+</body>
+</html>

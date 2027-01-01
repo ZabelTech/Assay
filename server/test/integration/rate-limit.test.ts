@@ -1,7 +1,7 @@
 // §12 — rate-limit unauthenticated query_career to mitigate scraping; emit -32009 with retry_after.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../helpers/server.js";
 import { defaultClaims } from "../fixtures/claims.js";
+import { type TestServer, buildTestServer } from "../helpers/server.js";
 
 describe("§12 rate limiting", () => {
 	let server: TestServer;

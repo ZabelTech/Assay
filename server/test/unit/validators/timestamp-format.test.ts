@@ -52,7 +52,7 @@ describe("timestamp validation", () => {
 					verifier_url: "https://example.com",
 					verifier_is_subject_host: true,
 					challenge_method: "click_through_link",
-					payload_hash: "sha256:" + "0".repeat(64),
+					payload_hash: `sha256:${"0".repeat(64)}`,
 				},
 			}),
 		).toThrow();
@@ -63,7 +63,7 @@ describe("timestamp validation", () => {
 			parseEvidence({
 				type: "document",
 				document_url: "https://example.com/doc.pdf",
-				content_hash: "sha256:" + "0".repeat(64),
+				content_hash: `sha256:${"0".repeat(64)}`,
 				media_type: "application/pdf",
 				uploaded_at: "not-a-timestamp",
 			}),

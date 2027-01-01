@@ -13,7 +13,10 @@ export interface MatchRecord {
 }
 
 // What the recruiter submitted. Pasted text is the match's job_text.
-export type JobSource = { kind: "pdf"; pdf: Buffer } | { kind: "url"; url: string } | { kind: "text" };
+export type JobSource =
+	| { kind: "pdf"; pdf: Buffer }
+	| { kind: "url"; url: string }
+	| { kind: "text" };
 
 export interface PublicMatch {
 	result: MatchResult;
@@ -33,10 +36,14 @@ export class MatchesRepo {
 		const match_id = randomBytes(16).toString("hex");
 		this.db.transaction(() => {
 			this.db
-				.prepare(`INSERT INTO matches (match_id, created_at, status, job_text) VALUES (?, ?, 'running', ?)`)
+				.prepare(
+					`INSERT INTO matches (match_id, created_at, status, job_text) VALUES (?, ?, 'running', ?)`,
+				)
 				.run(match_id, new Date().toISOString(), job_text);
 			this.db
-				.prepare(`INSERT INTO match_sources (match_id, public_id, kind, url, pdf) VALUES (?, ?, ?, ?, ?)`)
+				.prepare(
+					`INSERT INTO match_sources (match_id, public_id, kind, url, pdf) VALUES (?, ?, ?, ?, ?)`,
+				)
 				.run(
 					match_id,
 					randomBytes(16).toString("hex"),
@@ -54,7 +61,7 @@ export class MatchesRepo {
 				`SELECT result_json, messages_json, job_text, kind, url, pdf FROM match_sources JOIN matches USING (match_id)
 				 WHERE public_id = ? AND status = 'done'`,
 			)
-			.get(public_id) as 
+			.get(public_id) as
 			| (Omit<PublicMatch, "result" | "messages"> & { result_json: string; messages_json: string })
 			| undefined;
 		if (!row) return undefined;
@@ -64,7 +71,10 @@ export class MatchesRepo {
 
 	get(match_id: string): MatchRecord | undefined {
 		const row = this.db.prepare(`SELECT * FROM matches WHERE match_id = ?`).get(match_id) as
-			| (Omit<MatchRecord, "result" | "messages"> & { result_json: string | null; messages_json: string })
+			| (Omit<MatchRecord, "result" | "messages"> & {
+					result_json: string | null;
+					messages_json: string;
+			  })
 			| undefined;
 		if (!row) return undefined;
 		return {
@@ -95,7 +105,9 @@ export class MatchesRepo {
 	}
 
 	fail(match_id: string, error: string): void {
-		this.db.prepare(`UPDATE matches SET status = 'failed', error = ? WHERE match_id = ?`).run(error, match_id);
+		this.db
+			.prepare(`UPDATE matches SET status = 'failed', error = ? WHERE match_id = ?`)
+			.run(error, match_id);
 	}
 
 	// Appends inside SQLite, so two tabs asking at once don't overwrite each other.

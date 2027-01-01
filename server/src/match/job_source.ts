@@ -21,7 +21,11 @@ export async function jobTextFromPdf(pdf: Buffer, parser: PdfParser): Promise<st
 	return checked(text, "This PDF contains no readable text. It may be a scan.");
 }
 
-export async function jobTextFromUrl(url: string, fetchPage: PublicFetch, parser: PdfParser): Promise<string> {
+export async function jobTextFromUrl(
+	url: string,
+	fetchPage: PublicFetch,
+	parser: PdfParser,
+): Promise<string> {
 	let page: Awaited<ReturnType<PublicFetch>>;
 	try {
 		page = await fetchPage(url);
@@ -74,7 +78,8 @@ function scanHtml(html: string): { text: string; jsonLd: string[] } {
 		if (HIDDEN.has(name)) {
 			const end = lower.indexOf(`</${name}`, pos);
 			if (end < 0) break;
-			if (lower.slice(open, close).includes("application/ld+json")) jsonLd.push(html.slice(pos, end));
+			if (lower.slice(open, close).includes("application/ld+json"))
+				jsonLd.push(html.slice(pos, end));
 			pos = end;
 		}
 	}
@@ -105,7 +110,14 @@ function tidy(text: string): string {
 		.trim();
 }
 
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+const ENTITIES: Record<string, string> = {
+	amp: "&",
+	lt: "<",
+	gt: ">",
+	quot: '"',
+	apos: "'",
+	nbsp: " ",
+};
 
 function decodeEntities(text: string): string {
 	return text.replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (whole, name: string) => {

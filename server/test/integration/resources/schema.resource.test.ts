@@ -1,6 +1,6 @@
 // §10.2.2 — schema resource: returns the schema version and JSON-LD context.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../../helpers/server.js";
+import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 describe("§10.2.2 schema resource", () => {
 	let server: TestServer;

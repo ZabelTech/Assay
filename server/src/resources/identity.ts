@@ -1,10 +1,10 @@
 // §10.2.1 — identity resource.
-import { CairnError } from "../mcp/errors.js";
-import type { BuildAppDeps } from "../mcp/transport.js";
-import { type AuthState, filterByVisibility } from "../domain/visibility.js";
+import { CairnError } from "../domain/errors.js";
+import { filterByVisibility } from "../domain/visibility.js";
+import type { ToolContext } from "../tools/context.js";
 
-export function readIdentityResource(deps: BuildAppDeps, auth: AuthState) {
-	const claim = filterByVisibility(deps.claims.list({ type: "identity" }), auth)[0];
+export function readIdentityResource(ctx: ToolContext) {
+	const claim = filterByVisibility(ctx.claims.list({ type: "identity" }), ctx.auth)[0];
 	if (!claim) {
 		throw new CairnError("malformed_input", "no identity claim published");
 	}
