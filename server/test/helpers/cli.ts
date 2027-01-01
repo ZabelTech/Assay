@@ -1,7 +1,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll } from "vitest";
 import { type CliDeps, runCli } from "../../src/cli/index.js";
 import { loadConfig } from "../../src/config.js";
 
@@ -35,10 +34,10 @@ export function callCli(
 
 export function cliFiles() {
 	const dir = mkdtempSync(join(tmpdir(), "assay-cli-"));
-	afterAll(() => rmSync(dir, { recursive: true, force: true }));
 	let count = 0;
 	return {
 		dir,
+		cleanup: () => rmSync(dir, { recursive: true, force: true }),
 		file(content: unknown): string {
 			const path = join(dir, `${++count}.json`);
 			writeFileSync(path, JSON.stringify(content));

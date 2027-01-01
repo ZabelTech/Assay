@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import BetterSqlite, { type Database } from "better-sqlite3";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../../../src/config.js";
 import { ClaimsRepo } from "../../../src/storage/claims.repo.js";
 import { openDatabase } from "../../../src/storage/db.js";
@@ -8,7 +8,8 @@ import { emailAttestedEndorsement } from "../../fixtures/claims.js";
 import { CLI_NOW, callCli, cliFiles } from "../../helpers/cli.js";
 import { tableRows } from "../../helpers/schema.js";
 
-const { dir, file } = cliFiles();
+const { cleanup, dir, file } = cliFiles();
+afterAll(cleanup);
 const skill = { type: "skill", value: { name: "Go" }, visibility: "public" };
 const wording = "Has set up a critical internal system from the ground up";
 const narrative = {

@@ -7,7 +7,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../../src/config.js";
 import type { Claim } from "../../src/domain/types.js";
 import { parseClaim } from "../../src/domain/validators.js";
@@ -179,7 +179,8 @@ const invalid = (claim: Claim): string | undefined => {
 
 describe("every way to write a claim", () => {
 	let s: TestServer;
-	const { file } = cliFiles();
+	const { cleanup, file } = cliFiles();
+	afterAll(cleanup);
 	const cli = (...argv: string[]) =>
 		callCli(argv, {
 			db: s.db,

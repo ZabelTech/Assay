@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Database } from "better-sqlite3";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, expect, it } from "vitest";
 import { loadConfig } from "../../../src/config.js";
 import { openDatabase } from "../../../src/storage/db.js";
 import { SubjectRepo } from "../../../src/storage/subject.repo.js";
@@ -9,7 +9,8 @@ import { CLI_NOW, callCli, cliFiles } from "../../helpers/cli.js";
 import { tableRows } from "../../helpers/schema.js";
 import { buildTestServer } from "../../helpers/server.js";
 
-const { dir } = cliFiles();
+const { cleanup, dir } = cliFiles();
+afterAll(cleanup);
 const alice = "alice@example.com";
 let db: Database;
 let subjects: SubjectRepo;

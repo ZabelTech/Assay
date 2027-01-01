@@ -1,6 +1,6 @@
 // The claim and ban commands the career-intake skill and the operator drive.
 import type { Database } from "better-sqlite3";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../../../src/config.js";
 import { normalizeIp } from "../../../src/mcp/client_ip.js";
 import { ClaimsRepo } from "../../../src/storage/claims.repo.js";
@@ -9,7 +9,8 @@ import { IpGuardRepo } from "../../../src/storage/ip_guard.repo.js";
 
 import { CLI_NOW, callCli, cliFiles } from "../../helpers/cli.js";
 
-const { file } = cliFiles();
+const { cleanup, file } = cliFiles();
+afterAll(cleanup);
 let db: Database;
 beforeEach(() => {
 	db = openDatabase(":memory:");

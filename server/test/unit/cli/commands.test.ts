@@ -1,14 +1,15 @@
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Database } from "better-sqlite3";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { COMMANDS, usageText } from "../../../src/cli/index.js";
 import { loadConfig } from "../../../src/config.js";
 import { openDatabase } from "../../../src/storage/db.js";
 import { callCli, cliFiles } from "../../helpers/cli.js";
 import { tableRows } from "../../helpers/schema.js";
 
-const { dir, file } = cliFiles();
+const { cleanup, dir, file } = cliFiles();
+afterAll(cleanup);
 let db: Database;
 beforeEach(() => {
 	db = openDatabase(":memory:");

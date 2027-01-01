@@ -3,13 +3,14 @@ import { mkdirSync, symlinkSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { openDatabase } from "../../../src/storage/db.js";
 import { cliFiles } from "../../helpers/cli.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const entry = join(here, "../../../src/cli/index.ts");
-const { dir } = cliFiles();
+const { cleanup, dir } = cliFiles();
+afterAll(cleanup);
 const work = join(dir, "cli entry");
 mkdirSync(work);
 

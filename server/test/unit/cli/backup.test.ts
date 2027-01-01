@@ -1,14 +1,15 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import BetterSqlite, { type Database } from "better-sqlite3";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, expect, it } from "vitest";
 import { loadConfig } from "../../../src/config.js";
 import { ClaimsRepo } from "../../../src/storage/claims.repo.js";
 import { openDatabase } from "../../../src/storage/db.js";
 import { callCli, cliFiles } from "../../helpers/cli.js";
 import { tableRows } from "../../helpers/schema.js";
 
-const { dir, file } = cliFiles();
+const { cleanup, dir, file } = cliFiles();
+afterAll(cleanup);
 let live: string;
 let target: string;
 let db: Database;
