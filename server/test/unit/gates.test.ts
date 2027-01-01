@@ -154,6 +154,12 @@ describe("the verify command", () => {
 	// WHY: CI runs one script. A step that leaves the script leaves CI too, and nothing else would
 	// say so: every other gate would still pass.
 	const scripts = JSON.parse(read("package.json")).scripts;
+	// Every script file of the tests and the source.
+	const code = ["test", "src"].flatMap((folder) =>
+		readdirSync(new URL(`../../${folder}/`, import.meta.url), { recursive: true })
+			.map((name) => `server/${folder}/${name}`)
+			.filter((name) => /\.[cm]?[jt]sx?$/.test(name)),
+	);
 
 	it("runs the six gates in order and stops at the first failure", () => {
 		expect(scripts.verify.split(" && ")).toEqual([
@@ -218,16 +224,32 @@ describe("the verify command", () => {
 			expect(asks.test(`it("x", { ${word}: 2 }, () => {`), word).toBe(true);
 			expect(asks.test(`it.${word}("x", () => {`), word).toBe(true);
 		}
-		const scripts = ["test", "src"].flatMap((folder) =>
-			readdirSync(new URL(`../../${folder}/`, import.meta.url), { recursive: true })
-				.map((name) => `server/${folder}/${name}`)
-				.filter((name) => /\.[cm]?[jt]sx?$/.test(name)),
-		);
-		expect(scripts).toContain("server/test/unit/gates.test.ts");
-		const found = scripts.flatMap((name) =>
+		expect(code).toContain("server/test/unit/gates.test.ts");
+		const found = code.flatMap((name) =>
 			lines(name)
 				.filter((line) => asks.test(line))
 				.map((line) => `${name}: ${line}`),
+		);
+		expect(found).toEqual([]);
+	});
+
+	it("lets no test run over an empty list", () => {
+		// WHY: such a test runs no case and passes, and the report does not name it. `for` is the
+		// second spelling of `each`. The pattern does not match its own text.
+		const empty = /\.(?:each|for)\s*(?:<[^(]*>)?\s*\(\s*\[\s*\]/;
+		for (const word of ["each", "for"]) {
+			expect(empty.test(`it.${word}([])("x", () => {`), word).toBe(true);
+			expect(empty.test(`describe.${word}<string>([\n])("x", () => {`), word).toBe(true);
+			expect(empty.test(`test.${word}([[]])("x", () => {`), word).toBe(false);
+		}
+		expect(code).toContain("server/test/unit/gates.test.ts");
+		// Without the comment lines: a list whose cases are all commented out is empty too.
+		const found = code.filter((name) =>
+			empty.test(
+				lines(name)
+					.filter((line) => !line.startsWith("//"))
+					.join("\n"),
+			),
 		);
 		expect(found).toEqual([]);
 	});
@@ -323,5 +345,14 @@ describe("no job or step is switched off", () => {
 	it("lets a failed question to the image fail the job", () => {
 		// WHY: the step must be the bare command. An added `|| echo` keeps the text and loses the gate.
 		expect(stepLines("docker")).toContain("node server/test/smoke.mjs --url http://127.0.0.1:3000");
+	});
+
+	it("asks the image for a ban that the command line tool wrote", () => {
+		// WHY: nothing else reads the database of the image with the command line tool. Without this
+		// line an image whose tool finds no ban, or another database, is pushed. Compared as a whole
+		// line, because an added `|| echo` would keep the text and lose the gate.
+		expect(stepLines("docker")).toContain(
+			"docker exec assay-ci node server/dist/cli/index.js ban list | grep --fixed-strings 203.0.113.9",
+		);
 	});
 });
