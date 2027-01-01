@@ -31,4 +31,17 @@ export const matchSteps: Step[] = [
 			log(`migration: removed stored files from ${n} match_sources rows; this step is one-way`);
 		},
 	},
+	{
+		name: "match-used-claims",
+		up(db) {
+			db.exec(`
+				ALTER TABLE matches ADD COLUMN used_claims_json TEXT;
+				UPDATE matches SET used_claims_json = (
+					SELECT json_group_array(json_array(claim_id, visibility))
+					FROM (SELECT claim_id, visibility FROM claims
+						WHERE visibility IN ('public', 'permissioned', 'confidential') ORDER BY claim_id)
+				) WHERE status = 'done';
+			`);
+		},
+	},
 ];

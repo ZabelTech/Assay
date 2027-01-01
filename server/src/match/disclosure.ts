@@ -11,10 +11,18 @@
 // received. What remains is guessing: a made-up job that "requires" work for a certain client could
 // have the guess confirmed by a "met". The scoring prompt tells the model to ignore confidential
 // entries for such requirements. That is an instruction, not a guarantee.
-import type { Claim } from "../domain/types.js";
+import type { Claim, Visibility } from "../domain/types.js";
 import { wordRuns } from "../domain/word_runs.js";
 
 export { wordRuns };
+
+export type UsedClaim = [claimId: string, visibility: Visibility];
+
+export function usedClaims(claims: Claim[]): UsedClaim[] {
+	return claims
+		.filter((claim) => claim.visibility !== "private")
+		.map((claim) => [claim.claim_id, claim.visibility]);
+}
 
 export function scoringEvidence(claims: Claim[]): string {
 	return claims

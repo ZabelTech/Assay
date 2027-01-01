@@ -1,6 +1,7 @@
 // What the tests of the recruiter page share: a job description, a submission and the wait for its end.
 import { Hono } from "hono";
 import { type MatchRouteDeps, mountMatchRoutes } from "../../src/match/routes.js";
+import { makeRequestId } from "../../src/mcp/transport.js";
 import type { TestServer } from "./server.js";
 
 // Whatever answers requests: a whole server, or the recruiter page alone from mountMatch.
@@ -15,8 +16,15 @@ export function mountMatch(
 	overrides: Partial<MatchRouteDeps> = {},
 ): Page & { app: Hono } {
 	const app = new Hono();
+	app.use("*", async (c, next) => {
+		c.set("requestId", makeRequestId());
+		await next();
+	});
 	mountMatchRoutes(app, {
 		operatorUrl: server.operatorUrl,
+		db: server.db,
+		audit: server.audit,
+		subjects: server.subjects,
 		claims: server.claims,
 		matches: server.matches,
 		ipGuard: server.ipGuard,

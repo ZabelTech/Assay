@@ -61,7 +61,7 @@ describe("bounds of the recruiter page", () => {
 	it("ends a conversation after 30 questions", async () => {
 		await start();
 		const id = await finishedMatch();
-		for (let i = 0; i < 30; i++) server.matches.addExchange(id, `question ${i}`, `answer ${i}`);
+		for (let i = 0; i < 30; i++) server.matches.addExchange(id, `question ${i}`, `answer ${i}`, []);
 		const res = await ask(id, { question: "One more?" });
 		expect(res.status).toBe(429);
 		expect(((await res.json()) as { error: string }).error).toContain("reached its limit");

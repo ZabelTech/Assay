@@ -1,5 +1,6 @@
 // The open recruiter page: submit a job description, read the assessment, ask follow-up questions.
 import { readFileSync } from "node:fs";
+import type { Database } from "better-sqlite3";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { Llm } from "../adapters/llm.js";
@@ -7,14 +8,20 @@ import type { PdfParser } from "../adapters/pdf_parser.js";
 import type { PublicFetch } from "../adapters/public_fetch.js";
 import { filterByVisibility } from "../domain/visibility.js";
 import { clientIp } from "../mcp/client_ip.js";
+import type { AuditRepo } from "../storage/audit.repo.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
 import type { IpGuardRepo, LimitedAction } from "../storage/ip_guard.repo.js";
 import type { JobSource, MatchesRepo } from "../storage/matches.repo.js";
-import { MatchError, answerQuestion, evaluateJob } from "./evaluate.js";
+import type { SubjectRepo } from "../storage/subject.repo.js";
+import { type UsedClaim, usedClaims } from "./disclosure.js";
+import { MatchError, type MatchResult, answerQuestion, evaluateJob } from "./evaluate.js";
 import { jobTextFromPaste, jobTextFromPdf, jobTextFromUrl } from "./job_source.js";
 
 export interface MatchRouteDeps {
 	operatorUrl: string;
+	db: Database;
+	audit: AuditRepo;
+	subjects: SubjectRepo;
 	claims: ClaimsRepo;
 	matches: MatchesRepo;
 	ipGuard: IpGuardRepo;
@@ -59,7 +66,10 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 		// Link previews need absolute addresses, and only the server knows its own.
 		const body =
 			file === "index.html"
-				? raw.toString("utf8").replaceAll("{{OPERATOR_URL}}", deps.operatorUrl.replace(/\/$/, ""))
+				? raw
+						.toString("utf8")
+						.replaceAll("{{OPERATOR_URL}}", deps.operatorUrl.replace(/\/$/, ""))
+						.replaceAll("{{RETENTION_DAYS}}", String(deps.matches.retentionDays))
 				: new Uint8Array(raw);
 		app.get(path, (c) =>
 			c.body(body, 200, {
@@ -70,6 +80,13 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 			}),
 		);
 	}
+
+	app.use("/api/*", async (c, next) => {
+		const subject = deps.subjects.getCurrentSubject();
+		if (subject !== null && deps.subjects.isVerified(subject)) return next();
+		if (c.req.method === "GET" && c.req.path === "/api/profile") return c.json({ ready: false });
+		return c.json({ error: "This profile is not set up yet." }, 503);
+	});
 
 	const withinLimit = (c: Context, action: LimitedAction) =>
 		deps.ipGuard.take(clientIp(c, deps.clientIpHeader), action);
@@ -90,7 +107,7 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 		return c.json({ name, headline, ready: deps.llm !== undefined });
 	});
 
-	app.get("/api/highscores", (c) => c.json(highscores(deps.matches.results())));
+	app.get("/api/highscores", (c) => c.json(highscores(deps.matches.published())));
 
 	// Open to everyone, so read-only: the id that continues the conversation stays out.
 	app.get("/api/highscores/:id", (c) => {
@@ -104,15 +121,38 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 		});
 	});
 
+	const auditMatch = (requestId: string, tool: "match" | "match_question", used: UsedClaim[]) => {
+		deps.audit.record({
+			request_id: requestId,
+			timestamp: new Date(deps.now()).toISOString(),
+			tool,
+			token_id: null,
+			claim_ids_returned: [],
+			claim_ids_consulted: used
+				.filter(([, level]) => level !== "public" && level !== "private")
+				.map(([id]) => id)
+				.sort(),
+		});
+	};
+
 	// Runs after the answer 202. The caller catches a failure to record the outcome.
-	const runEvaluation = async (llm: Llm, id: string, jobText: string): Promise<void> => {
+	const runEvaluation = async (
+		llm: Llm,
+		id: string,
+		jobText: string,
+		requestId: string,
+	): Promise<void> => {
 		const ref = refOf(id);
 		const started = deps.now();
 		const signal = AbortSignal.timeout(deps.evaluationTimeoutMs ?? EVALUATION_TIMEOUT_MS);
 		let status = "done";
 		try {
 			const claims = deps.claims.list();
-			deps.matches.finish(id, await evaluateJob(llm, claims, jobText, { signal, ref }));
+			const used = usedClaims(claims);
+			const result = await evaluateJob(llm, claims, jobText, { signal, ref });
+			deps.db.transaction(() => {
+				if (deps.matches.finish(id, result, used)) auditMatch(requestId, "match", used);
+			})();
 		} catch (err) {
 			status = "failed";
 			const late = "The assessment took too long. Please try again later.";
@@ -190,7 +230,7 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 			const requestId = c.get("requestId");
 			handedOver.add(c);
 			// Takes longer than a proxy keeps an idle request open, so the page polls for the result.
-			void runEvaluation(llm, id, jobText)
+			void runEvaluation(llm, id, jobText, requestId)
 				.catch((err: unknown) => {
 					// A restart marks the run interrupted if the database refused the bookkeeping write.
 					console.error("match bookkeeping failed", err);
@@ -211,19 +251,21 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 	app.get("/api/match/:id", (c) => {
 		const match = deps.matches.get(c.req.param("id"));
 		if (!match) return c.json({ error: "This assessment does not exist." }, 404);
+		if (match.state === "hidden") return profileChanged(c);
 		const { status, error, result, messages } = match;
 		return c.json({ status, error, result: result && publicResult(result), messages });
 	});
 
 	app.post("/api/match/:id/questions", bodyLimit({ maxSize: 10_000 }), async (c) => {
+		const body = (await c.req.json().catch(() => null)) as { question?: unknown } | null;
 		const match = deps.matches.get(c.req.param("id"));
 		if (!match?.result) return c.json({ error: "This assessment does not exist." }, 404);
+		if (match.state === "hidden") return profileChanged(c);
 		if (!deps.llm) return c.json({ error: "Questions are not available right now." }, 503);
 		if (!deps.matches.hasRoom()) {
 			logDatabaseCeiling(c);
 			return c.json({ error: "Questions are not available right now." }, 503);
 		}
-		const body = (await c.req.json().catch(() => null)) as { question?: unknown } | null;
 		const question = typeof body?.question === "string" ? body.question.trim() : "";
 		if (!question || question.length > MAX_QUESTION_CHARS) {
 			return c.json(
@@ -243,14 +285,24 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 		if (!withinLimit(c, "question")) return limitReached(c);
 		const signal = AbortSignal.timeout(deps.questionTimeoutMs ?? QUESTION_TIMEOUT_MS);
 		try {
+			const claims = deps.claims.list();
+			const used = usedClaims(claims);
 			const answer = await answerQuestion(
 				deps.llm,
-				deps.claims.list(),
+				claims,
 				{ jobText: match.job_text, result: match.result, messages: match.messages },
 				question,
 				{ signal, ref: refOf(match.match_id) },
 			);
-			deps.matches.addExchange(match.match_id, question, answer);
+			const saved = deps.db
+				.transaction(() => {
+					if (!deps.matches.addExchange(match.match_id, question, answer, used)) return undefined;
+					auditMatch(c.get("requestId"), "match_question", used);
+					return deps.matches.get(match.match_id);
+				})
+				.immediate();
+			if (!saved) return c.json({ error: "This assessment does not exist." }, 404);
+			if (saved.state === "hidden") return profileChanged(c);
 			return c.json({ answer });
 		} catch (err) {
 			const late = "The answer took too long. Please try again later.";
@@ -261,22 +313,48 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 
 // Public, so never the id that continues a recruiter's conversation. `id` is null for older jobs.
 // A job that was submitted repeatedly counts once, with its newest score.
-function highscores(newestFirst: ReturnType<MatchesRepo["results"]>) {
-	const jobs = new Map<
-		string,
-		{ id: string | null; title: string; company: string | null; score: number }
-	>();
-	for (const { public_id, result } of newestFirst) {
-		const { title, company, overall } = result;
+function highscores(newestFirst: ReturnType<MatchesRepo["published"]>) {
+	const jobs = new Map<string, (typeof newestFirst)[number]>();
+	for (const entry of newestFirst) {
+		const { title, company } = entry;
 		const key = JSON.stringify([title, company]).toLowerCase();
-		if (!jobs.has(key)) jobs.set(key, { id: public_id, title, company, score: overall });
+		if (!jobs.has(key)) jobs.set(key, entry);
 	}
 	return [...jobs.values()].sort((a, b) => b.score - a.score);
 }
 
-// Claim ids stay on the server: they would show which verdicts rest on the same hidden entry.
-function publicResult(result: NonNullable<ReturnType<MatchesRepo["get"]>>["result"]) {
-	return result && { ...result, requirements: result.requirements.map(({ claim_ids, ...r }) => r) };
+type PublicResult = Omit<MatchResult, "requirements"> & {
+	requirements: Omit<MatchResult["requirements"][number], "claim_ids">[];
+};
+
+// An added result field needs an explicit decision before it can appear on the page.
+function publicResult(result: MatchResult): PublicResult {
+	return {
+		title: result.title,
+		company: result.company,
+		overall: result.overall,
+		summary: result.summary,
+		categories: result.categories.map(({ id, label, score, note }) => ({ id, label, score, note })),
+		requirements: result.requirements.map(
+			({ id, text, category, priority, clue, verdict, note, confidential_evidence }) => ({
+				id,
+				text,
+				category,
+				priority,
+				clue,
+				verdict,
+				note,
+				confidential_evidence,
+			}),
+		),
+	};
+}
+
+function profileChanged(c: Context) {
+	return c.json(
+		{ error: "This assessment is no longer available, because the profile has changed." },
+		404,
+	);
 }
 
 // Names an assessment in the log. The whole id would let a reader of the log continue the conversation.

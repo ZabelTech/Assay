@@ -36,7 +36,7 @@ it("removes only the named match and its source using either id, including entri
 		});
 		const ids = ["first", "second", "old"].map((job) => {
 			const id = repo.create(job, { kind: "text" });
-			repo.finish(id, result);
+			repo.finish(id, result, []);
 			return id;
 		});
 		const [first, second, old] = ids as [string, string, string];

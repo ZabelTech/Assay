@@ -90,7 +90,7 @@ describe("what the stop reads from the match table", () => {
 		});
 		repo.create("job text one", { kind: "text" });
 		repo.create("job text two", { kind: "text" });
-		repo.finish(repo.create("job text three", { kind: "text" }), result);
+		repo.finish(repo.create("job text three", { kind: "text" }), result, []);
 		expect(repo.countRunning()).toBe(2);
 		expect(repo.failInterrupted()).toBe(2);
 		expect(repo.countRunning()).toBe(0);

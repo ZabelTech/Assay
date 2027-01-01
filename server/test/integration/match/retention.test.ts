@@ -176,7 +176,7 @@ it("logs a failed evaluation write and keeps the process available", async () =>
 
 it("prunes at startup and daily without traffic, recovers after a failure and stops on close", async () => {
 	let now = START;
-	const config = loadConfig({ DB_PATH: tempDatabasePath() });
+	const config = loadConfig({ DB_PATH: tempDatabasePath(), SUBJECT: "alice@example.com" });
 	const logLines: LogLine[] = [];
 	const overrides = {
 		now: () => now,
@@ -185,6 +185,7 @@ it("prunes at startup and daily without traffic, recovers after a failure and st
 		llm: llmForJob(),
 	};
 	const first = composeApp(config, overrides);
+	first.subjects.markVerified(config.subject, { challenge_method: "click_through_link" });
 	const startupId = first.matches.create(JOB, { kind: "text" });
 	first.close();
 	now += 91 * DAY_MS;

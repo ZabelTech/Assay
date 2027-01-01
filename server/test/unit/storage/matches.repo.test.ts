@@ -64,7 +64,7 @@ describe("MatchesRepo.getPublic", () => {
 		const done = repo.create("job text three", { kind: "text" });
 		const failedPublicId = publicIdOf(db, failed);
 		repo.fail(failed, "invented failure");
-		repo.finish(done, result);
+		repo.finish(done, result, []);
 
 		expect(repo.getPublic(publicIdOf(db, running))).toBeUndefined();
 		expect(repo.getPublic(failedPublicId)).toBeUndefined();
@@ -81,7 +81,7 @@ describe("MatchesRepo.failInterrupted", () => {
 		const repo = new MatchesRepo(db, options);
 		const running = repo.create("job text one", { kind: "text" });
 		const done = repo.create("job text two", { kind: "text" });
-		repo.finish(done, result);
+		repo.finish(done, result, []);
 
 		repo.failInterrupted();
 
@@ -120,9 +120,9 @@ describe("MatchesRepo by id", () => {
 		// Match ids are hexadecimal, so this one sorts below all of them and belongs to none.
 		expect(repo.get("-")).toBeUndefined();
 
-		repo.addExchange(target!, "invented question", "invented answer");
+		repo.addExchange(target!, "invented question", "invented answer", []);
 		expect(repo.get(target!)?.messages).toHaveLength(2);
-		repo.finish(target!, result);
+		repo.finish(target!, result, []);
 		expect(repo.get(target!)?.status).toBe("done");
 		repo.fail(target!, "invented failure");
 		expect(repo.get(target!)?.status).toBe("failed");
@@ -132,7 +132,7 @@ describe("MatchesRepo by id", () => {
 	});
 });
 
-describe("MatchesRepo.results", () => {
+describe("MatchesRepo.published", () => {
 	it("lists the later of two matches of the same instant first", () => {
 		// WHY: of a job submitted twice the highscore keeps the first entry it reads, which has to
 		// be the newer assessment even when both carry the same time.
@@ -140,11 +140,11 @@ describe("MatchesRepo.results", () => {
 		const repo = new MatchesRepo(db, options);
 		const first = repo.create("job text", { kind: "text" });
 		const second = repo.create("job text", { kind: "text" });
-		repo.finish(first, { ...result, overall: 10 });
-		repo.finish(second, { ...result, overall: 20 });
+		repo.finish(first, { ...result, overall: 10 }, []);
+		repo.finish(second, { ...result, overall: 20 }, []);
 		db.prepare("UPDATE matches SET created_at = ?").run("2030-01-01T00:00:00.000Z");
 
-		expect(repo.results().map((r) => r.result.overall)).toEqual([20, 10]);
+		expect(repo.published().map((r) => r.score)).toEqual([20, 10]);
 		db.close();
 	});
 });

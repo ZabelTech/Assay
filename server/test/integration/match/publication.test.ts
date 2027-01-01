@@ -4,19 +4,44 @@ import type { MatchResult } from "../../../src/match/evaluate.js";
 import { MatchesRepo } from "../../../src/storage/matches.repo.js";
 import { JOB, finished, submit } from "../../helpers/match.js";
 import { applyThrough, databaseBefore } from "../../helpers/schema.js";
-import { type BuildTestServerOpts, type TestServer, buildTestServer } from "../../helpers/server.js";
+import {
+	type BuildTestServerOpts,
+	type TestServer,
+	buildTestServer,
+} from "../../helpers/server.js";
 import { StubLlm } from "../../helpers/stub_llm.js";
 
 const AT = "2026-08-01T00:00:00.000Z";
-const CHANGE = { error: "This assessment is no longer available, because the profile has changed." };
-const RESULT: MatchResult = { title: "Engineer", company: null, overall: 50, summary: "A fit.", categories: [], requirements: [] };
-const MODEL = [{ text: "Backend", category: "skills", priority: "must", verdict: "no_evidence", claim_ids: [] }] as const;
+const CHANGE = {
+	error: "This assessment is no longer available, because the profile has changed.",
+};
+const RESULT: MatchResult = {
+	title: "Engineer",
+	company: null,
+	overall: 50,
+	summary: "A fit.",
+	categories: [],
+	requirements: [],
+};
+const MODEL = [
+	{ text: "Backend", category: "skills", priority: "must", verdict: "no_evidence", claim_ids: [] },
+] as const;
 
-function claim(claim_id: string, visibility: Visibility, level: Claim["attestation"]["level"] = "self_attested"): Claim {
+function claim(
+	claim_id: string,
+	visibility: Visibility,
+	level: Claim["attestation"]["level"] = "self_attested",
+): Claim {
 	return {
-		claim_id, visibility, subject: "alice@example.com", type: "narrative",
-		value: { text: "Maintained a batch scheduler." }, disclosure: "Maintained a service.", attestation: { level },
-		created_at: AT, updated_at: AT,
+		claim_id,
+		visibility,
+		subject: "alice@example.com",
+		type: "narrative",
+		value: { text: "Maintained a batch scheduler." },
+		disclosure: "Maintained a service.",
+		attestation: { level },
+		created_at: AT,
+		updated_at: AT,
 	};
 }
 
@@ -29,14 +54,28 @@ async function start(opts: BuildTestServerOpts = {}) {
 	server = await buildTestServer({ now: () => Date.parse(AT), llm, ...opts });
 }
 
-const highscores = async () => (await (await server.rawFetch("/api/highscores")).json()) as { id: string }[];
+const highscores = async () =>
+	(await (await server.rawFetch("/api/highscores")).json()) as { id: string }[];
 const opened = (id: string) => server.rawFetch(`/api/highscores/${id}`);
 const polled = (id: string) => server.rawFetch(`/api/match/${id}`);
-const ask = (id: string, question = "How would you start?") => server.rawFetch(`/api/match/${id}/questions`, {
-	method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question }),
-});
-const sourceId = (id: string) => (server.db.prepare("SELECT public_id FROM match_sources WHERE match_id = ?").get(id) as { public_id: string }).public_id;
-const storedPairs = (id: string) => (server.db.prepare("SELECT used_claims_json FROM matches WHERE match_id = ?").get(id) as { used_claims_json: string | null }).used_claims_json;
+const ask = (id: string, question = "How would you start?") =>
+	server.rawFetch(`/api/match/${id}/questions`, {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ question }),
+	});
+const sourceId = (id: string) =>
+	(
+		server.db.prepare("SELECT public_id FROM match_sources WHERE match_id = ?").get(id) as {
+			public_id: string;
+		}
+	).public_id;
+const storedPairs = (id: string) =>
+	(
+		server.db.prepare("SELECT used_claims_json FROM matches WHERE match_id = ?").get(id) as {
+			used_claims_json: string | null;
+		}
+	).used_claims_json;
 
 async function evaluated(text = JOB) {
 	const res = await submit(server, { text });
@@ -56,7 +95,11 @@ it("publishes immediately after completion and never publishes a running or fail
 	const failedPublic = sourceId(failed);
 	server.matches.fail(failed, "Invented failure");
 	// Even a result and claim list already on a running row cannot make it public.
-	server.db.prepare("UPDATE matches SET result_json = (SELECT result_json FROM matches WHERE match_id = ?), used_claims_json = '[]' WHERE match_id = ?").run(id, running);
+	server.db
+		.prepare(
+			"UPDATE matches SET result_json = (SELECT result_json FROM matches WHERE match_id = ?), used_claims_json = '[]' WHERE match_id = ?",
+		)
+		.run(id, running);
 	expect((await opened(sourceId(running))).status).toBe(404);
 	expect((await opened(failedPublic)).status).toBe(404);
 	expect(await highscores()).toMatchObject([{ id: publicId }]);
@@ -66,7 +109,9 @@ it("lists the newest visible entry for a title and company while keeping older p
 	await start();
 	const first = await evaluated();
 	const second = await evaluated();
-	server.db.prepare("UPDATE matches SET created_at = ? WHERE match_id = ?").run("2026-07-31T00:00:00.000Z", first.id);
+	server.db
+		.prepare("UPDATE matches SET created_at = ? WHERE match_id = ?")
+		.run("2026-07-31T00:00:00.000Z", first.id);
 	expect(await highscores()).toMatchObject([{ id: second.publicId }]);
 	expect((await opened(first.publicId)).status).toBe(200);
 	server.matches.remove(second.id);
@@ -77,9 +122,12 @@ it("shows each later question and answer on the public entry immediately", async
 	await start();
 	const { id, publicId } = await evaluated();
 	expect((await ask(id)).status).toBe(200);
-	expect(await (await opened(publicId)).json()).toMatchObject({ messages: [
-		{ role: "user", content: "How would you start?" }, { role: "assistant", content: "An answer." },
-	] });
+	expect(await (await opened(publicId)).json()).toMatchObject({
+		messages: [
+			{ role: "user", content: "How would you start?" },
+			{ role: "assistant", content: "An answer." },
+		],
+	});
 });
 
 it("removes both links and the listing using either id", async () => {
@@ -98,57 +146,109 @@ it("lets the candidate read the text and conversation of a hidden entry and the 
 	await start({ claims: [used] });
 	const { id, publicId } = await evaluated(`${JOB} Invented job marker.`);
 	expect((await ask(id, "Invented question marker?")).status).toBe(200);
-	expect(server.matches.show(id)).toMatchObject({ state: "published", job_text: expect.stringContaining("Invented job marker.") });
+	expect(server.matches.show(id)).toMatchObject({
+		state: "published",
+		job_text: expect.stringContaining("Invented job marker."),
+	});
 	server.claims.delete(used.claim_id);
 	expect(server.matches.show(publicId)).toMatchObject({
-		match_id: id, public_id: publicId, state: "hidden", kind: "text", job_text: expect.stringContaining("Invented job marker."),
-		messages: [{ role: "user", content: "Invented question marker?" }, { role: "assistant", content: "An answer." }],
+		match_id: id,
+		public_id: publicId,
+		state: "hidden",
+		kind: "text",
+		job_text: expect.stringContaining("Invented job marker."),
+		messages: [
+			{ role: "user", content: "Invented question marker?" },
+			{ role: "assistant", content: "An answer." },
+		],
 	});
 	const failed = server.matches.create(JOB, { kind: "text" });
 	server.matches.fail(failed, "Invented model error.");
-	expect(server.matches.show(failed)).toMatchObject({ state: null, error: "Invented model error.", job_text: "", result: null });
+	expect(server.matches.show(failed)).toMatchObject({
+		state: null,
+		error: "Invented model error.",
+		job_text: "",
+		result: null,
+	});
 });
 
 it.each([
 	["delete", true, (c: Claim) => server.claims.delete(c.claim_id)],
 	["attestation deletion", true, () => server.claims.deleteByAttestationLevel("self_attested")],
-	["stricter level", true, (c: Claim) => server.claims.insert({ ...c, visibility: "confidential" })],
-	["value edit", false, (c: Claim) => server.claims.update(c.claim_id, (row) => ({ ...row, value: { text: "Edited evidence." } }))],
+	[
+		"stricter level",
+		true,
+		(c: Claim) => server.claims.insert({ ...c, visibility: "confidential" }),
+	],
+	[
+		"value edit",
+		false,
+		(c: Claim) =>
+			server.claims.update(c.claim_id, (row) => ({ ...row, value: { text: "Edited evidence." } })),
+	],
 	["new claim", false, () => server.claims.insert(claim("clm_new", "public"))],
 	["same insert", false, (c: Claim) => server.claims.insert(c)],
 	["more open level", false, (c: Claim) => server.claims.insert({ ...c, visibility: "public" })],
-	["unknown level", true, (c: Claim) => {
-		server.claims.delete(c.claim_id);
-		server.db.pragma("ignore_check_constraints = ON");
-		try {
-			server.db.prepare("INSERT INTO claims (claim_id, subject, type, visibility, created_at, updated_at, body) VALUES (?, ?, 'narrative', 'unknown', ?, ?, ?)").run(c.claim_id, c.subject, AT, AT, JSON.stringify(c));
-		} finally {
-			server.db.pragma("ignore_check_constraints = OFF");
-		}
-	}],
-] as const)("rechecks publication after %s and restores it when the claim returns", async (_name, hidden, mutate) => {
-	const used = claim("clm_used", "permissioned");
-	await start({ claims: [used] });
-	const { id, publicId } = await evaluated();
-	const row = () => server.matches.list().find((entry) => entry.match_id === id);
-	expect(row()).toMatchObject({ public_id: publicId, state: "published", status: "done", created_at: AT, title: llm.title, company: "Acme", score: 0, kind: "text", url: null, source_stored: true });
-	expect(server.matches.publishedWith(used.claim_id)).toBe(1);
-	mutate(used);
-	expect((await opened(publicId)).status).toBe(hidden ? 404 : 200);
-	expect(await highscores()).toHaveLength(hidden ? 0 : 1);
-	expect(row()?.state).toBe(hidden ? "hidden" : "published");
-	expect(server.matches.publishedWith(used.claim_id)).toBe(hidden ? 0 : 1);
-	server.claims.insert(used);
-	expect((await opened(publicId)).status).toBe(200);
-	expect(row()?.state).toBe("published");
-	expect(server.matches.publishedWith(used.claim_id)).toBe(1);
-	const running = server.matches.create(JOB, { kind: "text" });
-	const failed = server.matches.create(JOB, { kind: "text" });
-	server.matches.fail(failed, "Invented failure");
-	expect(server.matches.list().map(({ match_id, state, source_stored }) => ({ match_id, state, source_stored }))).toEqual([
-		{ match_id: failed, state: null, source_stored: false }, { match_id: running, state: null, source_stored: true }, { match_id: id, state: "published", source_stored: true },
-	]);
-});
+	[
+		"unknown level",
+		true,
+		(c: Claim) => {
+			server.claims.delete(c.claim_id);
+			server.db.pragma("ignore_check_constraints = ON");
+			try {
+				server.db
+					.prepare(
+						"INSERT INTO claims (claim_id, subject, type, visibility, created_at, updated_at, body) VALUES (?, ?, 'narrative', 'unknown', ?, ?, ?)",
+					)
+					.run(c.claim_id, c.subject, AT, AT, JSON.stringify(c));
+			} finally {
+				server.db.pragma("ignore_check_constraints = OFF");
+			}
+		},
+	],
+] as const)(
+	"rechecks publication after %s and restores it when the claim returns",
+	async (_name, hidden, mutate) => {
+		const used = claim("clm_used", "permissioned");
+		await start({ claims: [used] });
+		const { id, publicId } = await evaluated();
+		const row = () => server.matches.list().find((entry) => entry.match_id === id);
+		expect(row()).toMatchObject({
+			public_id: publicId,
+			state: "published",
+			status: "done",
+			created_at: AT,
+			title: llm.title,
+			company: "Acme",
+			score: 0,
+			kind: "text",
+			url: null,
+			source_stored: true,
+		});
+		expect(server.matches.publishedWith(used.claim_id)).toBe(1);
+		mutate(used);
+		expect((await opened(publicId)).status).toBe(hidden ? 404 : 200);
+		expect(await highscores()).toHaveLength(hidden ? 0 : 1);
+		expect(row()?.state).toBe(hidden ? "hidden" : "published");
+		expect(server.matches.publishedWith(used.claim_id)).toBe(hidden ? 0 : 1);
+		server.claims.insert(used);
+		expect((await opened(publicId)).status).toBe(200);
+		expect(row()?.state).toBe("published");
+		expect(server.matches.publishedWith(used.claim_id)).toBe(1);
+		const running = server.matches.create(JOB, { kind: "text" });
+		const failed = server.matches.create(JOB, { kind: "text" });
+		server.matches.fail(failed, "Invented failure");
+		expect(
+			server.matches
+				.list()
+				.map(({ match_id, state, source_stored }) => ({ match_id, state, source_stored })),
+		).toEqual([
+			{ match_id: failed, state: null, source_stored: false },
+			{ match_id: running, state: null, source_stored: true },
+			{ match_id: id, state: "published", source_stored: true },
+		]);
+	},
+);
 
 it("publishes a new entry for the same job after an older one is hidden", async () => {
 	const used = claim("clm_used", "public");
@@ -161,26 +261,37 @@ it("publishes a new entry for the same job after an older one is hidden", async 
 	expect(await highscores()).toMatchObject([{ id: next.publicId }]);
 });
 
-it.each(["demotion", "delete", "restoring the less visible level"])("tracks claims used by questions after %s", async (change) => {
-	const used = claim("clm_answer", "public");
-	const existing = { ...used, visibility: "confidential" } as const;
-	await start({ claims: change === "restoring the less visible level" ? [existing] : [] });
-	const { id, publicId } = await evaluated();
-	server.claims.insert(used);
-	expect((await ask(id)).status).toBe(200);
-	if (change === "delete") server.claims.delete(used.claim_id);
-	else server.claims.insert({ ...used, visibility: change === "demotion" ? "private" : "confidential" });
-	expect((await opened(publicId)).status).toBe(404);
-	expect(await (await polled(id)).json()).toEqual(CHANGE);
-	const priorCalls = llm.prompts.chat.length;
-	expect((await ask(id)).status).toBe(404);
-	expect(llm.prompts.chat).toHaveLength(priorCalls);
-	server.claims.insert(used);
-	expect((await opened(publicId)).status).toBe(200);
-});
+it.each(["demotion", "delete", "restoring the less visible level"])(
+	"tracks claims used by questions after %s",
+	async (change) => {
+		const used = claim("clm_answer", "public");
+		const existing = { ...used, visibility: "confidential" } as const;
+		await start({ claims: change === "restoring the less visible level" ? [existing] : [] });
+		const { id, publicId } = await evaluated();
+		server.claims.insert(used);
+		expect((await ask(id)).status).toBe(200);
+		if (change === "delete") server.claims.delete(used.claim_id);
+		else
+			server.claims.insert({
+				...used,
+				visibility: change === "demotion" ? "private" : "confidential",
+			});
+		expect((await opened(publicId)).status).toBe(404);
+		expect(await (await polled(id)).json()).toEqual(CHANGE);
+		const priorCalls = llm.prompts.chat.length;
+		expect((await ask(id)).status).toBe(404);
+		expect(llm.prompts.chat).toHaveLength(priorCalls);
+		server.claims.insert(used);
+		expect((await opened(publicId)).status).toBe(200);
+	},
+);
 
 it("keeps all recruiter API data and model calls behind subject verification", async () => {
-	const identity: Claim = { ...claim("clm_identity", "public"), type: "identity", value: { name: "Alice Example", headline: "Engineer" } };
+	const identity: Claim = {
+		...claim("clm_identity", "public"),
+		type: "identity",
+		value: { name: "Alice Example", headline: "Engineer" },
+	};
 	await start({ claims: [identity] });
 	const { id, publicId } = await evaluated();
 	const priorCalls = llm.calls.length;
@@ -188,7 +299,13 @@ it("keeps all recruiter API data and model calls behind subject verification", a
 	const profile = await server.rawFetch("/api/profile");
 	expect(profile.status).toBe(200);
 	expect(await profile.json()).toEqual({ ready: false });
-	for (const res of await Promise.all([server.rawFetch("/api/highscores"), opened(publicId), polled(id), submit(server, { text: JOB }), ask(id)])) {
+	for (const res of await Promise.all([
+		server.rawFetch("/api/highscores"),
+		opened(publicId),
+		polled(id),
+		submit(server, { text: JOB }),
+		ask(id),
+	])) {
 		expect(res.status).toBe(503);
 		expect(await res.json()).toEqual({ error: "This profile is not set up yet." });
 	}
@@ -198,14 +315,37 @@ it("keeps all recruiter API data and model calls behind subject verification", a
 });
 
 it("audits the assessment and question with their request ids and non-public claims only", async () => {
-	await start({ claims: [claim("clm_visible", "public"), claim("clm_secret", "confidential"), claim("clm_restricted", "permissioned"), claim("clm_excluded", "private")] });
+	await start({
+		claims: [
+			claim("clm_visible", "public"),
+			claim("clm_secret", "confidential"),
+			claim("clm_restricted", "permissioned"),
+			claim("clm_excluded", "private"),
+		],
+	});
 	const { id } = await evaluated();
 	server.claims.insert(claim("clm_new_question", "permissioned"));
 	expect((await ask(id)).status).toBe(200);
-	const requests = server.logLines.filter((line) => line.event === "request" && line.method === "POST");
+	const requests = server.logLines.filter(
+		(line) => line.event === "request" && line.method === "POST",
+	);
 	expect(server.audit.list()).toEqual([
-		{ request_id: requests[0]?.request_id, timestamp: AT, tool: "match", token_id: null, claim_ids_returned: [], claim_ids_consulted: ["clm_restricted", "clm_secret"] },
-		{ request_id: requests[1]?.request_id, timestamp: AT, tool: "match_question", token_id: null, claim_ids_returned: [], claim_ids_consulted: ["clm_new_question", "clm_restricted", "clm_secret"] },
+		{
+			request_id: requests[0]?.request_id,
+			timestamp: AT,
+			tool: "match",
+			token_id: null,
+			claim_ids_returned: [],
+			claim_ids_consulted: ["clm_restricted", "clm_secret"],
+		},
+		{
+			request_id: requests[1]?.request_id,
+			timestamp: AT,
+			tool: "match_question",
+			token_id: null,
+			claim_ids_returned: [],
+			claim_ids_consulted: ["clm_new_question", "clm_restricted", "clm_secret"],
+		},
 	]);
 	for (const row of server.audit.list()) expect(row.request_id).toMatch(/^req_/);
 });
@@ -215,8 +355,15 @@ it("exposes only the named result fields in both views and preserves requirement
 	const { id, publicId } = await evaluated();
 	const result = server.matches.get(id)!.result!;
 	const expected = { ...result, requirements: result.requirements.map(({ claim_ids, ...r }) => r) };
-	const changed = { ...result, stored_only: "never disclose", categories: result.categories.map((r) => ({ ...r, stored_only: "never disclose" })), requirements: result.requirements.map((r) => ({ ...r, stored_only: "never disclose" })) };
-	server.db.prepare("UPDATE matches SET result_json = ? WHERE match_id = ?").run(JSON.stringify(changed), id);
+	const changed = {
+		...result,
+		stored_only: "never disclose",
+		categories: result.categories.map((r) => ({ ...r, stored_only: "never disclose" })),
+		requirements: result.requirements.map((r) => ({ ...r, stored_only: "never disclose" })),
+	};
+	server.db
+		.prepare("UPDATE matches SET result_json = ? WHERE match_id = ?")
+		.run(JSON.stringify(changed), id);
 	for (const res of [await opened(publicId), await polled(id)]) {
 		expect(res.status).toBe(200);
 		expect(((await res.json()) as { result: unknown }).result).toEqual(expected);
@@ -247,11 +394,26 @@ it("selects only highscore fields and records claim pairs in a stable order", as
 	const newest = await evaluated();
 	const another = await evaluated();
 	expect(storedPairs(newest.id)).toBe(storedPairs(another.id));
-	expect(server.matches.published()).toEqual([another, newest].map(({ publicId }) => ({ id: publicId, title: llm.title, company: "Acme", score: 0 })));
+	expect(server.matches.published()).toEqual(
+		[another, newest].map(({ publicId }) => ({
+			id: publicId,
+			title: llm.title,
+			company: "Acme",
+			score: 0,
+		})),
+	);
 	expect((await opened(hidden.publicId)).status).toBe(404);
 	const manual = server.matches.create(JOB, { kind: "text" });
-	server.matches.finish(manual, RESULT, [[z.claim_id, z.visibility], [a.claim_id, a.visibility]]);
-	expect(storedPairs(manual)).toBe(JSON.stringify([[a.claim_id, a.visibility], [z.claim_id, z.visibility]]));
+	server.matches.finish(manual, RESULT, [
+		[z.claim_id, z.visibility],
+		[a.claim_id, a.visibility],
+	]);
+	expect(storedPairs(manual)).toBe(
+		JSON.stringify([
+			[a.claim_id, a.visibility],
+			[z.claim_id, z.visibility],
+		]),
+	);
 	server.claims.insert(z);
 	expect(storedPairs(hidden.id)).toBe(storedPairs(manual));
 });
@@ -260,18 +422,40 @@ it("backfills only finished matches and keeps them subject to later claim change
 	const step = "match-used-claims";
 	const db = databaseBefore(step);
 	try {
-		const putClaim = db.prepare("INSERT INTO claims (claim_id, subject, type, visibility, created_at, updated_at, body) VALUES (?, 'alice@example.com', 'narrative', ?, ?, ?, '{}')");
-		for (const [id, visibility] of [["z", "public"], ["a", "permissioned"], ["b", "confidential"], ["p", "private"]]) putClaim.run(id, visibility, AT, AT);
-		const putMatch = db.prepare("INSERT INTO matches (match_id, created_at, status, result_json, job_text) VALUES (?, ?, ?, ?, 'Invented job.')");
+		const putClaim = db.prepare(
+			"INSERT INTO claims (claim_id, subject, type, visibility, created_at, updated_at, body) VALUES (?, 'alice@example.com', 'narrative', ?, ?, ?, '{}')",
+		);
+		for (const [id, visibility] of [
+			["z", "public"],
+			["a", "permissioned"],
+			["b", "confidential"],
+			["p", "private"],
+		])
+			putClaim.run(id, visibility, AT, AT);
+		const putMatch = db.prepare(
+			"INSERT INTO matches (match_id, created_at, status, result_json, job_text) VALUES (?, ?, ?, ?, 'Invented job.')",
+		);
 		putMatch.run("old", AT, "done", JSON.stringify(RESULT));
 		putMatch.run("running", AT, "running", null);
-		db.exec("INSERT INTO match_sources (match_id, public_id, kind) VALUES ('old', 'public-old', 'text')");
+		db.exec(
+			"INSERT INTO match_sources (match_id, public_id, kind) VALUES ('old', 'public-old', 'text')",
+		);
 		applyThrough(db, step);
 		const query = db.prepare("SELECT used_claims_json FROM matches WHERE match_id = ?");
-		expect(query.get("old")).toEqual({ used_claims_json: JSON.stringify([["a", "permissioned"], ["b", "confidential"], ["z", "public"]]) });
+		expect(query.get("old")).toEqual({
+			used_claims_json: JSON.stringify([
+				["a", "permissioned"],
+				["b", "confidential"],
+				["z", "public"],
+			]),
+		});
 		expect(query.get("running")).toEqual({ used_claims_json: null });
 		expect(db.prepare("SELECT 1 FROM schema_migrations WHERE name = ?").get(step)).toBeDefined();
-		const repo = new MatchesRepo(db, { retentionDays: 90, maxDbBytes: 1024 ** 2, now: () => Date.parse(AT) });
+		const repo = new MatchesRepo(db, {
+			retentionDays: 90,
+			maxDbBytes: 1024 ** 2,
+			now: () => Date.parse(AT),
+		});
 		expect(repo.getPublic("public-old")).toBeDefined();
 		db.exec("UPDATE claims SET visibility = 'private' WHERE claim_id = 'z'");
 		expect(repo.getPublic("public-old")).toBeUndefined();
@@ -290,31 +474,42 @@ it("refuses a finished entry without a stored claim list", async () => {
 	expect((await polled(id)).status).toBe(404);
 });
 
-it.each(["delete", "demote"])("closes the private link and refuses uncounted questions after a used claim changes by %s", async (change) => {
-	const used = claim("clm_used", "permissioned");
-	await start({ claims: [used] });
-	const { id } = await evaluated();
-	expect((await ask(id)).status).toBe(200);
-	if (change === "delete") server.claims.delete(used.claim_id);
-	else server.claims.insert({ ...used, visibility: "confidential" });
-	const count = () => server.db.prepare("SELECT count(*) AS n FROM ip_events WHERE kind = 'question'").get();
-	const calls = llm.prompts.chat.length;
-	const before = count();
-	for (const res of [await polled(id), await ask(id)]) {
-		expect(res.status).toBe(404);
-		expect(await res.json()).toEqual(CHANGE);
-	}
-	expect(llm.prompts.chat).toHaveLength(calls);
-	expect(count()).toEqual(before);
-	server.claims.insert(used);
-	expect((await polled(id)).status).toBe(200);
-	expect((await ask(id)).status).toBe(200);
-	server.claims.update(used.claim_id, (row) => ({ ...row, value: { text: "Edited evidence." }, visibility: "public" }));
-	server.claims.insert(claim("clm_new", "public"));
-	expect((await polled(id)).status).toBe(200);
-	expect((await ask(id)).status).toBe(200);
-	const running = server.matches.create(JOB, { kind: "text" });
-	expect(await (await polled(running)).json()).toMatchObject({ status: "running" });
-	server.matches.fail(running, "Invented failure");
-	expect(await (await polled(running)).json()).toMatchObject({ status: "failed", error: "Invented failure" });
-});
+it.each(["delete", "demote"])(
+	"closes the private link and refuses uncounted questions after a used claim changes by %s",
+	async (change) => {
+		const used = claim("clm_used", "permissioned");
+		await start({ claims: [used] });
+		const { id } = await evaluated();
+		expect((await ask(id)).status).toBe(200);
+		if (change === "delete") server.claims.delete(used.claim_id);
+		else server.claims.insert({ ...used, visibility: "confidential" });
+		const count = () =>
+			server.db.prepare("SELECT count(*) AS n FROM ip_events WHERE kind = 'question'").get();
+		const calls = llm.prompts.chat.length;
+		const before = count();
+		for (const res of [await polled(id), await ask(id)]) {
+			expect(res.status).toBe(404);
+			expect(await res.json()).toEqual(CHANGE);
+		}
+		expect(llm.prompts.chat).toHaveLength(calls);
+		expect(count()).toEqual(before);
+		server.claims.insert(used);
+		expect((await polled(id)).status).toBe(200);
+		expect((await ask(id)).status).toBe(200);
+		server.claims.update(used.claim_id, (row) => ({
+			...row,
+			value: { text: "Edited evidence." },
+			visibility: "public",
+		}));
+		server.claims.insert(claim("clm_new", "public"));
+		expect((await polled(id)).status).toBe(200);
+		expect((await ask(id)).status).toBe(200);
+		const running = server.matches.create(JOB, { kind: "text" });
+		expect(await (await polled(running)).json()).toMatchObject({ status: "running" });
+		server.matches.fail(running, "Invented failure");
+		expect(await (await polled(running)).json()).toMatchObject({
+			status: "failed",
+			error: "Invented failure",
+		});
+	},
+);
