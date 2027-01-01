@@ -66,7 +66,10 @@ export function mountAdminStatsRoute(app: Hono, deps: AdminStatsDeps): void {
 			...deps.counters.snapshot(now),
 			last_24_hours: {
 				...deps.ipGuard.usageLast24Hours(now),
-				answers: { used: deps.ipGuard.totalToday("answer", now), limit: deps.ipGuard.answerLimit() },
+				answers: {
+					used: deps.ipGuard.totalToday("answer", now),
+					limit: deps.ipGuard.answerLimit(),
+				},
 			},
 			submissions: deps.matches.submissionCounts(),
 			database: deps.matches.databaseUsage(),

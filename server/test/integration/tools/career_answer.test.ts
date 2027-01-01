@@ -135,6 +135,7 @@ describe("query_career, model answer", () => {
 				type: "narrative",
 				value: { text: `Marker ${word}` },
 				visibility,
+				...(visibility === "confidential" && { disclosure: "An approved public description." }),
 			}) as Claim;
 		const server = await serve({
 			claims: [
@@ -146,18 +147,32 @@ describe("query_career, model answer", () => {
 				secret("clm_x_unknown", "public", "unknownword"),
 			],
 		});
-		// Simulate a row stored with a visibility value this version cannot interpret.
-		server.db
-			.prepare("UPDATE claims SET visibility = ?, body = json_set(body, '$.visibility', ?) WHERE claim_id = ?")
-			.run("unknown", "unknown", "clm_x_unknown");
+		// Inject an inconsistent row to exercise the allow-list even when SQL selects it as public.
+		server.db.pragma("ignore_check_constraints = ON");
+		try {
+			server.db
+				.prepare("UPDATE claims SET body = json_set(body, '$.visibility', ?) WHERE claim_id = ?")
+				.run("unknown", "clm_x_unknown");
+		} finally {
+			server.db.pragma("ignore_check_constraints = OFF");
+		}
 		const { token } = server.issueToken();
 		const question = "Tell me about Stripe, tokenless secrets and pay";
 		for (const [reader, hidden] of [
 			[
 				undefined,
-				["tokenword", "confword", "privword", "unknownword", "Bob Müller", "165000", "financial reporting"],
+				[
+					"tokenword",
+					"confword",
+					"privword",
+					"unknownword",
+					"An approved public description.",
+					"Bob Müller",
+					"165000",
+					"financial reporting",
+				],
 			],
-			[token, ["confword", "privword", "unknownword", "165000"]],
+			[token, ["confword", "privword", "unknownword", "165000", "An approved public description."]],
 		] as const) {
 			await ask(server, reader, question);
 			const prompt = llm.prompts.answer.at(-1)!;
@@ -271,11 +286,13 @@ describe("query_career, model answer", () => {
 		expect(ANSWER_TIMEOUT_MS).toBe(30_000);
 		const server = await serve();
 		let seen: AbortSignal | undefined;
-		llm.careerAnswer = (signal) =>
-			new Promise((_, reject) => {
-				seen = signal;
-				signal?.addEventListener("abort", () => reject(signal.reason));
+		llm.careerAnswer = (signal) => {
+			seen = signal;
+			if (!signal) return { claim_ids: [PROJECT_1], text: TEXT };
+			return new Promise((_, reject) => {
+				signal.addEventListener("abort", () => reject(signal.reason));
 			});
+		};
 		const result = await handleQueryCareer(context(server, { timeoutMs: 30 }), {
 			information_needed: QUESTION,
 		});
@@ -299,7 +316,10 @@ describe("query_career, model answer", () => {
 		vi.stubEnv("ANTHROPIC_BASE_URL", `http://127.0.0.1:${(api.address() as AddressInfo).port}`);
 		try {
 			const server = await serve();
-			const real = selectLlm({ apiKey: "test", model: "model-a" }, { now: Date.now, log: () => {} });
+			const real = selectLlm(
+				{ apiKey: "test", model: "model-a" },
+				{ now: Date.now, log: () => {} },
+			);
 			const result = await handleQueryCareer(context(server, { llm: real, timeoutMs: 1500 }), {
 				information_needed: QUESTION,
 			});
@@ -486,6 +506,25 @@ describe("query_career, model answer", () => {
 		expect(ids((await call(server, "list_claims", {})).result)).not.toContain(id);
 		expect((await call(server, "get_claim", { claim_id: id })).error.data.symbol).toBe(
 			"claim_not_found",
+		);
+	});
+
+	it("uses one claim snapshot and sees a visibility change on the next call", async () => {
+		const server = await serve();
+		llm.careerAnswer = () => {
+			server.claims.insert({ ...publicProjectClaim, visibility: "private" });
+			return { claim_ids: [PROJECT_1], text: TEXT };
+		};
+		const first = await ask(server);
+		expect(first.result.selection).toEqual({ by: "model" });
+		expect(first.result.claims[1]).toEqual(parseClaim(publicProjectClaim));
+
+		says([PROJECT_1]);
+		const next = await ask(server);
+		expect(next.result.selection).toEqual({ by: "keywords", reason: "no_answer" });
+		expect(ids(next.result)).toEqual([PROJECT_2]);
+		expect(block(llm.prompts.answer.at(-1)!, "claims").map((c: Claim) => c.claim_id)).not.toContain(
+			PROJECT_1,
 		);
 	});
 

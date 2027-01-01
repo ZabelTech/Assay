@@ -114,7 +114,9 @@ async function modelAnswer(
 			now: new Date(started),
 		});
 		signal.throwIfAborted();
-		answer = written ? [derivedClaim(ctx, visible, written, llm.model), ...written.cited] : "no_answer";
+		answer = written
+			? [derivedClaim(ctx, visible, written, llm.model), ...written.cited]
+			: "no_answer";
 	} catch (err) {
 		answer = signal.aborted ? "timeout" : "model_error";
 		error = err instanceof Error ? err.name : "unknown";
