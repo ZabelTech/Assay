@@ -110,6 +110,10 @@ const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 // One key per environment variable, named like it.
 export const SETTINGS = z.object({
 	PORT: whole(3000, 0, 65535),
+	GIT_SHA: setting("must be 7 to 40 lowercase hex characters, or unset", (raw) => {
+		if (!raw) return undefined;
+		return /^[0-9a-f]{7,40}$/.test(raw) ? raw : REFUSED;
+	}),
 	SHUTDOWN_GRACE_SECONDS: whole(8, 1, 300),
 	DB_PATH: text("/data/cairn.db"),
 	SUBJECT: address(),
@@ -169,6 +173,7 @@ export function parseSettings(env: Env): z.output<typeof SETTINGS> {
 
 export interface Config {
 	port: number;
+	buildCommit?: string;
 	// How long a stop waits for requests and assessments in flight.
 	shutdownGraceMs: number;
 	dbPath: string;
@@ -208,6 +213,7 @@ export function loadConfig(env: Env = process.env): Config {
 	const s = parseSettings(env);
 	return {
 		port: s.PORT,
+		buildCommit: s.GIT_SHA,
 		shutdownGraceMs: s.SHUTDOWN_GRACE_SECONDS * 1000,
 		dbPath: s.DB_PATH,
 		subject: s.SUBJECT ?? "",
