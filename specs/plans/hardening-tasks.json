@@ -488,6 +488,96 @@
 			"accept": "On the frozen SHA every removed feature is shown absent from routes, settings, commands, dependencies and documents or is listed as a leftover, a database written by the tagged version opens with its rows intact, and the guard of each kept strength that has one from M0 on passes and fails on a planted fault. Every row part named under Input has a result, a command and a control, or is listed as open."
 		},
 		{
+			"id": "STOREFIX",
+			"title": "Close the gaps in the storage tests",
+			"owner": "Backend",
+			"model": "M",
+			"effort": "size",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"X0"
+			],
+			"files": [
+				"server/test/unit/storage/tokens-at-rest.test.ts",
+				"server/test/unit/storage/ip-events-prune.test.ts",
+				"server/test/unit/storage/matches.repo.test.ts",
+				"server/test/unit/storage/subject-challenge-atomic.test.ts",
+				"server/test/unit/storage/claims.repo.test.ts",
+				"server/test/unit/storage/audit-since.test.ts"
+			],
+			"brief": "hardening-briefs.md#storefix",
+			"accept": "`npm run verify` exits 0. Each of the 13 faults in the brief leaves the whole suite green before the change, and with the change makes its named test file fail on an assertion; without the fault that file passes. The commits change no file outside `server/test/unit/storage`."
+		},
+		{
+			"id": "GATESFIX",
+			"title": "Make the skip check see every test file",
+			"owner": "Platform",
+			"model": "L",
+			"effort": "size",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"STOREFIX"
+			],
+			"files": [
+				"server/test/check-skips.mjs",
+				"server/test/unit/gates.test.ts",
+				"server/vitest.config.ts"
+			],
+			"brief": "hardening-briefs.md#gatesfix",
+			"accept": "`npm run verify` exits 0 on the untouched tree and non-zero for a test file renamed to `.spec.ts` or `.tests.ts`, for a test in `server/test/unit/planted.test.mts` and for one in `server/src/domain/planted.test.ts`, and the skip check names the file each time. `server/test/unit/gates.test.ts` fails for each weakened setting in the brief. The exclusion of `src/index.ts` from coverage has its reason beside it, and no coverage floor is lower than before."
+		},
+		{
+			"id": "X0R",
+			"title": "Freeze the ground again after the fixes",
+			"owner": "Lead",
+			"model": "L",
+			"effort": "size",
+			"after": [
+				"GATESFIX"
+			],
+			"files": [
+				"specs/plans/hardening-record.md"
+			],
+			"brief": "hardening-briefs.md#x0",
+			"accept": "The record names one candidate commit on which npm run verify passes in a fresh clone and the image builds and answers /healthz, or the container rows are recorded as open with the reason. The commit of this task differs from the candidate only in the record."
+		},
+		{
+			"id": "V0AR",
+			"title": "Plant a fault against every gate, second run",
+			"owner": "Lead",
+			"model": "L",
+			"effort": "size",
+			"after": [
+				"X0R"
+			],
+			"files": [],
+			"batch": "g0r",
+			"brief": "hardening-briefs.md#v0a",
+			"accept": "On the frozen SHA every gate of npm run verify and the container start fails on a fault of the verifier's own making and passes without it, and every exclusion in the lint, type, test and coverage settings is listed with its reason. Every row part named under Input has a result, a command and a control, or is listed as open."
+		},
+		{
+			"id": "V0BR",
+			"title": "Check the cut and the kept strengths, second run",
+			"owner": "Verifier",
+			"model": "L",
+			"effort": "size",
+			"context": {
+				"strategy": "fresh",
+				"independent": true
+			},
+			"after": [
+				"X0R"
+			],
+			"files": [],
+			"batch": "g0r",
+			"brief": "hardening-briefs.md#v0b",
+			"accept": "On the frozen SHA every removed feature is shown absent from routes, settings, commands, dependencies and documents or is listed as a leftover, a database written by the tagged version opens with its rows intact, and the guard of each kept strength that has one from M0 on passes and fails on a planted fault. Every row part named under Input has a result, a command and a control, or is listed as open."
+		},
+		{
 			"id": "E0",
 			"title": "Decide M0",
 			"owner": "Lead",
@@ -495,7 +585,9 @@
 			"effort": "size",
 			"after": [
 				"V0A",
-				"V0B"
+				"V0B",
+				"V0AR",
+				"V0BR"
 			],
 			"files": [],
 			"brief": "hardening-briefs.md#e0",

@@ -784,6 +784,58 @@ Tasks with the owner Lead are not done in a container. The owner opens a session
 
 **Done when:** On the frozen SHA every removed feature is shown absent from routes, settings, commands, dependencies and documents or is listed as a leftover, a database written by the tagged version opens with its rows intact, and the guard of each kept strength that has one from M0 on passes and fails on a planted fault. Every row part named under Input has a result, a command and a control, or is listed as open.
 
+### STOREFIX
+
+**Close the gaps in the storage tests.** Backend, after X0. May change: `server/test/unit/storage/tokens-at-rest.test.ts`, `server/test/unit/storage/ip-events-prune.test.ts`, `server/test/unit/storage/matches.repo.test.ts`, `server/test/unit/storage/subject-challenge-atomic.test.ts`, `server/test/unit/storage/claims.repo.test.ts`, `server/test/unit/storage/audit-since.test.ts`.
+
+- **Goal:** The first check of the frozen ground planted 13 faults in `server/src/storage/` that no test noticed. The code is right. Each of these rules gets a test that fails when the rule is broken. Look for the same kind of gap in the same repository classes and close it too, or report it.
+- **Rules:** Test files only, no change under `server/src`. No module mocks. Where a method takes `now`, pass it. `TokensRepo.check` reads the clock itself: a spy on `Date.now` is allowed there, restored in `afterEach`. Test the behaviour, not the SQL text. Invented data only.
+- **Control:** show each fault leaving the whole suite green before your change, then its test file failing on an assertion with your change, then passing without the fault. A type error, a crash or a time-out does not count as caught.
+- **Planted faults to report:** paths under `server/src/storage/`.
+  1. `matches.repo.ts` | search: `const match_id = randomBytes(16)` | replace: `const match_id = randomBytes(4)` | must fail: `matches.repo.test.ts`. The id is the credential for a conversation.
+  2. `matches.repo.ts`, `create` | run the body without `this.db.transaction` | must fail: `matches.repo.test.ts` (the second insert fails, no row of the first stays).
+  3. `tokens.repo.ts` | search: `SET revoked = 1 WHERE token_id = ?` | replace: `SET revoked = 1 WHERE token_id >= ?` | must fail: `tokens-at-rest.test.ts` (the other tokens stay valid, whichever id sorts first).
+  4. `subject.repo.ts` | search: `WHERE email = ? AND code = ?` | replace: `WHERE (email = ? OR 1 = 1) AND code = ?` | must fail: `subject-challenge-atomic.test.ts` (a code of one address is refused for another and stays usable for its own).
+  5. `claims.repo.ts`, `rewriteSelfAttestedSubject` | remove the line that skips claims that are not `self_attested` | must fail: `claims.repo.test.ts`.
+  6. `claims.repo.ts` | search: `64 * 1024` | replace: `65 * 1024` | must fail: `claims.repo.test.ts` (one claim of exactly the limit is stored, one byte more is refused).
+  7. `claims.repo.ts` | search: `updated_at >= ?` | replace: `updated_at > ?` | must fail: `claims.repo.test.ts`.
+  8. `audit.repo.ts` | search: `timestamp >= ?` | replace: `timestamp > ?` | must fail: `audit-since.test.ts`.
+  9. `admin_audit.repo.ts` | search: `timestamp >= ?` | replace: `timestamp > ?` | must fail: `audit-since.test.ts`.
+  10. `tokens.repo.ts` | search: `<= Date.now()` | replace: `< Date.now()` | must fail: `tokens-at-rest.test.ts`.
+  11. `ip_guard.repo.ts`, `activeBan` | search: `until > ?` | replace: `until >= ?` | must fail: `ip-events-prune.test.ts`.
+  12. `ip_guard.repo.ts` | search: `at <= ?` | replace: `at < ?` | must fail: `ip-events-prune.test.ts`.
+  13. `ip_guard.repo.ts` | search: `kind = ? AND at > ?` | replace: `kind = ? AND at >= ?` | must fail: `ip-events-prune.test.ts`.
+- **Check:** SC19. `npm run verify` before the hand-over.
+- **Hand over:** TOKENS, CLAIMS, SUBJECT, AUDIT, EDGE2, MATCHKEEP: which of your tests pin the files they change. FAULTS: the 13 faults as replayed.
+
+**Done when:** `npm run verify` exits 0. Each of the 13 faults in the brief leaves the whole suite green before the change, and with the change makes its named test file fail on an assertion; without the fault that file passes. The commits change no file outside `server/test/unit/storage`.
+
+### GATESFIX
+
+**Make the skip check see every test file.** Platform, after STOREFIX. May change: `server/test/check-skips.mjs`, `server/test/unit/gates.test.ts`, `server/vitest.config.ts`.
+
+- **Goal:** `npm run verify` stays green when a test file is not run because its name does not end in `.test.ts` or because it lies under `server/src`. The skip check searches with the same pattern as the runner, so it cannot see what the runner misses. After this task no test file drops out without a red gate.
+- **Build:**
+  1. `check-skips.mjs`: a script file (`.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`, `.cjs`) under `server/test` or `server/src` is a test file if it imports `vitest` or its name holds `.test.`, `.tests.` or `.spec.`. Each test file that is not in the report is a problem `not run: <path>`. Today every test file imports `vitest` and no helper does. Look for the import statement, not for the word: a search for the bare text also finds `check-skips.mjs` itself, which holds the pattern. Do not widen the `include` of the runner instead: then the next ending is missed again. A file under `web/` is not covered: PAGETEST adds tests for the page, so tell it in the hand-over what it has to extend.
+  2. `vitest.config.ts`: put the reason for leaving out `src/index.ts` beside the exclusion: it runs in a process of its own, where `start.test.ts` and the smoke script start it. Check that this is true. Then measure the floors again on your tree: the value rounded down, minus 1. No floor goes down.
+  3. `gates.test.ts`: fail for each weakened setting under "Planted faults". Read settings as the existing tests do, without a new dependency.
+- **Rules:** Do not change what `verify` runs or its order. Keep the cases the check already names (`skip`, `skipIf`, `runIf`, `todo`, `describe.todo`, `skip()` inside a test). If a pin needs a file outside your paths, ask as in rule 1.
+- **Control:** first show `npm run verify` exit 0 with each fault of 1 to 4 on the tree as found. After the fix each exits 1 and the output names the file. Then put the old check back and show them pass again.
+- **Planted faults to report:**
+  1. `server/test/unit/decision-records.test.ts` renamed to `decision-records.spec.ts` | must fail: `npm run check:skips` after the test run.
+  2. The same file renamed to `decision-records.tests.ts` | must fail: the same.
+  3. A failing test in the new file `server/test/unit/planted.test.mts` | must fail: the same.
+  4. A failing test in the new file `server/src/domain/planted.test.ts` | must fail: the same.
+  5. `server/vitest.config.ts` | `retry: 2` added to the test settings | must fail: `gates.test.ts`.
+  6. A test with `{ retry: 2 }`, and one with `it.fails`, in a scratch test file | must fail: `gates.test.ts`.
+  7. `server/tsconfig.json` (plant only) | `noUncheckedIndexedAccess` set to `false` | must fail: `gates.test.ts`.
+  8. `tsconfig.json` (plant only) | `server/test/unit` added to `exclude` | must fail: `gates.test.ts`.
+  9. `.gitignore` (plant only) | a line `web/` added, which hides tracked files from the linter | must fail: `gates.test.ts`.
+- **Check:** SC20 and SC21. `npm run verify` before the hand-over.
+- **Hand over:** PAGETEST: see build step 1. TESTS: which of its checks on retries and weakened settings exist now. FAULTS: the faults above.
+
+**Done when:** `npm run verify` exits 0 on the untouched tree and non-zero for a test file renamed to `.spec.ts` or `.tests.ts`, for a test in `server/test/unit/planted.test.mts` and for one in `server/src/domain/planted.test.ts`, and the skip check names the file each time. `server/test/unit/gates.test.ts` fails for each weakened setting in the brief. The exclusion of `src/index.ts` from coverage has its reason beside it, and no coverage floor is lower than before.
+
 ### E0
 
 **Decide M0.** Lead, after V0A, V0B. May change: nothing, read-only.
