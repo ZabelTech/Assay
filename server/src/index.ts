@@ -11,12 +11,14 @@ try {
 	if (!config.subject) {
 		throw new ConfigError(["SUBJECT is required: set it to the candidate's mail address"]);
 	}
-	const { app, db, matches, close, startReport } = composeApp(config);
+	const { app, db, matches, close, startReport, version } = composeApp(config);
 	for (const line of startReport) process.stdout.write(`${line}\n`);
 
 	// The declared type also allows HTTP/2 servers. Without a `createServer` option it is this one.
 	const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
-		process.stdout.write(`Cairn server listening on http://localhost:${info.port}\n`);
+		process.stdout.write(
+			`Cairn server listening on http://localhost:${info.port}, version ${version}\n`,
+		);
 	}) as Server;
 	installShutdown({
 		server,

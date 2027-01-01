@@ -226,6 +226,17 @@ export class MatchesRepo {
 		return rows.map((row) => ({ ...row, source_stored: Boolean(row.source_stored) }));
 	}
 
+	submissionCounts() {
+		const counts = { running: 0, failed: 0, published: 0, hidden: 0 };
+		for (const { status, state } of this.list()) {
+			if (status === "running") counts.running++;
+			else if (status === "failed") counts.failed++;
+			else if (state === "published") counts.published++;
+			else if (state === "hidden") counts.hidden++;
+		}
+		return counts;
+	}
+
 	show(id: string): MatchDetails | undefined {
 		const row = this.db
 			.prepare(`SELECT ${MATCH_FIELDS}, created_at, public_id, kind, url, ${publicationState(PUBLISHED)}
@@ -334,6 +345,16 @@ export class MatchesRepo {
 		const freePages = Number(this.db.pragma("freelist_count", { simple: true }));
 		const pageSize = Number(this.db.pragma("page_size", { simple: true }));
 		return (pageCount - freePages) * pageSize;
+	}
+
+	databaseUsage() {
+		const pageCount = Number(this.db.pragma("page_count", { simple: true }));
+		const pageSize = Number(this.db.pragma("page_size", { simple: true }));
+		return {
+			used_bytes: this.bytesInUse(),
+			file_bytes: pageCount * pageSize,
+			limit_bytes: this.maxDbBytes,
+		};
 	}
 
 	get maxDbBytes(): number {

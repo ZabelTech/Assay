@@ -63,6 +63,19 @@ export class IpGuardRepo {
 		return max !== undefined && this.totalToday(action, now) >= max;
 	}
 
+	usageLast24Hours(now: number) {
+		return {
+			assessments: {
+				used: this.totalToday("match", now),
+				limit: this.limits.matches_per_day_total ?? Number.MAX_SAFE_INTEGER,
+			},
+			questions: {
+				used: this.totalToday("question", now),
+				limit: this.limits.questions_per_day_total ?? Number.MAX_SAFE_INTEGER,
+			},
+		};
+	}
+
 	ban(ip: string, hours: number, reason: string, now = Date.now()): void {
 		this.db
 			.prepare(`INSERT OR REPLACE INTO ip_bans (ip, until, reason) VALUES (?, ?, ?)`)
