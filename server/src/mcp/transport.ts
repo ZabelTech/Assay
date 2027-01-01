@@ -201,15 +201,29 @@ export function mcpCredentials(
 	};
 }
 
-// One function, so that the rule of who a ban blocks stands in one place.
+// A ban is set by hand and blocks what a stranger can post: the recruiter API, and MCP without a
+// valid token. Never a page, a token holder, the admin API or a mailed link, because people share
+// addresses. One function, so that this rule stands in one place.
 export function banCheck(
 	deps: Pick<McpRouteDeps, "ipGuard" | "clientIpHeader" | "now">,
 ): MiddlewareHandler {
 	return async (c, next) => {
-		if (deps.ipGuard.activeBan(clientIp(c, deps.clientIpHeader), deps.now())) {
-			return c.json({ error: "Your address is temporarily blocked." }, 403);
+		const path = c.req.path;
+		const isMcp = isMcpPath(path);
+		if (c.req.method !== "POST" || !(isMcp || path.startsWith("/api/"))) return next();
+		if (isMcp) {
+			const auth = c.get("mcpAuth");
+			if (!(auth instanceof CairnError) && auth.authenticated) return next();
 		}
-		await next();
+		const now = deps.now();
+		const ban = deps.ipGuard.activeBan(clientIp(c, deps.clientIpHeader), now);
+		if (!ban) return next();
+		if (!isMcp) return c.json({ error: "Your address is temporarily blocked." }, 403);
+		const blocked = new CairnError("rate_limited", "this address is temporarily blocked", {
+			retry_after_seconds: Math.ceil((ban.until - now) / 1000),
+		});
+		// Answers by itself: the status table gives this symbol 429, which stands for a spent limit.
+		return c.json(rpcError(null, blocked), 403);
 	};
 }
 
