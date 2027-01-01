@@ -120,7 +120,7 @@ function flows() {
 		...reference().matchAll(/\x60\x60\x60sh\n# flow: ([^\n]+)\n([\s\S]*?)\n\x60\x60\x60/g),
 	];
 	const result = new Map<string, string[]>();
-	for (const [, name, body] of blocks) {
+	for (const [, name = "", body = ""] of blocks) {
 		if (result.has(name)) throw new Error(`Duplicate admin API flow: ${name}`);
 		result.set(name, body.trim().split("\n").filter(Boolean));
 	}
@@ -137,7 +137,7 @@ async function runCurlLine(
 		line,
 	);
 	if (!command) throw new Error(`Invalid documented curl command: ${line}`);
-	const [, method, url, options, status, capture] = command;
+	const [, method = "", url = "", options = "", status, capture] = command;
 	const expand = (value: string) =>
 		value.replace(/\$([A-Z_]+)/g, (_, name: string) => {
 			const replacement = variables.get(name);
@@ -151,7 +151,7 @@ async function runCurlLine(
 	while (remaining) {
 		const option = /^ (-H|--data-raw) (?:"((?:[^"\\]|\\["\\])*)"|'([^']*)')/.exec(remaining);
 		if (!option) throw new Error(`Unsupported curl options: ${remaining}`);
-		const [, flag, doubleQuoted, singleQuoted] = option;
+		const [, flag, doubleQuoted, singleQuoted = ""] = option;
 		const value =
 			doubleQuoted === undefined ? singleQuoted : expand(doubleQuoted.replace(/\\(["\\])/g, "$1"));
 		if (flag === "-H") {
@@ -167,19 +167,26 @@ async function runCurlLine(
 
 	const target = new URL(expand(url));
 	expect(target.origin).toBe(server.operatorUrl);
+	const path = target.pathname + target.search;
+	const response = await server.rawFetch(path, { method, headers, body });
+	expect(response.status, line).toBe(Number(status));
+
 	if (target.pathname === "/admin/api/subject/verify/start") {
 		// Both overrides are optional. The server would silently use its defaults for a typo.
-		expect(JSON.parse(body ?? "{}")).toEqual({
+		const payload = JSON.parse(body ?? "{}");
+		expect(payload).toEqual({
 			email: server.subject,
 			method: "click_through_link",
 		});
+		for (const field of ["email", "method"]) {
+			const refused = await server.rawFetch(path, {
+				method,
+				headers,
+				body: JSON.stringify({ ...payload, [field]: false }),
+			});
+			expect(refused.status, `An invalid ${field} must be refused`).toBe(400);
+		}
 	}
-	const response = await server.rawFetch(target.pathname + target.search, {
-		method,
-		headers,
-		body,
-	});
-	expect(response.status, line).toBe(Number(status));
 
 	if (capture === "mail") {
 		const link = lastLink(server);
@@ -188,9 +195,10 @@ async function runCurlLine(
 		variables.set("MAIL_LINK", link);
 		variables.set("CHALLENGE", challenge);
 	} else if (capture) {
-		const [variable, field] = capture.split("=");
-		const value = (await response.json())[field];
-		expect(typeof value, `Response field ${field}`).toBe("string");
+		const [variable = "", field = ""] = capture.split("=");
+		const payload = (await response.json()) as Record<string, unknown>;
+		const value = payload[field];
+		if (typeof value !== "string") throw new Error(`Missing string response field: ${field}`);
 		variables.set(variable, value);
 	}
 }

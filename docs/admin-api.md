@@ -22,7 +22,7 @@ All paths under `/admin/api/` require the admin token, including unknown paths. 
 | --- | --- | --- | --- | --- |
 | GET | `/admin/api/whoami` | admin token | Return `subject` and `verified` (200). | — |
 | GET | `/admin/api/subject` | admin token | Return `email`, `verified`, `verified_at` and `challenge_method` (200). The last two are null before verification. | — |
-| POST | `/admin/api/subject/verify/start` | admin token | Mail a new link to the current subject (202). | Optional `email` (must match the current subject) and `method` (`click_through_link`). |
+| POST | `/admin/api/subject/verify/start` | admin token | Mail a new link to the current subject (202). Return 400 for an invalid address or method. | Optional `email` (must match the current subject) and `method` (`click_through_link`). |
 | POST | `/admin/api/subject/verify/resend` | admin token | Replace the newest pending subject link (202, or 400 if none is pending). | — |
 | POST | `/admin/api/subject/change-email` | admin token | Mail a link to the requested address (202). Confirmation moves the subject's claims and removes endorsements and pending solicitations for the old subject. | `new_email` |
 | GET | `/admin/api/claims` | admin token | List claims (200). Optional query parameters `type`, `limit` and `cursor`. | — |
