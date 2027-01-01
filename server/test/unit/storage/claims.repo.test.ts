@@ -1,7 +1,8 @@
-// Rules of the claim store that a change of address, the size cap and reading by date rest on.
+// Rules of the claim store that a change of address, deletion, the size cap and paged reading by
+// date rest on.
 import { describe, expect, it } from "vitest";
 import type { Attestation, Claim } from "../../../src/domain/types.js";
-import { ClaimsRepo } from "../../../src/storage/claims.repo.js";
+import { ClaimsRepo, encodeCursor } from "../../../src/storage/claims.repo.js";
 import { openDatabase } from "../../../src/storage/db.js";
 
 const OLD = "old@example.com";
@@ -61,6 +62,61 @@ describe("ClaimsRepo.rewriteSelfAttestedSubject", () => {
 		expect(repo.get("c_other")?.subject).toBe("other@example.com");
 		db.close();
 	});
+
+	it("counts every claim it moved and finds them under the new address", () => {
+		const db = openDatabase(":memory:");
+		const repo = new ClaimsRepo(db);
+		repo.insert(claim("c_one"));
+		repo.insert(claim("c_two"));
+
+		expect(repo.rewriteSelfAttestedSubject(OLD, NEW)).toBe(2);
+		// A second change of address selects by the stored subject, not by the claim text.
+		expect(repo.rewriteSelfAttestedSubject(NEW, OLD)).toBe(2);
+		db.close();
+	});
+
+	it("moves no claim when one of them cannot be written", () => {
+		// WHY: claims split between two addresses match neither subject as a whole.
+		const db = openDatabase(":memory:");
+		const repo = new ClaimsRepo(db);
+		repo.insert(claim("c_one"));
+		repo.insert(claim("c_two"));
+		db.exec(
+			"CREATE TRIGGER refuse BEFORE UPDATE ON claims WHEN OLD.claim_id = 'c_two' BEGIN SELECT RAISE(ABORT, 'invented failure'); END",
+		);
+
+		expect(() => repo.rewriteSelfAttestedSubject(OLD, NEW)).toThrow("invented failure");
+		expect(repo.list().map((c) => c.subject)).toEqual([OLD, OLD]);
+		db.close();
+	});
+});
+
+describe("ClaimsRepo deletion", () => {
+	it("deletes the named claim and no other", () => {
+		const db = openDatabase(":memory:");
+		const repo = new ClaimsRepo(db);
+		for (const id of ["c_a", "c_b", "c_c"]) repo.insert(claim(id));
+
+		expect(repo.delete("c_b")).toBe(true);
+
+		expect(repo.list().map((c) => c.claim_id)).toEqual(["c_a", "c_c"]);
+		db.close();
+	});
+
+	it("deletes no claim of a level when one of them cannot be deleted", () => {
+		// WHY: a partly removed set of endorsements would still be served as current.
+		const db = openDatabase(":memory:");
+		const repo = new ClaimsRepo(db);
+		repo.insert(claim("c_one", { attestation: endorsed }));
+		repo.insert(claim("c_two", { attestation: endorsed }));
+		db.exec(
+			"CREATE TRIGGER refuse BEFORE DELETE ON claims WHEN OLD.claim_id = 'c_two' BEGIN SELECT RAISE(ABORT, 'invented failure'); END",
+		);
+
+		expect(() => repo.deleteByAttestationLevel("email_attested")).toThrow("invented failure");
+		expect(repo.list()).toHaveLength(2);
+		db.close();
+	});
 });
 
 describe("ClaimsRepo.insert", () => {
@@ -95,6 +151,31 @@ describe("ClaimsRepo.list since", () => {
 		const ids = repo.list({ since: "2030-01-02T00:00:00.000Z" }).map((c) => c.claim_id);
 
 		expect(ids).toEqual(["c_at"]);
+		db.close();
+	});
+});
+
+describe("ClaimsRepo.list pages", () => {
+	it("orders claims of the same instant by id, so that a cursor skips none", () => {
+		// WHY: the cursor names the last claim of a page. With another order a later page would
+		// leave claims out.
+		const db = openDatabase(":memory:");
+		const repo = new ClaimsRepo(db);
+		repo.insert(claim("c_b"));
+		repo.insert(claim("c_a"));
+
+		const first = repo.list({ limit: 1 });
+		const rest = repo.list({ cursor: encodeCursor(first[0]!) });
+
+		expect([...first, ...rest].map((c) => c.claim_id)).toEqual(["c_a", "c_b"]);
+		db.close();
+	});
+
+	it("refuses a limit of zero", () => {
+		const db = openDatabase(":memory:");
+		const repo = new ClaimsRepo(db);
+
+		expect(() => repo.list({ limit: 0 })).toThrow(/positive whole number/);
 		db.close();
 	});
 });

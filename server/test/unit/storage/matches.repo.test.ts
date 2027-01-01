@@ -30,6 +30,9 @@ describe("MatchesRepo.create", () => {
 
 		expect(first).toMatch(/^[0-9a-f]{32,}$/);
 		expect(second).not.toBe(first);
+		// The public id is a second random id: it must not lead back to the conversation.
+		expect(publicIdOf(db, first)).toMatch(/^[0-9a-f]{32,}$/);
+		expect(publicIdOf(db, first)).not.toBe(first);
 		db.close();
 	});
 
@@ -83,6 +86,60 @@ describe("MatchesRepo.failInterrupted", () => {
 		expect(repo.get(running)?.error).toMatch(/interrupted/);
 		expect(repo.get(done)?.status).toBe("done");
 		expect(repo.get(done)?.error).toBeNull();
+		db.close();
+	});
+
+	it("keeps the reason of a run that had already failed", () => {
+		// WHY: a restart must not replace what the recruiter was told before it.
+		const db = openDatabase(":memory:");
+		const repo = new MatchesRepo(db);
+		const failed = repo.create("job text", { kind: "text" });
+		repo.fail(failed, "invented failure");
+
+		repo.failInterrupted();
+
+		expect(repo.get(failed)?.error).toBe("invented failure");
+		db.close();
+	});
+});
+
+describe("MatchesRepo by id", () => {
+	it("reads and changes the named match and no other", () => {
+		// WHY: each id is one recruiter's conversation. Nobody else's may change or be shown.
+		const db = openDatabase(":memory:");
+		const repo = new MatchesRepo(db);
+		// Ids are random. Acting on the one that sorts in the middle leaves a neighbour on each side.
+		const [before, target, after] = ["one", "two", "three"]
+			.map((job_text) => repo.create(job_text, { kind: "text" }))
+			.sort();
+		const others = () => [repo.get(before!), repo.get(after!)];
+		const untouched = others();
+
+		repo.addExchange(target!, "invented question", "invented answer");
+		expect(repo.get(target!)?.messages).toHaveLength(2);
+		repo.finish(target!, result);
+		expect(repo.get(target!)?.status).toBe("done");
+		repo.fail(target!, "invented failure");
+		expect(repo.get(target!)?.status).toBe("failed");
+
+		expect(others()).toEqual(untouched);
+		db.close();
+	});
+});
+
+describe("MatchesRepo.results", () => {
+	it("lists the later of two matches of the same instant first", () => {
+		// WHY: of a job submitted twice the highscore keeps the first entry it reads, which has to
+		// be the newer assessment even when both carry the same time.
+		const db = openDatabase(":memory:");
+		const repo = new MatchesRepo(db);
+		const first = repo.create("job text", { kind: "text" });
+		const second = repo.create("job text", { kind: "text" });
+		repo.finish(first, { ...result, overall: 10 });
+		repo.finish(second, { ...result, overall: 20 });
+		db.prepare("UPDATE matches SET created_at = ?").run("2030-01-01T00:00:00.000Z");
+
+		expect(repo.results().map((r) => r.result.overall)).toEqual([20, 10]);
 		db.close();
 	});
 });

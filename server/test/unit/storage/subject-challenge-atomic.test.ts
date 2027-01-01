@@ -1,6 +1,6 @@
-// Subject and endorsement challenge consumption is single-use: a second consume of
-// the same challenge returns undefined. These tests call the repository one after
-// the other in one process, so they do not show what happens when two callers race.
+// Subject and endorsement challenges prove control of one mailbox, once: only the value that was
+// sent is accepted, and a second consume returns undefined. These tests call the repository one
+// after the other in one process, so they do not show what happens when two callers race.
 import { describe, expect, it } from "vitest";
 import { openDatabase } from "../../../src/storage/db.js";
 import { SubjectRepo } from "../../../src/storage/subject.repo.js";
@@ -50,6 +50,66 @@ describe("SubjectRepo.consumeChallenge — a code belongs to one address", () =>
 		expect(subjects.consumeChallenge({ email: "alice@example.com", code: code! })?.email).toBe(
 			"alice@example.com",
 		);
+		db.close();
+	});
+});
+
+describe("SubjectRepo challenges — only what was sent is accepted", () => {
+	it("refuses a wrong code for the right address", () => {
+		const db = openDatabase(":memory:");
+		const subjects = new SubjectRepo(db);
+		subjects.createChallenge("alice@example.com", "code_return");
+
+		// Codes are hexadecimal, so this one was never issued.
+		expect(
+			subjects.consumeChallenge({ email: "alice@example.com", code: "NOT-A-CODE" }),
+		).toBeUndefined();
+		db.close();
+	});
+
+	it("refuses a challenge token that was never issued", () => {
+		const db = openDatabase(":memory:");
+		const subjects = new SubjectRepo(db);
+		subjects.createChallenge("alice@example.com", "click_through_link");
+
+		expect(subjects.consumeChallenge({ challenge: "never-issued" })).toBeUndefined();
+		db.close();
+	});
+
+	it("creates no code for a click-through link", () => {
+		// WHY: a code nobody is sent would be a second, unused way to pass the same challenge.
+		const db = openDatabase(":memory:");
+		const subjects = new SubjectRepo(db);
+
+		expect(
+			subjects.createChallenge("alice@example.com", "click_through_link").code,
+		).toBeUndefined();
+		db.close();
+	});
+
+	it("gives an endorsement link at least 128 random bits", () => {
+		// WHY: whoever has the link can publish an endorsement in the endorser's name.
+		const db = openDatabase(":memory:");
+		const subjects = new SubjectRepo(db);
+		const { challenge } = subjects.createEndorsementChallenge({
+			endorser_email: "bob@example.org",
+			value: { summary: "invented" },
+		});
+
+		expect(challenge).toMatch(/^[A-Za-z0-9_-]{22,}$/);
+		db.close();
+	});
+});
+
+describe("SubjectRepo.isVerified", () => {
+	it("answers for the asked address only", () => {
+		// WHY: verifying one mailbox says nothing about another.
+		const db = openDatabase(":memory:");
+		const subjects = new SubjectRepo(db);
+		subjects.markVerified("alice@example.com", { challenge_method: "click_through_link" });
+
+		expect(subjects.isVerified("alice@example.com")).toBe(true);
+		expect(subjects.isVerified("mallory@example.com")).toBe(false);
 		db.close();
 	});
 });

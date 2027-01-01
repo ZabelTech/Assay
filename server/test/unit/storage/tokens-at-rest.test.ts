@@ -1,5 +1,6 @@
 // A reader token is a credential. The database must hold only what cannot be used as one, and a
 // token stops working exactly when it is revoked or runs out.
+import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../../../src/storage/db.js";
 import { TokensRepo } from "../../../src/storage/tokens.repo.js";
@@ -21,6 +22,26 @@ describe("reader tokens at rest", () => {
 	});
 });
 
+describe("an unknown reader token", () => {
+	it("is invalid although other tokens are stored", () => {
+		// WHY: only the very token that was issued opens anything.
+		const db = openDatabase(":memory:");
+		const repo = new TokensRepo(db);
+		repo.issue({ expires_at: new Date(Date.now() + 86_400_000).toISOString() });
+		const row = db.prepare("SELECT token_hash FROM tokens").get() as { token_hash: string };
+		// One guess whose hash sorts below the stored one and one whose hash sorts above it.
+		const guesses = Array.from({ length: 10_000 }, (_, i) => `invented-guess-${i}`);
+		const hash = (guess: string) => createHash("sha256").update(guess).digest("hex");
+		const below = guesses.find((g) => hash(g) < row.token_hash);
+		const above = guesses.find((g) => hash(g) > row.token_hash);
+
+		for (const guess of [below, above]) {
+			if (guess !== undefined) expect(repo.check(guess).kind).toBe("invalid");
+		}
+		db.close();
+	});
+});
+
 describe("revoking a reader token", () => {
 	it("ends that token and no other", () => {
 		// WHY: the candidate withdraws one share link. The other readers keep theirs.
@@ -37,6 +58,18 @@ describe("revoking a reader token", () => {
 		expect(repo.check(target!.token).kind).toBe("revoked");
 		expect(repo.check(before!.token).kind).toBe("valid");
 		expect(repo.check(after!.token).kind).toBe("valid");
+		db.close();
+	});
+
+	it("is reported as revoked also after the token has run out", () => {
+		// WHY: that the candidate withdrew it says more than that its time is over.
+		const db = openDatabase(":memory:");
+		const repo = new TokensRepo(db);
+		const { token, token_id } = repo.issue({ expires_at: "2020-01-01T00:00:00.000Z" });
+
+		repo.revoke(token_id);
+
+		expect(repo.check(token).kind).toBe("revoked");
 		db.close();
 	});
 });
