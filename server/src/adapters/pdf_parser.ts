@@ -35,7 +35,9 @@ const chunks = [];
 process.stdin.on("data", (chunk) => chunks.push(chunk)).on("end", () => {
 	const finish = (code, stream, text) => stream.write(text, () => process.exit(code));
 	const workerData = { unpdf, pdf: Buffer.concat(chunks) };
-	const worker = new Worker(${JSON.stringify(PARSE)}, { eval: true, workerData });
+	// PDF.js prints warnings about the file. Kept apart, they get neither into the text nor the reason.
+	const options = { eval: true, workerData, stdout: true, stderr: true };
+	const worker = new Worker(${JSON.stringify(PARSE)}, options);
 	worker.on("message", (text) => finish(0, process.stdout, text));
 	worker.on("error", (err) => finish(1, process.stderr, err.message));
 	setInterval(() => {

@@ -105,6 +105,13 @@ describe("PDF parser limits", () => {
 		await expect(parser.extractText(pdfWith("Still working"))).rejects.toThrow("1 ms");
 	});
 
+	it("reports why a file is refused and not what the PDF library prints about it", async () => {
+		// WHY: the library can print a line for every fault in a stranger's file, and the reason is logged.
+		await expect(new UnpdfParser().extractText(Buffer.from("not a pdf"))).rejects.toThrow(
+			/^InvalidPDFException: Invalid PDF structure\.$/,
+		);
+	});
+
 	it("leaves the server responsive while it parses", { timeout: 60_000 }, async () => {
 		// WHY: a parse in this process would hold up every other visitor.
 		let ticks = 0;
