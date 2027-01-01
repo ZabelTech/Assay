@@ -112,15 +112,37 @@ export interface McpRouteDeps {
 	version: string;
 }
 
-// Simple in-memory token bucket per source (IP for unauth; token_id for auth).
-class RateLimiter {
+// A fixed window per key, in memory: a restart gives every key a new window, and no more. What has
+// to outlast a restart, the daily limits and the bans, is stored by IpGuardRepo.
+export class RateLimiter {
 	private buckets = new Map<string, { count: number; reset_at: number }>();
+	private next_sweep = 0;
+
 	constructor(
 		private window_ms: number,
 		private max: number,
-	) {}
+	) {
+		// Any other value would switch the limit off or block for ever.
+		for (const [name, value] of Object.entries({ window_ms, max })) {
+			if (!Number.isInteger(value) || value < 1) {
+				throw new Error(`rate limit ${name} must be a whole number of at least 1`);
+			}
+		}
+	}
+
+	// Keys held at the moment.
+	get size(): number {
+		return this.buckets.size;
+	}
 
 	check(key: string, now: number): { ok: boolean; retry_after_seconds: number } {
+		// Once per window: callers choose how many keys there are, and a sweep visits them all.
+		if (now >= this.next_sweep) {
+			for (const [k, bucket] of this.buckets) {
+				if (bucket.reset_at <= now) this.buckets.delete(k);
+			}
+			this.next_sweep = now + this.window_ms;
+		}
 		const b = this.buckets.get(key);
 		if (!b || b.reset_at <= now) {
 			this.buckets.set(key, { count: 1, reset_at: now + this.window_ms });
