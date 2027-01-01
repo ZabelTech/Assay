@@ -1,7 +1,9 @@
 // #7 admin routes — mounted at /admin/api/*, closed by default: one gate asks for the admin bearer
 // on every path except the completion endpoints in OPEN_ADMIN_ROUTES.
 import type { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import type { Mailer } from "../adapters/mailer.js";
+import { CairnError } from "../domain/errors.js";
 import { type AdminAuditDeps, mountAdminAuditRoutes } from "./audit.js";
 import { requireAdmin } from "./auth.js";
 import { type AdminClaimDeps, mountAdminClaimRoutes } from "./claims.js";
@@ -38,6 +40,8 @@ export const OPEN_ADMIN_ROUTES: ReadonlySet<string> = new Set([
 	"GET /admin/api/endorsement/complete",
 ]);
 
+export const ADMIN_MAX_BODY_BYTES = 128 * 1024;
+
 export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 	const admin = requireAdmin(deps.adminTokens);
 	const mailDeps = { ...deps, mailer: deps.mailer ?? MAIL_OFF };
@@ -45,6 +49,18 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 	// In front of every route. The match is exact, so a spelling nobody listed needs the token.
 	app.use("/admin/api/*", (c, next) =>
 		OPEN_ADMIN_ROUTES.has(`${c.req.method} ${c.req.path}`) ? next() : admin(c, next),
+	);
+	// Behind the gate: the limit reads a body that has no Content-Length, the gate needs none.
+	app.use(
+		"/admin/api/*",
+		bodyLimit({
+			maxSize: ADMIN_MAX_BODY_BYTES,
+			// The one admin answer that sets its own status: the status table has no 413.
+			onError: (c) => {
+				const tooLarge = new CairnError("malformed_input", "request body exceeds size limit");
+				return c.json({ error: tooLarge.toRpcError() }, 413);
+			},
+		}),
 	);
 
 	app.get("/admin/api/whoami", admin, (c) => {

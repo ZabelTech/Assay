@@ -2,7 +2,7 @@
 // without a valid admin token unless its method and path stand in the table of open routes
 // below, and a route added tomorrow is closed without any auth code of its own.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { OPEN_ADMIN_ROUTES } from "../../../src/admin/routes.js";
+import { ADMIN_MAX_BODY_BYTES, OPEN_ADMIN_ROUTES } from "../../../src/admin/routes.js";
 import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 // Why each open route is open. A route that is open in the code and missing here fails the walk.
@@ -13,6 +13,10 @@ const OPEN: Record<string, string> = {
 };
 // WHY: a walk over zero routes would pass. There are 19 closed and 3 open routes.
 const MIN_ROUTES = 22;
+
+// The limit as a number of its own: the uploads below end at a multiple of it, also on code
+// that does not export the constant yet. With an undefined limit they would never end.
+const LIMIT = 131072;
 
 type Legs = Record<string, Record<string, string>>;
 
@@ -155,5 +159,108 @@ describe("admin gate", () => {
 			const res = await server.rawFetch(`${path}?challenge=x`, { method: "HEAD" });
 			expect(res.status, path).toBe(401);
 		}
+	});
+});
+
+describe("admin body limit", () => {
+	let server: TestServer;
+	beforeEach(async () => {
+		server = await buildTestServer({ subjectVerified: true });
+	});
+	afterEach(() => server.close());
+
+	const json = { "content-type": "application/json" };
+
+	// A body without Content-Length that counts what the server pulled from it.
+	function upload(totalBytes: number, chunk = 16 * 1024) {
+		const pulled = { bytes: 0 };
+		const body = new ReadableStream<Uint8Array>(
+			{
+				pull(ctrl) {
+					if (pulled.bytes >= totalBytes) return ctrl.close();
+					pulled.bytes += chunk;
+					ctrl.enqueue(new Uint8Array(chunk).fill(0x20));
+				},
+			},
+			{ highWaterMark: 0 },
+		);
+		return { body, pulled };
+	}
+
+	// A valid claim, padded with spaces behind the JSON to an exact number of bytes.
+	function claimOfBytes(bytes: number): string {
+		const claim = JSON.stringify({ type: "skill", value: { name: "Rust" } });
+		return claim + " ".repeat(bytes - claim.length);
+	}
+
+	it("is 131,072 bytes", () => {
+		// WHY: a claim may hold 64 KiB of text, so the limit has to leave room for its JSON and not much more.
+		expect(ADMIN_MAX_BODY_BYTES).toBe(LIMIT);
+	});
+
+	it("reads nothing from a caller without the token", async () => {
+		// WHY: the gate stands in front of the limit. The limit reads; the gate must refuse first.
+		const { body, pulled } = upload(4 * LIMIT);
+		const res = await server.rawFetch("/admin/api/claims", {
+			method: "POST",
+			body,
+			duplex: "half",
+		} as RequestInit);
+		expect(res.status).toBe(401);
+		expect(pulled.bytes).toBe(0);
+	});
+
+	it("stops reading at the limit and answers 413 in the admin error shape", async () => {
+		const { body, pulled } = upload(4 * LIMIT);
+		const res = await server.adminFetch("/admin/api/claims", {
+			method: "POST",
+			body,
+			duplex: "half",
+		} as RequestInit);
+		expect(res.status).toBe(413);
+		const answer = (await res.json()) as { error: { message: string; data: { symbol: string } } };
+		expect(answer.error.data.symbol).toBe("malformed_input");
+		expect(answer.error.message).toBe("request body exceeds size limit");
+		expect(pulled.bytes).toBeLessThanOrEqual(LIMIT + 16 * 1024);
+		expect(server.claims.list()).toEqual([]);
+	});
+
+	it("refuses on the Content-Length header alone", async () => {
+		// WHY: with the header the limit answers without reading. A string body carries no such
+		// header inside the process, so the header is set by hand.
+		const res = await server.adminFetch("/admin/api/claims", {
+			method: "POST",
+			headers: { ...json, "content-length": "131073" },
+			body: "{}",
+		});
+		expect(res.status).toBe(413);
+	});
+
+	it("accepts a claim of exactly 131,072 bytes and refuses one byte more", async () => {
+		// WHY: pins the number. A limit of 1 KiB would refuse real claims and no other case would notice.
+		const atLimit = await server.adminFetch("/admin/api/claims", {
+			method: "POST",
+			headers: json,
+			body: claimOfBytes(131072),
+		});
+		expect(atLimit.status).toBe(201);
+		const above = await server.adminFetch("/admin/api/claims", {
+			method: "POST",
+			headers: json,
+			body: claimOfBytes(131073),
+		});
+		expect(above.status).toBe(413);
+		expect(server.claims.list()).toHaveLength(1);
+	});
+
+	it("limits the open completion route too", async () => {
+		const { body, pulled } = upload(4 * LIMIT);
+		const res = await server.rawFetch("/admin/api/subject/verify/complete", {
+			method: "POST",
+			body,
+			duplex: "half",
+		} as RequestInit);
+		expect(res.status).toBe(413);
+		expect(pulled.bytes).toBeLessThanOrEqual(LIMIT + 16 * 1024);
 	});
 });
