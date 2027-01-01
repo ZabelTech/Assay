@@ -14,7 +14,7 @@ export interface ToolContext {
 	subject: string;
 	operatorUrl: string;
 	claims: ClaimsRepo;
-	audit: AuditRepo;
+	audit: Pick<AuditRepo, "record">;
 	auth: RequestAuth;
 	requestId: string;
 }

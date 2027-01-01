@@ -22,23 +22,26 @@ export interface Overrides {
 	pdfParser?: PdfParser;
 	publicFetch?: PublicFetch;
 	now?: () => number;
+	dailyIntervalMs?: number;
 	log?: (line: LogLine) => void;
 	version?: string;
 }
 
-function openConfigured(path: string) {
+function openConfigured(path: string, log: (line: LogLine) => void) {
 	try {
-		return openDatabase(path);
+		return openDatabase(path, (text) => log({ event: "migration", text }));
 	} catch (err) {
 		throw databaseError(path, err);
 	}
 }
 
 export function composeApp(config: Config, overrides: Overrides = {}) {
-	const db = openConfigured(config.dbPath);
+	const log = overrides.log ?? ((line) => process.stdout.write(`${JSON.stringify(line)}\n`));
+	const now = overrides.now ?? Date.now;
+	const db = openConfigured(config.dbPath, log);
 
 	const mailer = overrides.mailer ?? (config.smtp ? new SmtpMailer(config.smtp) : undefined);
-	const llm = overrides.llm ?? selectLlm(config.llm);
+	const llm = overrides.llm ?? selectLlm(config.llm, { log, now });
 
 	const claims = new ClaimsRepo(db);
 	const tokens = new TokensRepo(db);
@@ -49,7 +52,12 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 	const adminTokens = new AdminTokensRepo(db);
 	const adminAudit = new AdminAuditRepo(db);
 	const ipGuard = new IpGuardRepo(db, config.ipLimits);
-	const matches = new MatchesRepo(db);
+	const matches = new MatchesRepo(db, {
+		retentionDays: config.matchRetentionDays,
+		maxDbBytes: config.matchMaxDbBytes,
+		now,
+	});
+	matches.prune();
 	// Evaluations run in-process: whatever was running before this start will never finish.
 	matches.failInterrupted();
 
@@ -92,10 +100,25 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 		mcpPublic: config.mcpPublic,
 		llm,
 		publicFetch: overrides.publicFetch ?? createPublicFetch(),
-		now: overrides.now ?? Date.now,
-		log: overrides.log ?? ((line) => process.stdout.write(`${JSON.stringify(line)}\n`)),
+		now,
+		log,
 		version: overrides.version ?? "0.0.0",
 	});
+
+	const dailyJobs = [{ name: "prune matches", run: () => matches.prune() }];
+	const dailyTimer = setInterval(() => {
+		for (const { name, run } of dailyJobs) {
+			try {
+				run();
+			} catch (err) {
+				log({
+					event: "daily job failed",
+					job: name,
+					error: err instanceof Error ? err.message : String(err),
+				});
+			}
+		}
+	}, overrides.dailyIntervalMs ?? 86_400_000).unref();
 
 	return {
 		app,
@@ -110,6 +133,9 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 		matches,
 		mailer,
 		startReport,
-		close: () => db.close(),
+		close: () => {
+			clearInterval(dailyTimer);
+			db.close();
+		},
 	};
 }

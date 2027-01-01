@@ -1,7 +1,7 @@
 // Fetches a URL a stranger typed into the open recruiter page. Only public addresses are reachable:
 // the check runs inside the socket's own DNS lookup, so a name can't resolve to a public address for
 // the check and to an internal one for the connection. Redirects are followed by hand for the same
-// reason.
+// reason. Only the two web ports are reachable, so that a link can't knock on other services.
 import { type LookupAddress, lookup as dnsLookup } from "node:dns";
 import http from "node:http";
 import https from "node:https";
@@ -14,9 +14,14 @@ export interface FetchedPage {
 
 export type PublicFetch = (url: string) => Promise<FetchedPage>;
 
+export interface PublicFetchOptions {
+	timeoutMs?: number; // for the whole fetch, redirects included
+	ports?: number[];
+	resolve?: typeof dnsLookup;
+}
+
 const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_REDIRECTS = 4;
-const TIMEOUT_MS = 15_000;
 
 const nonPublicV4 = new BlockList();
 for (const [net, prefix] of [
@@ -52,9 +57,10 @@ export function isPublicAddress(address: string): boolean {
 
 export function createPublicFetch(
 	isAllowed: (address: string) => boolean = isPublicAddress,
+	{ timeoutMs = 15_000, ports = [80, 443], resolve = dnsLookup }: PublicFetchOptions = {},
 ): PublicFetch {
 	const lookup: LookupFunction = (hostname, options, callback) => {
-		dnsLookup(hostname, { ...options, all: true }, (err, found) => {
+		resolve(hostname, { ...options, all: true }, (err, found) => {
 			const addresses = (found ?? []) as LookupAddress[];
 			if (err) return callback(err, "", 4);
 			const first = addresses[0];
@@ -74,6 +80,8 @@ export function createPublicFetch(
 			const request = (url.protocol === "https:" ? https : http).get(
 				url,
 				{
+					// A new connection for every request: a kept one would skip the lookup and its check.
+					agent: false,
 					lookup,
 					signal,
 					headers: {
@@ -113,10 +121,12 @@ export function createPublicFetch(
 
 	return async (raw) => {
 		let url = new URL(raw);
-		const signal = AbortSignal.timeout(TIMEOUT_MS);
+		const signal = AbortSignal.timeout(timeoutMs);
 		for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
 			if (url.protocol !== "https:" && url.protocol !== "http:")
 				throw new Error("only http(s) links work");
+			const port = Number(url.port || (url.protocol === "https:" ? 443 : 80));
+			if (!ports.includes(port)) throw new Error(`port ${port} is not allowed`);
 			const result = await once(url, signal);
 			if (!("redirect" in result)) return result;
 			url = new URL(result.redirect, url);

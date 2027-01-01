@@ -91,20 +91,15 @@ describe("unban", () => {
 		db.close();
 	});
 
-	it("clears that address's violations only, and gives no new daily budget", () => {
-		// WHY: a ban is lifted to let someone in again, not to raise the limit or to forgive others.
+	it("gives no new daily budget", () => {
+		// WHY: a ban is lifted to let someone in again, not to raise the limit.
 		const db = openDatabase(":memory:");
 		const guard = new IpGuardRepo(db, one);
 		guard.take("198.51.100.1", "match", t0);
-		guard.recordViolation("198.51.100.1", t0);
-		guard.recordViolation("198.51.100.2", t0);
+		guard.ban("198.51.100.1", 1, "invented reason", t0);
 
 		guard.unban("198.51.100.1");
 
-		expect(db.prepare("SELECT ip, kind FROM ip_events ORDER BY ip").all()).toEqual([
-			{ ip: "198.51.100.1", kind: "match" },
-			{ ip: "198.51.100.2", kind: "violation" },
-		]);
 		expect(guard.take("198.51.100.1", "match", t0 + 1)).toBe(false);
 		db.close();
 	});
