@@ -110,6 +110,7 @@ const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 // One key per environment variable, named like it.
 export const SETTINGS = z.object({
 	PORT: whole(3000, 0, 65535),
+	SHUTDOWN_GRACE_SECONDS: whole(8, 1, 300),
 	DB_PATH: text("/data/cairn.db"),
 	SUBJECT: address(),
 	OPERATOR_URL: baseUrl("http://localhost:3000"),
@@ -166,6 +167,8 @@ export function parseSettings(env: Env): z.output<typeof SETTINGS> {
 
 export interface Config {
 	port: number;
+	// How long a stop waits for requests and assessments in flight.
+	shutdownGraceMs: number;
 	dbPath: string;
 	subject: string;
 	operatorUrl: string;
@@ -201,6 +204,7 @@ export function loadConfig(env: Env = process.env): Config {
 	const s = parseSettings(env);
 	return {
 		port: s.PORT,
+		shutdownGraceMs: s.SHUTDOWN_GRACE_SECONDS * 1000,
 		dbPath: s.DB_PATH,
 		subject: s.SUBJECT ?? "",
 		operatorUrl: s.OPERATOR_URL,
