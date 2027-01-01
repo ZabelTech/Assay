@@ -87,6 +87,26 @@ function baseUrl(fallback: string) {
 	);
 }
 
+const HOST_NAME =
+	/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.?$/;
+
+function hostNames() {
+	return setting(
+		"must be a comma-separated list of lowercase host names such as old.example.com",
+		(raw) => {
+			const list = (raw ?? "")
+				.split(",")
+				.map((entry) => entry.trim())
+				.filter((entry) => entry.length > 0);
+			return list.every(
+				(entry) => HOST_NAME.test(entry) && httpUrl(`https://${entry}`)?.hostname === entry,
+			)
+				? list
+				: REFUSED;
+		},
+	);
+}
+
 // Browsers send an origin in exactly one spelling, and the list is compared literally. That is also
 // why * is refused: it would match nobody. Unset allows no other origin, because opening the server
 // to other sites is a choice that the operator has to make.
@@ -118,6 +138,7 @@ export const SETTINGS = z.object({
 	DB_PATH: text("/data/cairn.db"),
 	SUBJECT: address(),
 	OPERATOR_URL: baseUrl("http://localhost:3000"),
+	OLD_HOSTS: hostNames(),
 	OPERATOR_TYPE: oneOf(OPERATOR_TYPES, "self_hosted"),
 	MAILER: oneOf(MAILERS, "off"),
 	SMTP_HOST: text(undefined),
@@ -134,6 +155,7 @@ export const SETTINGS = z.object({
 	IP_QUESTIONS_PER_DAY: whole(100, 0),
 	MATCHES_PER_DAY_TOTAL: whole(50, 0),
 	QUESTIONS_PER_DAY_TOTAL: whole(250, 0),
+	QUERY_ANSWERS_PER_DAY_TOTAL: whole(250, 0),
 	MATCH_RETENTION_DAYS: whole(90, 1),
 	MATCH_MAX_DB_MB: whole(500, 1),
 	MCP_PUBLIC: flag(true),
@@ -167,6 +189,13 @@ export function parseSettings(env: Env): z.output<typeof SETTINGS> {
 	if (!env.SMTP_USER !== !env.SMTP_PASS) {
 		problems.push("SMTP_USER and SMTP_PASS must be set together or not at all");
 	}
+	if (env.OLD_HOSTS) {
+		const oldHosts = SETTINGS.shape.OLD_HOSTS.safeParse(env.OLD_HOSTS).data;
+		const operatorUrl = SETTINGS.shape.OPERATOR_URL.safeParse(env.OPERATOR_URL).data;
+		if (operatorUrl && oldHosts?.includes(new URL(operatorUrl).hostname)) {
+			problems.push("OLD_HOSTS must exclude the host of OPERATOR_URL");
+		}
+	}
 	if (!result.success || problems.length > 0) throw new ConfigError(problems);
 	return result.data;
 }
@@ -179,6 +208,7 @@ export interface Config {
 	dbPath: string;
 	subject: string;
 	operatorUrl: string;
+	oldHosts: string[];
 	operatorType: (typeof OPERATOR_TYPES)[number];
 	// Present only when MAILER is smtp.
 	smtp?: {
@@ -200,6 +230,7 @@ export interface Config {
 		// Over all addresses: what bounds the bill of the model.
 		matches_per_day_total: number;
 		questions_per_day_total: number;
+		answers_per_day_total: number;
 	};
 	matchRetentionDays: number;
 	matchMaxDbBytes: number;
@@ -218,6 +249,7 @@ export function loadConfig(env: Env = process.env): Config {
 		dbPath: s.DB_PATH,
 		subject: s.SUBJECT ?? "",
 		operatorUrl: s.OPERATOR_URL,
+		oldHosts: s.OLD_HOSTS,
 		operatorType: s.OPERATOR_TYPE,
 		smtp:
 			s.MAILER === "smtp" && s.SMTP_HOST
@@ -239,6 +271,7 @@ export function loadConfig(env: Env = process.env): Config {
 			questions_per_day: s.IP_QUESTIONS_PER_DAY,
 			matches_per_day_total: s.MATCHES_PER_DAY_TOTAL,
 			questions_per_day_total: s.QUESTIONS_PER_DAY_TOTAL,
+			answers_per_day_total: s.QUERY_ANSWERS_PER_DAY_TOTAL,
 		},
 		matchRetentionDays: s.MATCH_RETENTION_DAYS,
 		matchMaxDbBytes: s.MATCH_MAX_DB_MB * 1024 ** 2,

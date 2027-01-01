@@ -35,7 +35,9 @@ const ZERO_MODEL = {
 type Composed = ReturnType<typeof composeApp>;
 type Stats = ReturnType<Composed["counters"]["snapshot"]> & {
 	version: string;
-	last_24_hours: ReturnType<Composed["ipGuard"]["usageLast24Hours"]>;
+	last_24_hours: ReturnType<Composed["ipGuard"]["usageLast24Hours"]> & {
+		answers: { used: number; limit: number };
+	};
 	submissions: ReturnType<Composed["matches"]["submissionCounts"]>;
 	database: ReturnType<Composed["matches"]["databaseUsage"]>;
 };
@@ -65,6 +67,7 @@ function start(env: Record<string, string> = {}) {
 			OPERATOR_URL: "https://test.invalid",
 			MATCHES_PER_DAY_TOTAL: "9",
 			QUESTIONS_PER_DAY_TOTAL: "15",
+			QUERY_ANSWERS_PER_DAY_TOTAL: "11",
 			MATCH_MAX_DB_MB: "8",
 			...env,
 		}),
@@ -193,11 +196,17 @@ it("preserves the sliding usage window across restart while process counters res
 	composed.ipGuard.recordEvaluation("192.0.2.1", now);
 	composed.ipGuard.recordEvaluation("192.0.2.2", now);
 	composed.ipGuard.take("192.0.2.1", "question", now);
+	composed.ipGuard.takeAnswer("192.0.2.2", now);
+	composed.ipGuard.takeAnswer("192.0.2.3", now);
 	// Insert the old row last so the normal write-time cleanup leaves the read a row to exclude.
-	composed.ipGuard.recordEvaluation("192.0.2.3", now - 25 * HOUR);
+	composed.ipGuard.takeAnswer("192.0.2.4", now - 25 * HOUR);
 	await composed.app.request("/");
 	const before = await stats(composed);
-	const window = { assessments: { used: 2, limit: 9 }, questions: { used: 1, limit: 15 } };
+	const window = {
+		answers: { used: 2, limit: 11 },
+		assessments: { used: 2, limit: 9 },
+		questions: { used: 1, limit: 15 },
+	};
 	expect(before.last_24_hours).toEqual(window);
 	expect(before.since_start.requests["2xx"]).toBe(1);
 
@@ -256,6 +265,8 @@ it("returns only the listed fields and only numbers apart from the build version
 		"database.file_bytes",
 		"database.limit_bytes",
 		"database.used_bytes",
+		"last_24_hours.answers.limit",
+		"last_24_hours.answers.used",
 		"last_24_hours.assessments.limit",
 		"last_24_hours.assessments.used",
 		"last_24_hours.questions.limit",

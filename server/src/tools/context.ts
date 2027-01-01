@@ -3,6 +3,7 @@
 import type { AuthState } from "../domain/visibility.js";
 import type { AuditRepo } from "../storage/audit.repo.js";
 import type { ClaimsRepo } from "../storage/claims.repo.js";
+import type { AnswerWriter } from "./career_answer.js";
 
 export interface RequestAuth extends AuthState {
 	token_id: string | null;
@@ -17,4 +18,7 @@ export interface ToolContext {
 	audit: Pick<AuditRepo, "record">;
 	auth: RequestAuth;
 	requestId: string;
+	ip: string;
+	now: () => number;
+	answers?: AnswerWriter;
 }

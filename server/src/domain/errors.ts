@@ -14,6 +14,10 @@ export const ERROR_CODES = {
 	precondition_failed_verification: -32011,
 	immutable_field: -32012,
 	mail_unavailable: -32013,
+	// JSON-RPC 2.0: the message itself is wrong, before any tool or resource is looked at.
+	parse_error: -32700,
+	invalid_request: -32600,
+	method_not_found: -32601,
 	// JSON-RPC 2.0: a fault of the server itself, never a mistake of the caller.
 	internal_error: -32603,
 } as const;
@@ -38,6 +42,9 @@ export const HTTP_STATUS: Record<ErrorSymbol, number> = {
 	precondition_failed_verification: 412,
 	immutable_field: 409,
 	mail_unavailable: 503,
+	parse_error: 400,
+	invalid_request: 400,
+	method_not_found: 404,
 	internal_error: 500,
 };
 

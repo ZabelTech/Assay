@@ -1,5 +1,4 @@
-// Daily limits for the open recruiter page, per address and over all of them, and temporary bans,
-// which are set by hand only.
+// Daily limits for the recruiter page and model career answers, and temporary manual bans.
 // Persisted, because the Fly machine stops when idle and an in-memory counter would reset with it.
 import type { Database } from "better-sqlite3";
 
@@ -9,12 +8,15 @@ const HOUR_MS = 3_600_000;
 export interface IpLimits {
 	matches_per_day: number;
 	questions_per_day: number;
-	// Over all addresses. loadConfig always sets both; left out, there is no total.
+	// Over all addresses. Without these limits, assessments and follow-up questions have no total.
 	matches_per_day_total?: number;
 	questions_per_day_total?: number;
+	// Model answers are off unless a positive total is configured.
+	answers_per_day_total?: number;
 }
 
 export type LimitedAction = "match" | "question";
+type TotalledAction = LimitedAction | "answer";
 
 export interface IpBan {
 	ip: string;
@@ -48,19 +50,38 @@ export class IpGuardRepo {
 		this.record(ip, "evaluation", now);
 	}
 
-	// Model use of the last 24 hours over all addresses, in assessments or questions started.
-	totalToday(action: LimitedAction, now = Date.now()): number {
+	// Model use of the last 24 hours over all addresses.
+	totalToday(action: TotalledAction, now = Date.now()): number {
 		const row = this.db
 			.prepare(`SELECT COUNT(*) AS n FROM ip_events WHERE kind = ? AND at > ?`)
-			.get(action === "match" ? "evaluation" : "question", now - DAY_MS) as { n: number };
+			.get(action === "match" ? "evaluation" : action, now - DAY_MS) as { n: number };
 		return row.n;
 	}
 
 	// A limit per address does not bound the bill of someone with many addresses. This one does.
-	totalReached(action: LimitedAction, now = Date.now()): boolean {
+	totalReached(action: TotalledAction, now = Date.now()): boolean {
 		const { matches_per_day_total, questions_per_day_total } = this.limits;
-		const max = action === "match" ? matches_per_day_total : questions_per_day_total;
+		const max = {
+			match: matches_per_day_total,
+			question: questions_per_day_total,
+			answer: this.answerLimit(),
+		}[action];
 		return max !== undefined && this.totalToday(action, now) >= max;
+	}
+
+	answerLimit(): number {
+		return this.limits.answers_per_day_total ?? 0;
+	}
+
+	// Take the write lock before checking the total so every connection shares the same budget.
+	takeAnswer(ip: string, now = Date.now()): boolean {
+		return this.db
+			.transaction(() => {
+				if (this.totalReached("answer", now)) return false;
+				this.record(ip, "answer", now);
+				return true;
+			})
+			.immediate();
 	}
 
 	usageLast24Hours(now: number) {
@@ -92,7 +113,7 @@ export class IpGuardRepo {
 			.all(now) as IpBan[];
 	}
 
-	private record(ip: string, kind: LimitedAction | "evaluation", now: number): void {
+	private record(ip: string, kind: TotalledAction | "evaluation", now: number): void {
 		this.db.prepare(`DELETE FROM ip_events WHERE at <= ?`).run(now - DAY_MS);
 		this.db.prepare(`INSERT INTO ip_events (ip, kind, at) VALUES (?, ?, ?)`).run(ip, kind, now);
 	}

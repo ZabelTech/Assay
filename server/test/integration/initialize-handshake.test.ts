@@ -52,8 +52,9 @@ describe("§10 initialize handshake", () => {
 		expect(revokedRes.body.result?.capabilities).toEqual(cap);
 	});
 
-	it("returns protocolVersion the SDK negotiated", async () => {
+	it("states the one protocol revision the server speaks", async () => {
+		// WHY: the client applies the rules of the revision it reads here to every later answer.
 		const res = await server.request({ method: "initialize", params: initPayload });
-		expect(res.body.result?.protocolVersion).toBeDefined();
+		expect(res.body.result?.protocolVersion).toBe("2025-06-18");
 	});
 });

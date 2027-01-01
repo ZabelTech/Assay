@@ -10,7 +10,7 @@ export interface StubRequirement {
 	claim_ids: string[];
 }
 
-type Step = "extract" | "judge" | "explain" | "chat";
+type Step = "extract" | "judge" | "explain" | "chat" | "answer";
 
 // What a call was told besides its texts. `kind` is what the stub saw, `step` what the caller named.
 export interface StubCall {
@@ -21,6 +21,7 @@ export interface StubCall {
 }
 
 export class StubLlm implements Llm {
+	readonly model = "stub-model";
 	readonly calls: StubCall[] = [];
 	// This step gives no answer until its signal ends it, like a model that hangs.
 	hangs?: Step;
@@ -29,7 +30,9 @@ export class StubLlm implements Llm {
 		judge: [] as string[],
 		explain: [] as string[],
 		chat: [] as string[],
+		answer: [] as string[],
 	};
+	careerAnswer: (signal?: AbortSignal) => unknown = () => ({ claim_ids: [], text: "" });
 	summary = "A solid fit.";
 	note = "Has done that before.";
 	betweenTheLines: (StubRequirement & { clue: string })[] = [];
@@ -50,6 +53,11 @@ export class StubLlm implements Llm {
 
 	async json(req: { system: string; user: string } & Omit<StubCall, "kind">): Promise<any> {
 		const seen = `${req.system}\n${req.user}`;
+		if (req.step === "answer") {
+			this.prompts.answer.push(seen);
+			await this.enter("answer", req);
+			return this.careerAnswer(req.signal);
+		}
 		if (req.system.startsWith("Extract")) {
 			this.prompts.extract.push(seen);
 			await this.enter("extract", req);

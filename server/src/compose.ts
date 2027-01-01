@@ -4,8 +4,9 @@ import { type Mailer, SmtpMailer } from "./adapters/mailer.js";
 import { type PdfParser, UnpdfParser } from "./adapters/pdf_parser.js";
 import { type PublicFetch, createPublicFetch } from "./adapters/public_fetch.js";
 import { createCounters } from "./admin/stats.js";
-import { type LogLine, buildApp } from "./app.js";
+import { type BuildAppDeps, type LogLine, buildApp } from "./app.js";
 import { type Config, databaseError } from "./config.js";
+import type { McpRouteDeps } from "./mcp/transport.js";
 import { AdminAuditRepo } from "./storage/admin_audit.repo.js";
 import { AdminTokensRepo } from "./storage/admin_tokens.repo.js";
 import { AuditRepo } from "./storage/audit.repo.js";
@@ -78,7 +79,9 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 	];
 	if (!mailer) startReport.push("Mail is off: set MAILER=smtp and SMTP_HOST to turn it on");
 	if (!llm) {
-		startReport.push("Assessments are off: set ANTHROPIC_API_KEY and LLM_MODEL to turn them on");
+		startReport.push(
+			"Assessments are off. query_career answers by keyword. Set ANTHROPIC_API_KEY and LLM_MODEL to enable model use.",
+		);
 	}
 	if (config.subject && config.subject.toLowerCase() !== subjects.currentSubject().toLowerCase()) {
 		startReport.push("SUBJECT differs from the subject in the database, and the database counts");
@@ -88,8 +91,9 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 		startReport.push("OPERATOR_URL is plain http: links and the tokens in them travel unencrypted");
 	}
 
-	const app = buildApp({
+	const deps: BuildAppDeps & Pick<McpRouteDeps, "answers"> = {
 		operatorUrl: config.operatorUrl,
+		oldHosts: config.oldHosts,
 		operatorType: config.operatorType,
 		db,
 		claims,
@@ -107,12 +111,17 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 		clientIpHeader: config.clientIpHeader,
 		mcpPublic: config.mcpPublic,
 		llm,
+		answers:
+			llm && config.ipLimits.answers_per_day_total > 0
+				? { llm, take: (ip) => ipGuard.takeAnswer(ip, now()), log }
+				: undefined,
 		publicFetch: overrides.publicFetch ?? createPublicFetch(),
 		now,
 		log,
 		counters,
 		version,
-	});
+	};
+	const app = buildApp(deps);
 
 	const dailyJobs = [
 		{ name: "prune matches", run: () => matches.prune() },

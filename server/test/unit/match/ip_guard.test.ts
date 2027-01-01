@@ -21,13 +21,17 @@ describe("IpGuardRepo", () => {
 		const dir = mkdtempSync(join(tmpdir(), "cairn-ip-guard-"));
 		try {
 			const path = join(dir, "test.db");
-			const spent = { matches_per_day: 1, questions_per_day: 1 };
+			const spent = { matches_per_day: 1, questions_per_day: 1, answers_per_day_total: 1 };
 			const first = openDatabase(path);
-			expect(new IpGuardRepo(first, spent).take("a", "match", 0)).toBe(true);
+			const initial = new IpGuardRepo(first, spent);
+			expect(initial.take("a", "match", 0)).toBe(true);
+			expect(initial.takeAnswer("a", 0)).toBe(true);
 			first.close();
 
 			const second = openDatabase(path);
-			expect(new IpGuardRepo(second, spent).take("a", "match", 1)).toBe(false);
+			const reopened = new IpGuardRepo(second, spent);
+			expect(reopened.take("a", "match", 1)).toBe(false);
+			expect(reopened.takeAnswer("b", 1)).toBe(false);
 			second.close();
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
@@ -84,10 +88,17 @@ describe("totals over all addresses", () => {
 	});
 
 	it("a total of 0 switches the action off", () => {
-		const off = { ...limits, matches_per_day_total: 0, questions_per_day_total: 0 };
+		const off = {
+			...limits,
+			matches_per_day_total: 0,
+			questions_per_day_total: 0,
+			answers_per_day_total: 0,
+		};
 		const guard = new IpGuardRepo(openDatabase(":memory:"), off);
 		expect(guard.totalReached("match", 0)).toBe(true);
 		expect(guard.totalReached("question", 0)).toBe(true);
+		expect(guard.takeAnswer("a", 0)).toBe(false);
+		expect(guard.totalToday("answer", 0)).toBe(0);
 	});
 
 	it("counts through an index", () => {

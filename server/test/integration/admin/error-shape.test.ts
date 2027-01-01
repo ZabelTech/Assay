@@ -28,6 +28,9 @@ const CONTRACT = {
 	precondition_failed_verification: [-32011, 412],
 	immutable_field: [-32012, 409],
 	mail_unavailable: [-32013, 503],
+	parse_error: [-32700, 400],
+	invalid_request: [-32600, 400],
+	method_not_found: [-32601, 404],
 	internal_error: [-32603, 500],
 } as const;
 type ErrorSymbol = keyof typeof CONTRACT;

@@ -24,12 +24,14 @@ const KINDS: Record<string, string[]> = {
 		"IP_QUESTIONS_PER_DAY",
 		"MATCHES_PER_DAY_TOTAL",
 		"QUESTIONS_PER_DAY_TOTAL",
+		"QUERY_ANSWERS_PER_DAY_TOTAL",
 		"MATCH_RETENTION_DAYS",
 		"MATCH_MAX_DB_MB",
 	],
 	flag: ["SMTP_SECURE", "MCP_PUBLIC"],
 	choice: ["OPERATOR_TYPE", "MAILER", "LLM_EFFORT"],
 	url: ["OPERATOR_URL"],
+	hostNames: ["OLD_HOSTS"],
 	origins: ["CORS_ORIGINS"],
 	address: ["SUBJECT", "SMTP_FROM"],
 	commit: ["GIT_SHA"],
@@ -68,6 +70,20 @@ const JUNK: Record<string, string[]> = {
 		"https://a.example/path",
 		"https://a.example,nonsense",
 		"ftp://a.example",
+	],
+	hostNames: [
+		"https://old.example",
+		"old.example/",
+		"old.example:8080",
+		"Old.example",
+		"*",
+		"*.old.example",
+		"a@old.example",
+		"old.example?x",
+		"old example",
+		"old.example;b",
+		"old..example",
+		"-old.example",
 	],
 	address: [
 		"alice",
@@ -162,6 +178,16 @@ describe("settings: the class", () => {
 			problemsOf({ MAILER: "smtp", SMTP_HOST: "mail.example", SMTP_USER: "u", SMTP_PASS: "p" }),
 		).toEqual([]);
 	});
+
+	it("refuses the operator's host among old hosts, even when its URL has a port", () => {
+		// A redirect to the current host would repeat indefinitely.
+		expect(
+			problemsOf({ OPERATOR_URL: "https://CV.example:8443", OLD_HOSTS: "old.example,cv.example" }),
+		).toEqual(["OLD_HOSTS must exclude the host of OPERATOR_URL"]);
+		expect(problemsOf({ OLD_HOSTS: "localhost", PORT: "bad" })).toContain(
+			"OLD_HOSTS must exclude the host of OPERATOR_URL",
+		);
+	});
 });
 
 describe("settings: values", () => {
@@ -173,6 +199,7 @@ describe("settings: values", () => {
 		DB_PATH: "/var/lib/other.db",
 		SUBJECT: "bob@example.com",
 		OPERATOR_URL: "https://cv.example",
+		OLD_HOSTS: "old.example, older.example,,",
 		OPERATOR_TYPE: "hosted",
 		MAILER: "smtp",
 		SMTP_HOST: "mail.example",
@@ -189,6 +216,7 @@ describe("settings: values", () => {
 		IP_QUESTIONS_PER_DAY: "2",
 		MATCHES_PER_DAY_TOTAL: "3",
 		QUESTIONS_PER_DAY_TOTAL: "4",
+		QUERY_ANSWERS_PER_DAY_TOTAL: "5",
 		MATCH_RETENTION_DAYS: "7",
 		MATCH_MAX_DB_MB: "1",
 		MCP_PUBLIC: "false",
@@ -206,6 +234,7 @@ describe("settings: values", () => {
 			dbPath: "/var/lib/other.db",
 			subject: "bob@example.com",
 			operatorUrl: "https://cv.example",
+			oldHosts: ["old.example", "older.example"],
 			operatorType: "hosted",
 			smtp: {
 				host: "mail.example",
@@ -223,6 +252,7 @@ describe("settings: values", () => {
 				questions_per_day: 2,
 				matches_per_day_total: 3,
 				questions_per_day_total: 4,
+				answers_per_day_total: 5,
 			},
 			matchRetentionDays: 7,
 			matchMaxDbBytes: 1024 ** 2,
@@ -251,6 +281,7 @@ describe("settings: values", () => {
 			dbPath: "/data/cairn.db",
 			subject: "",
 			operatorUrl: "http://localhost:3000",
+			oldHosts: [],
 			operatorType: "self_hosted",
 			smtp: undefined,
 			corsOrigins: [],
@@ -261,6 +292,7 @@ describe("settings: values", () => {
 				questions_per_day: 100,
 				matches_per_day_total: 50,
 				questions_per_day_total: 250,
+				answers_per_day_total: 250,
 			},
 			matchRetentionDays: 90,
 			matchMaxDbBytes: 500 * 1024 ** 2,
@@ -269,13 +301,12 @@ describe("settings: values", () => {
 		});
 	});
 
-	it("an empty value means unset for free text, addresses, LLM_EFFORT, CORS_ORIGINS and GIT_SHA", () => {
+	it("an empty value means unset for free text, addresses, LLM_EFFORT, CORS_ORIGINS, GIT_SHA and OLD_HOSTS", () => {
 		// WHY: `docker run -e ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY` passes an empty string when the host has none.
 		const empty = Object.fromEntries(
-			[...KINDS.text!, ...KINDS.address!, "LLM_EFFORT", "CORS_ORIGINS", "GIT_SHA"].map((name) => [
-				name,
-				"",
-			]),
+			[...KINDS.text!, ...KINDS.address!, "LLM_EFFORT", "CORS_ORIGINS", "GIT_SHA", "OLD_HOSTS"].map(
+				(name) => [name, ""],
+			),
 		);
 		expect(loadConfig(empty)).toEqual(loadConfig({}));
 	});
