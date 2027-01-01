@@ -166,6 +166,7 @@ it("lets the candidate read the text and conversation of a hidden entry and the 
 		job_text: "",
 		result: null,
 	});
+	expect(server.matches.show("missing")).toBeUndefined();
 });
 
 it.each([
@@ -281,6 +282,18 @@ it.each(["demotion", "delete", "restoring the less visible level"])(
 		expect((await opened(publicId)).status).toBe(200);
 	},
 );
+
+it("preserves the more open recorded level when merging a question with an unknown level", async () => {
+	const used = claim("clm_used", "permissioned");
+	await start({ claims: [used] });
+	const { id, publicId } = await evaluated();
+	const futureLevel = "future_level" as Visibility;
+	server.matches.addExchange(id, "What is your role?", "I maintain a service.", [
+		[used.claim_id, futureLevel],
+	]);
+	expect(storedPairs(id)).toBe(JSON.stringify([[used.claim_id, used.visibility]]));
+	expect((await opened(publicId)).status).toBe(200);
+});
 
 it("keeps all recruiter API data and model calls behind subject verification", async () => {
 	const identity: Claim = {
