@@ -135,9 +135,7 @@ describe("TokensRepo.check by token_hash", () => {
 				created_at: AT,
 			});
 		}
-		const { token, token_id } = repo.issue({
-			expires_at: new Date(Date.now() + 86_400_000).toISOString(),
-		});
+		const { token, token_id } = repo.issue({ expires_at: "2999-01-01T00:00:00.000Z" });
 
 		const status = repo.check(token);
 		expect(status).toMatchObject({ kind: "valid", record: { token_id } });
