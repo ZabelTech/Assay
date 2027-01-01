@@ -202,11 +202,14 @@ it("follows a job from the form through polling, a question and the public read-
 	const hash = link.getAttribute("href");
 	expect(hash).toMatch(/^#job-[0-9a-f]{32}$/);
 	const before = browser.requests.length;
-	await browser.navigate(hash);
+	link.click();
+	await browser.advance();
 	expect(browser.requests.slice(before)).toEqual([
 		{ method: "GET", path: `/api/highscores/${hash.slice(5)}`, at: expect.any(Number) },
 	]);
 	expectView(browser, "result");
+	expect(field(browser, "source").hidden).toBe(false);
+	expect(field(browser, "source-text").hidden).toBe(false);
 	expect(text(browser, "source-text")).toBe(JOB.trim());
 	expect(field(browser, "ask").hidden).toBe(true);
 	expect(text(browser, "messages")).toContain(QUESTION);
@@ -412,7 +415,8 @@ it("keeps every displayed string from the routes as text across the journey and 
 	await browser.navigate("");
 	expectView(browser, "start");
 	checkText();
-	await browser.navigate(scoreLink(browser).getAttribute("href"));
+	scoreLink(browser).click();
+	await browser.advance();
 	expectView(browser, "result");
 	checkText();
 	await browser.navigate(`#job-${recorded.linked.path.split("/").at(-1)}`);
@@ -453,6 +457,7 @@ function withSourceUrl(fetch: LiveFetch, entry: Answer, url: string) {
 
 function expectPlainSource(browser: Page, url: string) {
 	expectView(browser, "result");
+	expect(field(browser, "source").hidden).toBe(false);
 	const link = field(browser, "source-link");
 	expect(link.hidden).toBe(false);
 	expect(link.textContent).toBe(url);
