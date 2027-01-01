@@ -315,10 +315,9 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 // A job that was submitted repeatedly counts once, with its newest score.
 function highscores(newestFirst: ReturnType<MatchesRepo["published"]>) {
 	const jobs = new Map<string, (typeof newestFirst)[number]>();
-	for (const entry of newestFirst) {
-		const { title, company } = entry;
+	for (const { id, title, company, score } of newestFirst) {
 		const key = JSON.stringify([title, company]).toLowerCase();
-		if (!jobs.has(key)) jobs.set(key, entry);
+		if (!jobs.has(key)) jobs.set(key, { id, title, company, score });
 	}
 	return [...jobs.values()].sort((a, b) => b.score - a.score);
 }

@@ -27,11 +27,7 @@ const MODEL = [
 	{ text: "Backend", category: "skills", priority: "must", verdict: "no_evidence", claim_ids: [] },
 ] as const;
 
-function claim(
-	claim_id: string,
-	visibility: Visibility,
-	level: Claim["attestation"]["level"] = "self_attested",
-): Claim {
+function claim(claim_id: string, visibility: Visibility): Claim {
 	return {
 		claim_id,
 		visibility,
@@ -39,7 +35,7 @@ function claim(
 		type: "narrative",
 		value: { text: "Maintained a batch scheduler." },
 		disclosure: "Maintained a service.",
-		attestation: { level },
+		attestation: { level: "self_attested" },
 		created_at: AT,
 		updated_at: AT,
 	};
@@ -416,6 +412,10 @@ it("selects only highscore fields and records claim pairs in a stable order", as
 	);
 	server.claims.insert(z);
 	expect(storedPairs(hidden.id)).toBe(storedPairs(manual));
+	server.claims.delete(a.claim_id);
+	server.claims.insert(a);
+	const reordered = await evaluated();
+	expect(storedPairs(reordered.id)).toBe(storedPairs(hidden.id));
 });
 
 it("backfills only finished matches and keeps them subject to later claim changes", () => {
