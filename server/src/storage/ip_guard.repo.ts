@@ -1,4 +1,5 @@
-// Per-IP daily limits for the open recruiter page, and temporary bans, which are set by hand only.
+// Daily limits for the open recruiter page, per address and over all of them, and temporary bans,
+// which are set by hand only.
 // Persisted, because the Fly machine stops when idle and an in-memory counter would reset with it.
 import type { Database } from "better-sqlite3";
 
@@ -8,6 +9,9 @@ const HOUR_MS = 3_600_000;
 export interface IpLimits {
 	matches_per_day: number;
 	questions_per_day: number;
+	// Over all addresses. loadConfig always sets both; left out, there is no total.
+	matches_per_day_total?: number;
+	questions_per_day_total?: number;
 }
 
 export type LimitedAction = "match" | "question";
@@ -38,6 +42,27 @@ export class IpGuardRepo {
 		return true;
 	}
 
+	// An assessment that starts. Apart from take(), which also counts attempts that start none, such as
+	// a link that cannot be read.
+	recordEvaluation(ip: string, now = Date.now()): void {
+		this.record(ip, "evaluation", now);
+	}
+
+	// Model use of the last 24 hours over all addresses, in assessments or questions started.
+	totalToday(action: LimitedAction, now = Date.now()): number {
+		const row = this.db
+			.prepare(`SELECT COUNT(*) AS n FROM ip_events WHERE kind = ? AND at > ?`)
+			.get(action === "match" ? "evaluation" : "question", now - DAY_MS) as { n: number };
+		return row.n;
+	}
+
+	// A limit per address does not bound the bill of someone with many addresses. This one does.
+	totalReached(action: LimitedAction, now = Date.now()): boolean {
+		const { matches_per_day_total, questions_per_day_total } = this.limits;
+		const max = action === "match" ? matches_per_day_total : questions_per_day_total;
+		return max !== undefined && this.totalToday(action, now) >= max;
+	}
+
 	ban(ip: string, hours: number, reason: string, now = Date.now()): void {
 		this.db
 			.prepare(`INSERT OR REPLACE INTO ip_bans (ip, until, reason) VALUES (?, ?, ?)`)
@@ -54,7 +79,7 @@ export class IpGuardRepo {
 			.all(now) as IpBan[];
 	}
 
-	private record(ip: string, kind: LimitedAction, now: number): void {
+	private record(ip: string, kind: LimitedAction | "evaluation", now: number): void {
 		this.db.prepare(`DELETE FROM ip_events WHERE at <= ?`).run(now - DAY_MS);
 		this.db.prepare(`INSERT INTO ip_events (ip, kind, at) VALUES (?, ?, ?)`).run(ip, kind, now);
 	}
