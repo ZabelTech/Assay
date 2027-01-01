@@ -84,7 +84,7 @@ describe("the end of a reader token", () => {
 		const db = openDatabase(":memory:");
 		const repo = new TokensRepo(db);
 		const end = Date.parse("2030-01-01T00:00:00.000Z");
-		const { token } = repo.issue({ expires_at: new Date(end).toISOString() }, end - 86_400_000);
+		const { token } = repo.issue({ expires_at: new Date(end).toISOString() });
 		const clock = vi.spyOn(Date, "now");
 
 		clock.mockReturnValue(end - 1);
