@@ -147,11 +147,19 @@ Every claim, regardless of type, has the following common shape:
 
 ### 6.2 Standard claim types
 
-The v0 standard types are:
+The tables describe the top-level fields of each claim's `value`. The examples show the type and its payload. A full claim also includes the envelope fields in §6.1.
 
 #### `identity`
 
 Basic information about the subject. A career object SHOULD contain exactly one `identity` claim.
+
+|Field|Type|Required|Description|
+|-----|----|--------|-----------|
+|`name`|nonempty string|REQUIRED|The subject's display name.|
+|`pronouns`|string|OPTIONAL|The subject's pronouns.|
+|`headline`|string|OPTIONAL|Short description of the subject's work.|
+|`location`|object|OPTIONAL|May include `city` and `country`, both strings.|
+|`handles`|object|OPTIONAL|Names of services or contact channels mapped to string handles.|
 
 ```json
 {
@@ -163,7 +171,7 @@ Basic information about the subject. A career object SHOULD contain exactly one 
     "location": { "city": "Berlin", "country": "DE" },
     "handles": {
       "github": "alicechen",
-      "website": "https://alice.career",
+      "website": "https://alice.example.org",
       "email": "alice@example.com",
       "linkedin": "alicechen-eng"
     }
@@ -177,11 +185,20 @@ The `handles.email` SHOULD match the career object's `subject` value. Recruiters
 
 A position at an organization.
 
+|Field|Type|Required|Description|
+|-----|----|--------|-----------|
+|`employer`|nonempty string|REQUIRED|Name of the organization.|
+|`title`|nonempty string|REQUIRED|Position or title.|
+|`start_date`|nonempty string|REQUIRED|Start date as free text, including a year or year-month.|
+|`end_date`|string or null|OPTIONAL|End date as free text, including a year or year-month. Required as a nonempty string for `ended`. For `current`, it must be absent or null. For `undisclosed`, it may be absent, null, or a string.|
+|`status`|enum|REQUIRED|`current`, `ended`, or `undisclosed`.|
+|`summary`|string|OPTIONAL|Description of the work.|
+
 ```json
 {
   "type": "employment",
   "value": {
-    "employer": "Stripe",
+    "employer": "Example Payments",
     "title": "Senior Software Engineer",
     "start_date": "2021-03-01",
     "end_date": "2024-08-15",
@@ -191,17 +208,24 @@ A position at an organization.
 }
 ```
 
-`value.status` MUST be one of `current`, `ended`, or `undisclosed`. When `status` is `current`, `end_date` MUST be null. When `status` is `ended`, `end_date` MUST be set. When `status` is `undisclosed`, `end_date` MAY be null and the candidate is signaling that the end date is deliberately withheld; agents SHOULD distinguish this from a current position.
+An `undisclosed` status signals that the subject has withheld the status of the position. A client SHOULD distinguish it from `current`.
 
 #### `education`
 
 A program at an institution.
 
+|Field|Type|Required|Description|
+|-----|----|--------|-----------|
+|`institution`|nonempty string|REQUIRED|Name of the institution.|
+|`program`|nonempty string|REQUIRED|Program or course of study.|
+|`start_date`|nonempty string|REQUIRED|Start date as free text, including a year or year-month.|
+|`end_date`|string or null|OPTIONAL|End date as free text, including a year or year-month.|
+
 ```json
 {
   "type": "education",
   "value": {
-    "institution": "TU Berlin",
+    "institution": "Example Technical Institute",
     "program": "M.Sc. Computer Science",
     "start_date": "2017-10-01",
     "end_date": "2020-09-01"
@@ -212,6 +236,15 @@ A program at an institution.
 #### `project`
 
 Something the subject built or shipped. Evidence is particularly important for this type since v0 does not offer cryptographic verification of project authorship.
+
+|Field|Type|Required|Description|
+|-----|----|--------|-----------|
+|`name`|nonempty string|REQUIRED|Project name.|
+|`summary`|string|OPTIONAL|Description of the project.|
+|`role`|string|OPTIONAL|The subject's role.|
+|`started_at`|string|OPTIONAL|Start date as free text, including a year or year-month.|
+|`ended_at`|string or null|OPTIONAL|End date as free text, including a year or year-month.|
+|`platforms`|array of strings|OPTIONAL|Platforms the project runs on or supports.|
 
 ```json
 {
@@ -225,8 +258,8 @@ Something the subject built or shipped. Evidence is particularly important for t
     "platforms": ["iOS", "Android", "Web"]
   },
   "evidence": [
-    { "type": "url", "url": "https://github.com/alice/field-notes", "label": "Source" },
-    { "type": "url", "url": "https://apps.apple.com/...", "label": "iOS App" }
+    { "type": "url", "url": "https://code.example.org/alice/field-notes", "label": "Source" },
+    { "type": "url", "url": "https://apps.example.org/field-notes", "label": "iOS App" }
   ]
 }
 ```
@@ -235,13 +268,57 @@ Something the subject built or shipped. Evidence is particularly important for t
 
 Papers, articles, talks, books, podcasts, open-source contributions of substantial scope.
 
+|Field|Type|Required|Description|
+|-----|----|--------|-----------|
+|`title`|nonempty string|REQUIRED|Title of the work.|
+|`venue`|string|OPTIONAL|Publication, event, or other venue.|
+|`url`|HTTP(S) URL|OPTIONAL|Link to the work.|
+|`year`|number|OPTIONAL|Year of publication.|
+
+```json
+{
+  "type": "publication",
+  "value": {
+    "title": "Testing event delivery across regions",
+    "venue": "Example Systems Conference",
+    "url": "https://papers.example.org/event-delivery",
+    "year": 2025
+  }
+}
+```
+
 #### `credential`
 
 A certification, license, or formal qualification. In v0, credentials are presented as `self_attested` claims with supporting evidence (a `document` evidence object, a URL to a public credential record); cryptographic issuer attestation is deferred to v0.1 (§15).
 
+|Field|Type|Required|Description|
+|-----|----|--------|-----------|
+|`name`|nonempty string|REQUIRED|Name of the credential.|
+|`issuer`|nonempty string|REQUIRED|Organization that issued it.|
+|`issued_at`|string|OPTIONAL|Issue date as free text, including a year or year-month.|
+|`expires_at`|string or null|OPTIONAL|Expiry date as free text, including a year or year-month.|
+
+```json
+{
+  "type": "credential",
+  "value": {
+    "name": "Distributed Systems Certificate",
+    "issuer": "Example Technical Institute",
+    "issued_at": "2024-04",
+    "expires_at": "2027"
+  }
+}
+```
+
 #### `skill`
 
 A claim of capability. Skills SHOULD reference projects, employment, or other claims as evidence rather than standing alone.
+
+|Field|Type|Required|Description|
+|-----|----|--------|-----------|
+|`name`|nonempty string|REQUIRED|Name of the skill.|
+|`level`|string|OPTIONAL|Free-text proficiency level.|
+|`evidence_claims`|array of strings|RECOMMENDED|IDs of stored claims that support the skill, such as projects or employment. See §7.3 for the restriction on derived claims.|
 
 ```json
 {
@@ -249,7 +326,7 @@ A claim of capability. Skills SHOULD reference projects, employment, or other cl
   "value": {
     "name": "Distributed systems",
     "level": "advanced",
-    "evidence_claims": ["clm_8f2a...", "clm_d1c4..."]
+    "evidence_claims": ["clm_employment_example", "clm_project_example"]
   }
 }
 ```
@@ -258,13 +335,23 @@ A claim of capability. Skills SHOULD reference projects, employment, or other cl
 
 A vouch from a third party about a specific quality of the subject. Always `email_attested` (§7.2).
 
+|Field|Type|Required|Description|
+|-----|----|--------|-----------|
+|`endorser_name`|nonempty string|REQUIRED|Name of the person giving the endorsement.|
+|`endorser_role`|string|OPTIONAL|Role of the endorser.|
+|`context_claim`|string|OPTIONAL|ID of a claim that gives the context of the endorsement.|
+|`summary`|nonempty string|REQUIRED|The endorser's statement about the subject.|
+|`relationship`|string|OPTIONAL|`manager`, `report`, `peer`, `collaborator`, `client`, `mentor`, `mentee`, or an identifier beginning with `x:`.|
+|`worked_together_from`|string|OPTIONAL|Start of the collaboration as free text, including a year or year-month.|
+|`worked_together_until`|string or null|OPTIONAL|End of the collaboration as free text, including a year or year-month. Null may indicate an ongoing relationship.|
+
 ```json
 {
   "type": "endorsement",
   "value": {
     "endorser_name": "Bob Müller",
     "endorser_role": "Engineering Manager",
-    "context_claim": "clm_8f2a...",
+    "context_claim": "clm_employment_example",
     "summary": "Alice led the migration of our core payments service. Calm under pressure, technically rigorous.",
     "relationship": "manager",
     "worked_together_from": "2021-03-01",
@@ -273,13 +360,17 @@ A vouch from a third party about a specific quality of the subject. Always `emai
 }
 ```
 
-`value.relationship` is OPTIONAL and, when present, SHOULD be one of `manager`, `report`, `peer`, `collaborator`, `client`, `mentor`, or `mentee`. Custom relationships MAY use a namespaced identifier (`x:custom`).
-
-`value.worked_together_from` and `value.worked_together_until` are OPTIONAL ISO-8601 dates bounding the period the endorser worked with the subject. `worked_together_until` MAY be null when the relationship is ongoing. Together these let agents reason about whether an endorsement is from a current colleague, an old manager, or someone whose collaboration window predates the role being filled.
-
 #### `availability`
 
 Current openness to work. The protocol intentionally does not standardize an exhaustive enum here; this is the most volatile claim type and the one most likely to evolve.
+
+|Field|Type|Required|Description|
+|-----|----|--------|-----------|
+|`status`|nonempty string|REQUIRED|Free-text indication of openness to work.|
+|`role_types`|array of strings|OPTIONAL|Kinds of work the subject would consider.|
+|`locations`|object|OPTIONAL|May include a `remote` boolean and `cities`, an array of strings.|
+|`earliest_start`|string|OPTIONAL|Earliest start date as free text, including a year or year-month.|
+|`valid_until`|string|RECOMMENDED|Date through which the stated availability applies, as free text including a year or year-month.|
 
 ```json
 {
@@ -294,25 +385,53 @@ Current openness to work. The protocol intentionally does not standardize an exh
 }
 ```
 
-`value.valid_until` is RECOMMENDED. When present, querying agents SHOULD treat the availability claim as stale after that date and weight it accordingly. When absent, agents SHOULD treat the claim's `updated_at` as an upper bound on freshness and SHOULD discount availability claims whose `updated_at` is older than a few months.
+A client SHOULD treat an availability claim as stale once its `valid_until` date has passed. When the date is absent, `updated_at` indicates when the claim was last refreshed.
 
 #### `preference`
 
 Free-form preferences a candidate wants the querying agent to know. Deal-breakers, work style, role attributes that matter. Often `permissioned` rather than `public`.
 
+```json
+{
+  "type": "preference",
+  "value": {
+    "work_style": "Remote-first",
+    "travel": {
+      "maximum_days_per_month": 2
+    }
+  }
+}
+```
+
 #### `compensation`
 
 A claim about compensation. The `value.type` field discriminates between current/historical compensation and target/desired compensation. Because of the strategic and privacy implications of compensation data, candidates SHOULD default `current_total` claims to `private`, and SHOULD generally only expose `target_total` claims at `permissioned` levels.
+
+|Field|Type|Required|Description|
+|-----|----|--------|-----------|
+|`type`|enum|REQUIRED|`target_total`, `current_total`, or `historical`.|
+|`base`|number|OPTIONAL|Base compensation amount.|
+|`base_min`|number|OPTIONAL|Lower end of the base compensation range.|
+|`base_max`|number|OPTIONAL|Upper end of the base compensation range.|
+|`currency`|string|REQUIRED|ISO 4217 alphabetic currency code, written as three uppercase letters.|
+|`equity_required`|boolean|OPTIONAL|Whether equity is required.|
+|`equity_value_estimate`|number|OPTIONAL|Estimated value of equity.|
+|`bonus_target`|number|OPTIONAL|Target bonus amount.|
+|`structure_notes`|string|OPTIONAL|Context about the compensation structure.|
+|`as_of`|string|RECOMMENDED|Snapshot date as free text, including a year or year-month.|
 
 ```json
 {
   "type": "compensation",
   "value": {
     "type": "target_total",
+    "base": 200000,
     "base_min": 180000,
     "base_max": 220000,
     "currency": "EUR",
     "equity_required": true,
+    "equity_value_estimate": 35000,
+    "bonus_target": 15000,
     "structure_notes": "Open to lower base with strong equity at early-stage.",
     "as_of": "2026-05-10"
   },
@@ -320,19 +439,22 @@ A claim about compensation. The `value.type` field discriminates between current
 }
 ```
 
-The `value.type` field MUST be one of `target_total`, `current_total`, or `historical`. Compensation values SHOULD include `currency` as an ISO 4217 code. Snapshots SHOULD include `as_of` since values are time-sensitive.
-
 The protocol does not standardize equity valuation methodology, total-compensation calculation rules, or comparative metrics. Candidates state their numbers and how they derived them; consumers reason about them.
 
 #### `narrative`
 
 Free-form prose context. Used for cover-letter-equivalent content, role-specific framing, or anything that doesn't fit a structured type.
 
+|Field|Type|Required|Description|
+|-----|----|--------|-----------|
+|`text`|nonempty string|REQUIRED|The narrative.|
+|`scope`|string|OPTIONAL|Topic or intended use of the narrative.|
+
 ```json
 {
   "type": "narrative",
   "value": {
-    "text": "I'm most interested in roles at the intersection of...",
+    "text": "I'm interested in building tools for field researchers.",
     "scope": "general"
   }
 }
