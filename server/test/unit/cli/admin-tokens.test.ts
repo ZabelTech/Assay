@@ -133,6 +133,12 @@ describe("bootstrap on a database with no seeded subject", () => {
 			expect(new AdminTokensRepo(db).list(now)).toMatchObject([{ state: "active" }]);
 			expect(db.prepare("SELECT * FROM subjects").all()).toEqual([]);
 			expect(tableRows(db)).toEqual(before);
+
+			// Rollback alone is insufficient: the active-token check must precede any subject write.
+			db.exec(
+				"CREATE TRIGGER seed_fails BEFORE INSERT ON subjects BEGIN SELECT RAISE(ABORT, 'unexpected subject write'); END",
+			);
+			expect(cli(["--subject", "operator@example.com"])).toEqual(second);
 		} finally {
 			db.close();
 		}
