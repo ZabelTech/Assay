@@ -10,6 +10,7 @@ import { readJsonObject } from "./body.js";
 export interface AdminTokenDeps {
 	subjects: SubjectRepo;
 	tokens: TokensRepo;
+	now: () => number;
 }
 
 const NINETY_DAYS_MS = 90 * 86400_000;
@@ -36,7 +37,7 @@ export function mountAdminTokenRoutes(app: Hono, deps: AdminTokenDeps): void {
 			audience_hint?: string;
 			purpose?: string;
 		};
-		const now = Date.now();
+		const now = deps.now();
 		const defaultExpiry = new Date(now + NINETY_DAYS_MS).toISOString();
 		let expires_at = body.expires_at ?? defaultExpiry;
 		if (body.expires_at !== undefined) {
