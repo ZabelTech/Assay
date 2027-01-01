@@ -32,7 +32,10 @@ interface MatchesOptions {
 const DAY_MS = 86_400_000;
 
 export class MatchesRepo {
-	constructor(private db: Database, private options: MatchesOptions) {}
+	constructor(
+		private db: Database,
+		private options: MatchesOptions,
+	) {}
 
 	private retentionCutoff(): string {
 		const cutoff = this.options.now() - this.options.retentionDays * DAY_MS;
@@ -52,9 +55,7 @@ export class MatchesRepo {
 				)
 				.run(match_id, new Date(this.options.now()).toISOString(), job_text);
 			this.db
-				.prepare(
-					`INSERT INTO match_sources (match_id, public_id, kind, url) VALUES (?, ?, ?, ?)`,
-				)
+				.prepare(`INSERT INTO match_sources (match_id, public_id, kind, url) VALUES (?, ?, ?, ?)`)
 				.run(
 					match_id,
 					randomBytes(16).toString("hex"),
@@ -120,7 +121,9 @@ export class MatchesRepo {
 		this.db.transaction(() => {
 			this.db.prepare(`DELETE FROM match_sources WHERE match_id = ?`).run(match_id);
 			this.db
-				.prepare(`UPDATE matches SET status = 'failed', error = ?, job_text = '', result_json = NULL, messages_json = '[]' WHERE match_id = ?`)
+				.prepare(
+					`UPDATE matches SET status = 'failed', error = ?, job_text = '', result_json = NULL, messages_json = '[]' WHERE match_id = ?`,
+				)
 				.run(error, match_id);
 		})();
 	}
@@ -149,9 +152,13 @@ export class MatchesRepo {
 	// will never finish. Returns how many were marked.
 	failInterrupted(): number {
 		return this.db.transaction(() => {
-			this.db.exec(`DELETE FROM match_sources WHERE match_id IN (SELECT match_id FROM matches WHERE status = 'running')`);
+			this.db.exec(
+				`DELETE FROM match_sources WHERE match_id IN (SELECT match_id FROM matches WHERE status = 'running')`,
+			);
 			return this.db
-				.prepare(`UPDATE matches SET status = 'failed', error = ?, job_text = '', result_json = NULL, messages_json = '[]' WHERE status = 'running'`)
+				.prepare(
+					`UPDATE matches SET status = 'failed', error = ?, job_text = '', result_json = NULL, messages_json = '[]' WHERE status = 'running'`,
+				)
 				.run("The assessment was interrupted. Please submit the job description again.").changes;
 		})();
 	}
@@ -161,18 +168,24 @@ export class MatchesRepo {
 	}
 
 	remove(id: string): void {
-		this.db.transaction(() => {
-			const row = this.db
-				.prepare(`SELECT match_id FROM matches WHERE match_id = ?
+		this.db
+			.transaction(() => {
+				const row = this.db
+					.prepare(`SELECT match_id FROM matches WHERE match_id = ?
 					UNION ALL SELECT match_id FROM match_sources WHERE public_id = ? LIMIT 1`)
-				.get(id, id) as { match_id: string } | undefined;
-			if (!row) throw new Error(`match ${id} not found`);
-			this.deleteMatches("match_id = ?", row.match_id);
-		}).immediate();
+					.get(id, id) as { match_id: string } | undefined;
+				if (!row) throw new Error(`match ${id} not found`);
+				this.deleteMatches("match_id = ?", row.match_id);
+			})
+			.immediate();
 	}
 
 	private deleteMatches(condition: string, value: string): void {
-		this.db.prepare(`DELETE FROM match_sources WHERE match_id IN (SELECT match_id FROM matches WHERE ${condition})`).run(value);
+		this.db
+			.prepare(
+				`DELETE FROM match_sources WHERE match_id IN (SELECT match_id FROM matches WHERE ${condition})`,
+			)
+			.run(value);
 		this.db.prepare(`DELETE FROM matches WHERE ${condition}`).run(value);
 	}
 
@@ -183,7 +196,11 @@ export class MatchesRepo {
 		return (pageCount - freePages) * pageSize;
 	}
 
+	get maxDbBytes(): number {
+		return this.options.maxDbBytes;
+	}
+
 	hasRoom(): boolean {
-		return this.bytesInUse() < this.options.maxDbBytes;
+		return this.bytesInUse() < this.maxDbBytes;
 	}
 }

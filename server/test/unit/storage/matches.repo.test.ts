@@ -6,6 +6,8 @@ import type { MatchResult } from "../../../src/match/evaluate.js";
 import { openDatabase } from "../../../src/storage/db.js";
 import { MatchesRepo } from "../../../src/storage/matches.repo.js";
 
+const options = { retentionDays: 90, maxDbBytes: 500 * 1024 ** 2, now: Date.now };
+
 const result: MatchResult = {
 	title: "Engineer",
 	company: null,
@@ -24,7 +26,7 @@ describe("MatchesRepo.create", () => {
 	it("gives each conversation an id of at least 128 random bits", () => {
 		// WHY: the id is the only credential for the recruiter's conversation.
 		const db = openDatabase(":memory:");
-		const repo = new MatchesRepo(db);
+		const repo = new MatchesRepo(db, options);
 		const first = repo.create("job text one", { kind: "text" });
 		const second = repo.create("job text two", { kind: "text" });
 
@@ -40,7 +42,7 @@ describe("MatchesRepo.create", () => {
 		// WHY: half a submission is a stranger's job text that no source row accounts for, left
 		// "running" although nobody was given its id.
 		const db = openDatabase(":memory:");
-		const repo = new MatchesRepo(db);
+		const repo = new MatchesRepo(db, options);
 		db.exec(
 			"CREATE TRIGGER refuse_source BEFORE INSERT ON match_sources BEGIN SELECT RAISE(ABORT, 'invented failure'); END",
 		);
@@ -56,15 +58,16 @@ describe("MatchesRepo.getPublic", () => {
 		// WHY: the public id is linked from the highscore; a running or failed run has no result
 		// the candidate would want shown, and its job text is a stranger's upload.
 		const db = openDatabase(":memory:");
-		const repo = new MatchesRepo(db);
+		const repo = new MatchesRepo(db, options);
 		const running = repo.create("job text one", { kind: "text" });
 		const failed = repo.create("job text two", { kind: "text" });
 		const done = repo.create("job text three", { kind: "text" });
+		const failedPublicId = publicIdOf(db, failed);
 		repo.fail(failed, "invented failure");
 		repo.finish(done, result);
 
 		expect(repo.getPublic(publicIdOf(db, running))).toBeUndefined();
-		expect(repo.getPublic(publicIdOf(db, failed))).toBeUndefined();
+		expect(repo.getPublic(failedPublicId)).toBeUndefined();
 		expect(repo.getPublic(publicIdOf(db, done))?.job_text).toBe("job text three");
 		db.close();
 	});
@@ -75,7 +78,7 @@ describe("MatchesRepo.failInterrupted", () => {
 		// WHY: assessments run in the server process. After a restart nobody finishes them, and
 		// the page would poll a running entry for ever.
 		const db = openDatabase(":memory:");
-		const repo = new MatchesRepo(db);
+		const repo = new MatchesRepo(db, options);
 		const running = repo.create("job text one", { kind: "text" });
 		const done = repo.create("job text two", { kind: "text" });
 		repo.finish(done, result);
@@ -92,7 +95,7 @@ describe("MatchesRepo.failInterrupted", () => {
 	it("keeps the reason of a run that had already failed", () => {
 		// WHY: a restart must not replace what the recruiter was told before it.
 		const db = openDatabase(":memory:");
-		const repo = new MatchesRepo(db);
+		const repo = new MatchesRepo(db, options);
 		const failed = repo.create("job text", { kind: "text" });
 		repo.fail(failed, "invented failure");
 
@@ -107,7 +110,7 @@ describe("MatchesRepo by id", () => {
 	it("reads and changes the named match and no other", () => {
 		// WHY: each id is one recruiter's conversation. Nobody else's may change or be shown.
 		const db = openDatabase(":memory:");
-		const repo = new MatchesRepo(db);
+		const repo = new MatchesRepo(db, options);
 		// Ids are random. Acting on the one that sorts in the middle leaves a neighbour on each side.
 		const [before, target, after] = ["one", "two", "three"]
 			.map((job_text) => repo.create(job_text, { kind: "text" }))
@@ -134,7 +137,7 @@ describe("MatchesRepo.results", () => {
 		// WHY: of a job submitted twice the highscore keeps the first entry it reads, which has to
 		// be the newer assessment even when both carry the same time.
 		const db = openDatabase(":memory:");
-		const repo = new MatchesRepo(db);
+		const repo = new MatchesRepo(db, options);
 		const first = repo.create("job text", { kind: "text" });
 		const second = repo.create("job text", { kind: "text" });
 		repo.finish(first, { ...result, overall: 10 });

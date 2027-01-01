@@ -73,6 +73,14 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 
 	const withinLimit = (c: Context, action: LimitedAction) =>
 		deps.ipGuard.take(clientIp(c, deps.clientIpHeader), action);
+	const logDatabaseCeiling = (c: Context) => {
+		deps.log({
+			event: "match database ceiling reached",
+			request_id: c.get("requestId"),
+			in_use_mb: deps.matches.bytesInUse() / 1024 ** 2,
+			max_db_mb: deps.matches.maxDbBytes / 1024 ** 2,
+		});
+	};
 
 	app.get("/api/profile", (c) => {
 		const identity = filterByVisibility(deps.claims.list({ type: "identity" }), {
@@ -92,43 +100,25 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 		return c.json({
 			result: publicResult(match.result),
 			messages,
-			source: { kind, url, text: kind === "text" ? job_text : null },
+			source: { kind, url, text: kind === "url" ? null : job_text },
 		});
 	});
 
-	app.get("/api/highscores/:id/pdf", (c) => {
-		const pdf = deps.matches.getPublic(c.req.param("id"))?.pdf;
-		if (!pdf) return c.json({ error: "This file does not exist." }, 404);
-		// A stranger's file on our origin: the fixed type and nosniff keep it from running as a page.
-		return c.body(new Uint8Array(pdf), 200, {
-			"content-type": "application/pdf",
-			"content-disposition": 'inline; filename="job-description.pdf"',
-			"x-content-type-options": "nosniff",
-			"x-robots-tag": "noindex",
-		});
-	});
-
-	// Runs after the answer 202. Nobody waits for it, so it may not throw: an unheard error ends the
-	// server.
+	// Runs after the answer 202. The caller catches a failure to record the outcome.
 	const runEvaluation = async (llm: Llm, id: string, jobText: string): Promise<void> => {
 		const ref = refOf(id);
 		const started = deps.now();
 		const signal = AbortSignal.timeout(deps.evaluationTimeoutMs ?? EVALUATION_TIMEOUT_MS);
 		let status = "done";
 		try {
-			try {
-				const claims = deps.claims.list();
-				deps.matches.finish(id, await evaluateJob(llm, claims, jobText, { signal, ref }));
-			} catch (err) {
-				status = "failed";
-				const late = "The assessment took too long. Please try again later.";
-				deps.matches.fail(id, publicMessage(signal.aborted ? new MatchError(late) : err));
-			}
-			deps.log({ event: "assessment", ref, status, duration_ms: deps.now() - started });
+			const claims = deps.claims.list();
+			deps.matches.finish(id, await evaluateJob(llm, claims, jobText, { signal, ref }));
 		} catch (err) {
-			// The database refused the last write. The next start marks the assessment as interrupted.
-			deps.log({ event: "fault", ref, error: err instanceof Error ? err.stack : String(err) });
+			status = "failed";
+			const late = "The assessment took too long. Please try again later.";
+			deps.matches.fail(id, publicMessage(signal.aborted ? new MatchError(late) : err));
 		}
+		deps.log({ event: "assessment", ref, status, duration_ms: deps.now() - started });
 	};
 
 	// In memory, because a restart ends them all.
@@ -141,6 +131,10 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 	// count per address comes last, so that it charges nobody for a refusal that is not about them.
 	const admit: MiddlewareHandler = async (c, next) => {
 		if (!deps.llm) return c.json({ error: "Assessments are not available right now." }, 503);
+		if (!deps.matches.hasRoom()) {
+			logDatabaseCeiling(c);
+			return c.json({ error: "Assessments are not available right now." }, 503);
+		}
 		if (deps.ipGuard.totalReached("match")) return totalReached(c);
 		if (active >= MAX_ACTIVE_MATCHES) {
 			const busy = "Too many assessments are running right now. Please try again in a minute.";
@@ -172,7 +166,7 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 			try {
 				if (form.pdf instanceof File && form.pdf.size > 0) {
 					const pdf = Buffer.from(await form.pdf.arrayBuffer());
-					source = { kind: "pdf", pdf };
+					source = { kind: "pdf" };
 					jobText = await jobTextFromPdf(pdf, deps.pdfParser);
 				} else if (typeof form.text === "string" && form.text.trim()) {
 					source = { kind: "text" };
@@ -195,9 +189,20 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 			const id = deps.matches.create(jobText, source);
 			handedOver.add(c);
 			// Takes longer than a proxy keeps an idle request open, so the page polls for the result.
-			void runEvaluation(llm, id, jobText).finally(() => {
-				active--;
-			});
+			void runEvaluation(llm, id, jobText)
+				.catch((err: unknown) => {
+					// A restart marks the run interrupted if the database refused the bookkeeping write.
+					console.error("match bookkeeping failed", err);
+					deps.log({
+						event: "fault",
+						request_id: c.get("requestId"),
+						ref: refOf(id),
+						error: "match bookkeeping failed",
+					});
+				})
+				.finally(() => {
+					active--;
+				});
 			return c.json({ id }, 202);
 		},
 	);
@@ -213,6 +218,10 @@ export function mountMatchRoutes(app: Hono, deps: MatchRouteDeps): void {
 		const match = deps.matches.get(c.req.param("id"));
 		if (!match?.result) return c.json({ error: "This assessment does not exist." }, 404);
 		if (!deps.llm) return c.json({ error: "Questions are not available right now." }, 503);
+		if (!deps.matches.hasRoom()) {
+			logDatabaseCeiling(c);
+			return c.json({ error: "Questions are not available right now." }, 503);
+		}
 		const body = (await c.req.json().catch(() => null)) as { question?: unknown } | null;
 		const question = typeof body?.question === "string" ? body.question.trim() : "";
 		if (!question || question.length > MAX_QUESTION_CHARS) {

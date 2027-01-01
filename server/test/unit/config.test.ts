@@ -24,6 +24,8 @@ const KINDS: Record<string, string[]> = {
 		"IP_QUESTIONS_PER_DAY",
 		"MATCHES_PER_DAY_TOTAL",
 		"QUESTIONS_PER_DAY_TOTAL",
+		"MATCH_RETENTION_DAYS",
+		"MATCH_MAX_DB_MB",
 	],
 	flag: ["SMTP_SECURE", "MCP_PUBLIC"],
 	choice: ["OPERATOR_TYPE", "MAILER", "LLM_EFFORT"],
@@ -80,6 +82,8 @@ const OUT_OF_RANGE: Record<string, string[]> = {
 	SMTP_PORT: ["0", "65536"],
 	RATE_LIMIT_WINDOW_MS: ["0"],
 	RATE_LIMIT_MAX: ["0"],
+	MATCH_RETENTION_DAYS: ["0"],
+	MATCH_MAX_DB_MB: ["0"],
 };
 const WRONG_CASE: Record<string, string[]> = {
 	OPERATOR_TYPE: ["Hosted", "hostd", ""],
@@ -182,6 +186,8 @@ describe("settings: values", () => {
 		IP_QUESTIONS_PER_DAY: "2",
 		MATCHES_PER_DAY_TOTAL: "3",
 		QUESTIONS_PER_DAY_TOTAL: "4",
+		MATCH_RETENTION_DAYS: "7",
+		MATCH_MAX_DB_MB: "1",
 		MCP_PUBLIC: "false",
 		ANTHROPIC_API_KEY: "invented-key",
 		LLM_MODEL: "model-a",
@@ -214,6 +220,8 @@ describe("settings: values", () => {
 				matches_per_day_total: 3,
 				questions_per_day_total: 4,
 			},
+			matchRetentionDays: 7,
+			matchMaxDbBytes: 1024 ** 2,
 			mcpPublic: false,
 			llm: { apiKey: "invented-key", model: "model-a", effort: "low" },
 		});
@@ -249,6 +257,8 @@ describe("settings: values", () => {
 				matches_per_day_total: 50,
 				questions_per_day_total: 250,
 			},
+			matchRetentionDays: 90,
+			matchMaxDbBytes: 500 * 1024 ** 2,
 			mcpPublic: true,
 			llm: { apiKey: undefined, model: undefined, effort: undefined },
 		});

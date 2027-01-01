@@ -11,7 +11,13 @@ const DAY_MS = 86_400_000;
 const START = Date.UTC(2026, 0, 1);
 const llmForJob = () =>
 	new StubLlm([
-		{ text: "Platform", category: "skills", priority: "must", verdict: "no_evidence", claim_ids: [] },
+		{
+			text: "Platform",
+			category: "skills",
+			priority: "must",
+			verdict: "no_evidence",
+			claim_ids: [],
+		},
 	]);
 
 let server: TestServer | undefined;
@@ -38,7 +44,9 @@ it("erases failed and interrupted submissions while keeping their errors", async
 	const source = server.db.prepare("SELECT public_id FROM match_sources WHERE match_id = ?");
 	expect(source.get(interrupted)).toBeDefined();
 	expect(server.matches.failInterrupted()).toBe(1);
-	const record = server.db.prepare("SELECT status, job_text, error FROM matches WHERE match_id = ?");
+	const record = server.db.prepare(
+		"SELECT status, job_text, error FROM matches WHERE match_id = ?",
+	);
 	expect(record.get(failed)).toEqual({ status: "failed", job_text: "", error: outcome.error });
 	expect(outcome.error).toEqual(expect.any(String));
 	expect(record.get(interrupted)).toEqual({
@@ -56,13 +64,17 @@ it("publishes the text evaluated from a PDF and retains no copy of the file", as
 	expect(response.status).toBe(202);
 	const { id } = (await response.json()) as { id: string };
 	expect((await finished(server, id)).status).toBe("done");
-	const row = server.db.prepare("SELECT public_id FROM match_sources WHERE match_id = ?").get(id) as {
+	const row = server.db
+		.prepare("SELECT public_id FROM match_sources WHERE match_id = ?")
+		.get(id) as {
 		public_id: string;
 	};
 	const publicPath = `/api/highscores/${row.public_id}`;
 	const entry = await server.rawFetch(publicPath);
 	expect(entry.status).toBe(200);
-	expect(await entry.json()).toMatchObject({ source: { kind: "pdf", url: null, text: JOB.trim() } });
+	expect(await entry.json()).toMatchObject({
+		source: { kind: "pdf", url: null, text: JOB.trim() },
+	});
 	expect((await server.rawFetch(`${publicPath}/pdf`)).status).toBe(404);
 	expect(server.db.pragma("table_info(match_sources)")).not.toContainEqual(
 		expect.objectContaining({ name: "pdf" }),
@@ -75,11 +87,17 @@ it("hides a 91-day-old submission from every route before pruning it, and keeps 
 	server = await buildTestServer({ llm, now: () => now, env: { MATCH_RETENTION_DAYS: "90" } });
 	const old = await submitted(server);
 	expect((await finished(server, old)).status).toBe("done");
-	const [{ id: publicId }] = (await (await server.rawFetch("/api/highscores")).json()) as { id: string }[];
+	const [{ id: publicId }] = (await (await server.rawFetch("/api/highscores")).json()) as [
+		{
+			id: string;
+		},
+	];
 	now += 91 * DAY_MS;
 	expect((await server.rawFetch(`/api/highscores/${publicId}`)).status).toBe(404);
 	expect((await server.rawFetch(`/api/match/${old}`)).status).toBe(404);
-	expect((await server.rawFetch(`/api/match/${old}/questions`, { method: "POST" })).status).toBe(404);
+	expect((await server.rawFetch(`/api/match/${old}/questions`, { method: "POST" })).status).toBe(
+		404,
+	);
 	expect(await (await server.rawFetch("/api/highscores")).json()).toEqual([]);
 
 	const record = server.db.prepare("SELECT 1 FROM matches WHERE match_id = ?");
@@ -91,9 +109,9 @@ it("hides a 91-day-old submission from every route before pruning it, and keeps 
 
 	const younger = await submitted(server);
 	const laterExpired = await submitted(server);
-	server.db.prepare("UPDATE matches SET created_at = ? WHERE match_id = ?").run(
-		new Date(now - 3 * DAY_MS).toISOString(), laterExpired,
-	);
+	server.db
+		.prepare("UPDATE matches SET created_at = ? WHERE match_id = ?")
+		.run(new Date(now - 3 * DAY_MS).toISOString(), laterExpired);
 	now += 89 * DAY_MS;
 	await submitted(server);
 	expect(record.get(younger)).toBeDefined();
@@ -136,18 +154,23 @@ it("refuses new writes at the ceiling, keeps serving reads and reuses pages from
 
 it("logs a failed evaluation write and keeps the process available", async () => {
 	const llm = llmForJob();
-	const { promise, resolve } = Promise.withResolvers<void>();
+	let release = () => {};
+	const waiting = new Promise<void>((resolve) => {
+		release = resolve;
+	});
 	const json = llm.json.bind(llm);
 	vi.spyOn(llm, "json").mockImplementationOnce(async (req) => {
-		await promise;
+		await waiting;
 		return json(req);
 	});
 	const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
 	server = await buildTestServer({ llm });
 	const id = await submitted(server);
 	server.db.pragma("query_only = ON");
-	resolve();
-	await vi.waitFor(() => expect(stderr).toHaveBeenCalledWith("match bookkeeping failed", expect.anything()));
+	release();
+	await vi.waitFor(() =>
+		expect(stderr).toHaveBeenCalledWith("match bookkeeping failed", expect.anything()),
+	);
 	expect(server.matches.get(id)?.status).toBe("running");
 });
 
@@ -155,7 +178,12 @@ it("prunes at startup and daily without traffic, recovers after a failure and st
 	let now = START;
 	const config = loadConfig({ DB_PATH: tempDatabasePath() });
 	const logLines: LogLine[] = [];
-	const overrides = { now: () => now, dailyIntervalMs: 20, log: (line: LogLine) => logLines.push(line), llm: llmForJob() };
+	const overrides = {
+		now: () => now,
+		dailyIntervalMs: 20,
+		log: (line: LogLine) => logLines.push(line),
+		llm: llmForJob(),
+	};
 	const first = composeApp(config, overrides);
 	const startupId = first.matches.create(JOB, { kind: "text" });
 	first.close();
@@ -166,7 +194,9 @@ it("prunes at startup and daily without traffic, recovers after a failure and st
 		const source = running.db.prepare("SELECT 1 FROM match_sources WHERE match_id = ?");
 		expect(record.get(startupId)).toBeUndefined();
 		expect(source.get(startupId)).toBeUndefined();
-		const page = { rawFetch: async (path: string, init?: RequestInit) => running.app.request(path, init) };
+		const page = {
+			rawFetch: async (path: string, init?: RequestInit) => running.app.request(path, init),
+		};
 		const id = await submitted(page);
 		expect((await finished(page, id)).status).toBe("done");
 		expect(record.get(id)).toBeDefined();
@@ -181,7 +211,9 @@ it("prunes at startup and daily without traffic, recovers after a failure and st
 		expect((await finished(page, retry)).status).toBe("done");
 		running.db.pragma("query_only = ON");
 		now += 91 * DAY_MS;
-		await vi.waitFor(() => expect(logLines).toContainEqual(expect.objectContaining({ event: "daily job failed" })));
+		await vi.waitFor(() =>
+			expect(logLines).toContainEqual(expect.objectContaining({ event: "daily job failed" })),
+		);
 		expect(record.get(retry)).toBeDefined();
 		running.db.pragma("query_only = OFF");
 		await vi.waitFor(() => {

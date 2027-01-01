@@ -27,10 +27,18 @@ An empty value means unset for free text, for mail addresses, for `LLM_EFFORT` a
 | `IP_QUESTIONS_PER_DAY` | `100` | Follow-up questions per address in 24 hours. 0 accepts none. |
 | `MATCHES_PER_DAY_TOTAL` | `50` | Assessments started over all visitors in 24 hours; 0 switches assessments off. |
 | `QUESTIONS_PER_DAY_TOTAL` | `250` | Follow-up questions over all visitors in 24 hours; 0 switches questions off. |
+| `MATCH_RETENTION_DAYS` | `90` | Days after submission until a submission and everything stored with it is deleted. At least 1. |
+| `MATCH_MAX_DB_MB` | `500` | Size of the database in use above which new submissions and questions are refused. Bounds the database file. At least 1. |
 | `MCP_PUBLIC` | `true` | `false` refuses MCP requests without a valid token. Only `true` and `false` are accepted. |
 | `ANTHROPIC_API_KEY` | unset | Key for the model. Assessments need it and `LLM_MODEL`. |
 | `LLM_MODEL` | unset | Model id. Assessments need it and `ANTHROPIC_API_KEY`. |
 | `LLM_EFFORT` | unset | One of `low`, `medium`, `high`, `xhigh`, `max`, on models that support it. Unset leaves the choice to the model. |
+
+## Database size and submission retention
+
+The database can grow to `MATCH_MAX_DB_MB` plus writes already under way when it reaches the ceiling, plus the audit log at its bound. Up to three assessments are in flight, each under 1 MB, along with the questions being answered. The audit log can use up to 414 MB with 50 IDs in both lists of every row. With the defaults the total is about 920 MB, just under the 1 GB volume. The candidate's own claims add to that total, and the backup written before an upgrade needs space for another copy of the database.
+
+The ceiling counts database pages in use, so deleting submissions makes space available for new ones. The volume also holds other files, including SQLite's write-ahead log and any backups. The server deletes expired submissions at startup, daily, and with each new submission. Backups keep their own copies.
 
 ## Highest number of model requests a day
 

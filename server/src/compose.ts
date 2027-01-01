@@ -22,6 +22,7 @@ export interface Overrides {
 	pdfParser?: PdfParser;
 	publicFetch?: PublicFetch;
 	now?: () => number;
+	dailyIntervalMs?: number;
 	log?: (line: LogLine) => void;
 	version?: string;
 }
@@ -51,7 +52,12 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 	const adminTokens = new AdminTokensRepo(db);
 	const adminAudit = new AdminAuditRepo(db);
 	const ipGuard = new IpGuardRepo(db, config.ipLimits);
-	const matches = new MatchesRepo(db);
+	const matches = new MatchesRepo(db, {
+		retentionDays: config.matchRetentionDays,
+		maxDbBytes: config.matchMaxDbBytes,
+		now,
+	});
+	matches.prune();
 	// Evaluations run in-process: whatever was running before this start will never finish.
 	matches.failInterrupted();
 
@@ -99,6 +105,21 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 		version: overrides.version ?? "0.0.0",
 	});
 
+	const dailyJobs = [{ name: "prune matches", run: () => matches.prune() }];
+	const dailyTimer = setInterval(() => {
+		for (const { name, run } of dailyJobs) {
+			try {
+				run();
+			} catch (err) {
+				log({
+					event: "daily job failed",
+					job: name,
+					error: err instanceof Error ? err.message : String(err),
+				});
+			}
+		}
+	}, overrides.dailyIntervalMs ?? 86_400_000).unref();
+
 	return {
 		app,
 		db,
@@ -112,6 +133,9 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 		matches,
 		mailer,
 		startReport,
-		close: () => db.close(),
+		close: () => {
+			clearInterval(dailyTimer);
+			db.close();
+		},
 	};
 }

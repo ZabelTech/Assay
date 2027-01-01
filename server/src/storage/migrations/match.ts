@@ -24,7 +24,9 @@ export const matchSteps: Step[] = [
 	{
 		name: "match-no-stored-file",
 		up(db, log) {
-			const { n } = db.prepare("SELECT count(*) AS n FROM match_sources WHERE pdf IS NOT NULL").get() as { n: number };
+			const { n } = db
+				.prepare("SELECT count(*) AS n FROM match_sources WHERE pdf IS NOT NULL")
+				.get() as { n: number };
 			db.exec("ALTER TABLE match_sources DROP COLUMN pdf");
 			log(`migration: removed stored files from ${n} match_sources rows; this step is one-way`);
 		},

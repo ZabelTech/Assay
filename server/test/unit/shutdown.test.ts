@@ -83,7 +83,11 @@ describe("what the stop reads from the match table", () => {
 			requirements: [],
 		};
 		const db = openDatabase(":memory:");
-		const repo = new MatchesRepo(db);
+		const repo = new MatchesRepo(db, {
+			retentionDays: 90,
+			maxDbBytes: 500 * 1024 ** 2,
+			now: Date.now,
+		});
 		repo.create("job text one", { kind: "text" });
 		repo.create("job text two", { kind: "text" });
 		repo.finish(repo.create("job text three", { kind: "text" }), result);
