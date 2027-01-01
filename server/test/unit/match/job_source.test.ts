@@ -164,6 +164,13 @@ describe("public fetch", () => {
 		await expect(fetchPage("file:///etc/passwd")).rejects.toThrow("http(s)");
 	});
 
+	it("checks the address even when a connection to it is still open", async () => {
+		// WHY: the check is part of opening a connection, so a shared one would pass unchecked.
+		await createPublicFetch(local, { ports: [port] })(`${base}/page`);
+		const fetchPage = createPublicFetch(undefined, { ports: [port] });
+		await expect(fetchPage(`${base}/page`)).rejects.toThrow("not public");
+	});
+
 	it("checks every redirect hop again", async () => {
 		// Port 80 is allowed here, so that only the address check can refuse the redirect.
 		const fetchPage = createPublicFetch(local, { ports: [port, 80] });

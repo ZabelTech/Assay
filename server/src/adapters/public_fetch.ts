@@ -80,6 +80,8 @@ export function createPublicFetch(
 			const request = (url.protocol === "https:" ? https : http).get(
 				url,
 				{
+					// A new connection for every request: a kept one would skip the lookup and its check.
+					agent: false,
 					lookup,
 					signal,
 					headers: {
