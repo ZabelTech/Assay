@@ -359,6 +359,7 @@ describe("MatchesRepo by id", () => {
 				status,
 				job_text: `job of ${match_id}`,
 				result_json: status === "done" ? JSON.stringify(RESULT) : null,
+				used_claims_json: status === "done" ? "[]" : null,
 			});
 			insert("match_sources", { match_id, public_id: match_id, kind: "text" });
 		}
@@ -384,11 +385,11 @@ describe("MatchesRepo by id", () => {
 	});
 
 	it.each([
-		["finish", (id: string) => repo.finish(id, RESULT), { status: "done" }],
+		["finish", (id: string) => repo.finish(id, RESULT, []), { status: "done" }],
 		["fail", (id: string) => repo.fail(id, "invented failure"), { status: "failed" }],
 		[
 			"addExchange",
-			(id: string) => repo.addExchange(id, "question", "answer"),
+			(id: string) => repo.addExchange(id, "question", "answer", []),
 			{ messages_json: expect.stringContaining("question") },
 		],
 	])("%s by match_id changes that match alone", (_name, change, changed) => {
