@@ -360,6 +360,25 @@ describe("the endorsement link", () => {
 		expect(endorsements(server).length, "the endorsement of the deleted row stays").toBe(1);
 	});
 
+	it("re-solicit deletes the old rows of other requests", async () => {
+		// WHY: a candidate who only reminds makes no new request, and the old rows still have to go.
+		server = await buildTestServer();
+		for (const solicitation_id of ["open-61-days", "asked-again"]) {
+			server.subjects.createEndorsementChallenge({
+				endorser_email: "x@acme.test",
+				value: VALUE,
+				solicitation_id,
+			});
+		}
+		server.db
+			.prepare(
+				`UPDATE endorsement_challenges SET created_at = ? WHERE solicitation_id = 'open-61-days'`,
+			)
+			.run(new Date(Date.now() - 61 * DAY).toISOString());
+		expect((await post(server, "/admin/api/endorsement/asked-again/resolicit")).status).toBe(202);
+		expect((await listed(server)).map((s) => s.solicitation_id)).toEqual(["asked-again"]);
+	});
+
 	it("the start of the server deletes the old rows, also when no new request is ever made", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "endorsement-link-"));
 		try {
