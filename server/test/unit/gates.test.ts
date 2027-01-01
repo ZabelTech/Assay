@@ -1,5 +1,6 @@
 // The gates are files that nothing else reads together: the workflow, the ruleset record, the
 // Node version in four places, the ignore files. Each test here names the drift it stops.
+import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
@@ -176,11 +177,101 @@ describe("the verify command", () => {
 
 	it("keeps the test runner strict", () => {
 		// WHY: these settings refuse a focused test, a test that asserts nothing, and a source file
-		// that nobody measures. Without them a run stays green and says less.
-		const config = lines("server/vitest.config.ts");
-		expect(config).toContain("allowOnly: false,");
-		expect(config).toContain("expect: { requireAssertions: true },");
-		expect(config).toContain('exclude: ["src/index.ts"],');
+		// that nobody measures. Compared as a whole, without comments and floors: a setting that is
+		// added, such as a retry, also lets a run stay green and say less.
+		const config = lines("server/vitest.config.ts").filter((line) => !line.startsWith("//"));
+		const settings = config
+			.slice(config.findIndex((line) => line.startsWith("export default")))
+			.filter((line) => !line.includes("floor("));
+		expect(settings).toEqual([
+			"export default defineConfig({",
+			"test: {",
+			'include: ["test/**/*.test.ts"],',
+			'environment: "node",',
+			"allowOnly: false,",
+			"expect: { requireAssertions: true },",
+			'reporters: ["default", "json"],',
+			'outputFile: { json: "coverage/test-report.json" },',
+			"coverage: {",
+			'provider: "v8",',
+			'reporter: ["text", "html", "lcov"],',
+			'include: ["src/**/*.ts"],',
+			'exclude: ["src/index.ts"],',
+			"thresholds: {",
+			"},",
+			"},",
+			"testTimeout: 10000,",
+			"},",
+			"});",
+		]);
+	});
+
+	it("lets no test ask for a retry or for its own failure", () => {
+		// WHY: a test that is repeated until it passes hides a fault that comes and goes, and a test
+		// that is marked as failing is green because the behaviour it names is broken.
+		// An option of a test or a call on it. The pattern does not match its own text.
+		const asks = /(?:^|[{,.])\s*(?:retry|fails)\s*[:,}(.]/;
+		for (const word of ["retry", "fails"]) {
+			expect(asks.test(`it("x", { ${word}: 2 }, () => {`), word).toBe(true);
+			expect(asks.test(`it.${word}("x", () => {`), word).toBe(true);
+		}
+		const scripts = ["test", "src"].flatMap((folder) =>
+			readdirSync(new URL(`../../${folder}/`, import.meta.url), { recursive: true })
+				.map((name) => `server/${folder}/${name}`)
+				.filter((name) => /\.[cm]?[jt]sx?$/.test(name)),
+		);
+		expect(scripts).toContain("server/test/unit/gates.test.ts");
+		const found = scripts.flatMap((name) =>
+			lines(name)
+				.filter((line) => asks.test(line))
+				.map((line) => `${name}: ${line}`),
+		);
+		expect(found).toEqual([]);
+	});
+
+	it("keeps the type checker strict", () => {
+		// WHY: one switch turns a rule off in every file at once. All switches are compared, because
+		// a new one can take back a part of `strict`.
+		const { compilerOptions, include, exclude } = JSON.parse(read("server/tsconfig.json"));
+		const switches = Object.entries(compilerOptions).filter(([, on]) => typeof on === "boolean");
+		expect(Object.fromEntries(switches)).toEqual({
+			strict: true,
+			noUncheckedIndexedAccess: true,
+			noImplicitOverride: true,
+			esModuleInterop: true,
+			forceConsistentCasingInFileNames: true,
+			resolveJsonModule: true,
+			declaration: false,
+			sourceMap: true,
+			skipLibCheck: true,
+		});
+		expect(include).toEqual(["src/**/*"]);
+		expect(exclude).toEqual(["dist", "test", "node_modules"]);
+	});
+
+	it("type-checks the source and every test", () => {
+		// WHY: the build leaves the tests out, so a folder that is excluded here is checked nowhere.
+		// Compared as a whole: an option here also overrides the one it inherits.
+		expect(JSON.parse(read("tsconfig.json"))).toEqual({
+			extends: "./server/tsconfig.json",
+			compilerOptions: { rootDir: ".", outDir: "./server/dist", noEmit: true },
+			include: ["server/src/**/*", "server/test/**/*"],
+			exclude: ["node_modules", "server/dist"],
+		});
+	});
+
+	it("hides no tracked file from the linter", () => {
+		// WHY: the linter skips what .gitignore names, also when Git tracks the file. Git is asked,
+		// because only it knows which files a pattern hits.
+		const git = (...args: string[]) =>
+			execFileSync("git", ["ls-files", ...args], {
+				cwd: new URL("../../../", import.meta.url),
+				encoding: "utf8",
+			})
+				.split("\n")
+				.filter(Boolean);
+		expect(git()).toContain("web/app.js");
+		expect(git("--cached", "--ignored", "--exclude-per-directory=.gitignore")).toEqual([]);
 	});
 
 	it("keeps a coverage floor for the whole tree and for every source directory", () => {

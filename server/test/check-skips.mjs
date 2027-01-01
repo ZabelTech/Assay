@@ -37,9 +37,20 @@ if (report.numPendingTestSuites > 0) {
 	}
 }
 
-const onDisk = readdirSync(join(SERVER, "test"), { recursive: true })
-	.filter((name) => name.endsWith(".test.ts"))
-	.map((name) => join("test", name));
+// Wider than the pattern of the runner on purpose. A search with the same pattern cannot see what
+// the runner misses: a test file with another ending, or one that lies beside the source.
+const SCRIPT = /\.[cm]?[jt]sx?$/;
+const TEST_NAME = /\.(tests?|spec)\./;
+// The import and not the bare word, which also stands in this file.
+const TEST_IMPORT = /\b(from|import|require)\s*\(?\s*["'`]vitest["'`]/;
+const onDisk = ["test", "src"]
+	.flatMap((folder) =>
+		readdirSync(join(SERVER, folder), { recursive: true }).map((name) => join(folder, name)),
+	)
+	.filter((name) => SCRIPT.test(name))
+	.filter(
+		(name) => TEST_NAME.test(name) || TEST_IMPORT.test(readFileSync(join(SERVER, name), "utf8")),
+	);
 const ran = new Set(report.testResults.map((file) => relative(SERVER, file.name)));
 for (const name of onDisk) if (!ran.has(name)) problems.push(`not run: ${name}`);
 

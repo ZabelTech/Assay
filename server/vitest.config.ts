@@ -24,6 +24,8 @@ export default defineConfig({
 			provider: "v8",
 			reporter: ["text", "html", "lcov"],
 			include: ["src/**/*.ts"],
+			// It runs in a process of its own, where nothing is measured: `start.test.ts` starts the
+			// source and the smoke script starts the build.
 			exclude: ["src/index.ts"],
 			thresholds: {
 				...floor(91, 83, 91, 93),
