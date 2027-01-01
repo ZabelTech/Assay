@@ -157,7 +157,7 @@ describe("the caller's mistakes answer 4xx with a symbol", () => {
 		expect(faults()).toEqual([]);
 	});
 
-	// Every admin route that reads a body. `null` is valid JSON, so a handler that reads a field of it breaks.
+	// Every admin route behind the token that reads a body. `null` is valid JSON, so a handler that reads a field of it breaks.
 	const bodyRoutes: [string, string][] = [
 		["POST", "/admin/api/claims"],
 		["PUT", "/admin/api/claims/:id"],
@@ -165,7 +165,6 @@ describe("the caller's mistakes answer 4xx with a symbol", () => {
 		["POST", "/admin/api/endorsement/solicit"],
 		["POST", "/admin/api/subject/verify/start"],
 		["POST", "/admin/api/subject/change-email"],
-		["POST", "/admin/api/subject/verify/complete"],
 		["POST", "/admin/api/cv/compose"],
 	];
 	it.each(bodyRoutes)("%s %s refuses a body that is not a JSON object", async (method, path) => {

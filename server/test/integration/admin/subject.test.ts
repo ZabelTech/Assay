@@ -120,6 +120,28 @@ describe("#7 admin subject lifecycle", () => {
 			expect(body.verified).toBe(true);
 		});
 
+		it("complete via POST refuses a body that is not a JSON object", async () => {
+			// WHY: `null` is valid JSON, so a handler that reads a field of it breaks, and anyone can
+			// send it here. It is the caller's mistake and must not be logged as a fault of the server.
+			for (const body of ["null", "[]", '"text"', "{not json"]) {
+				const res = await server.adminFetch("/admin/api/subject/verify/complete", {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body,
+				});
+				const text = await res.text();
+				expect(res.headers.get("content-type"), text).toContain("application/json");
+				const { error } = JSON.parse(text) as {
+					error: { code: number; data: { symbol: string; namespace?: string } };
+				};
+				expect(error.data.symbol, text).toBe("malformed_input");
+				expect(error.code).toBe(-32008);
+				expect(error.data.namespace).toBeUndefined();
+				expect(res.status).toBe(400);
+			}
+			expect(server.logLines.filter((l) => l.event === "fault")).toEqual([]);
+		});
+
 		it("all admin endpoints reject missing bearer", async () => {
 			const calls: Array<[string, string]> = [
 				["GET", "/admin/api/subject"],
