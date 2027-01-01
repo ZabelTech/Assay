@@ -1,4 +1,4 @@
-// LLM adapter for the recruiter match module. The interface is the pluggability point for another
+// LLM adapter for assessments and career answers. The interface is the pluggability point for another
 // provider. LLM_MODEL picks the model and has no default: model ids age faster than this file.
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
@@ -18,6 +18,7 @@ export interface CallOptions {
 }
 
 export interface Llm {
+	readonly model: string;
 	json<T extends z.ZodType>(
 		req: { system: string; user: string; schema: T } & CallOptions,
 	): Promise<z.infer<T>>;
@@ -42,7 +43,7 @@ export class AnthropicLlm implements Llm {
 
 	constructor(
 		apiKey: string,
-		private readonly model: string,
+		readonly model: string,
 		private readonly runtime: LlmRuntime,
 		// Left out when unset: not every model accepts it.
 		private readonly effort?: Effort,

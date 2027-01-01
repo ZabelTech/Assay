@@ -5,6 +5,7 @@
 import { randomBytes } from "node:crypto";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { matchedRoutes } from "hono/route";
+import { z } from "zod";
 import { CairnError } from "../domain/errors.js";
 import { readIdentityResource } from "../resources/identity.js";
 import { readSchemaResource } from "../resources/schema.js";
@@ -14,10 +15,11 @@ import type { ClaimsRepo } from "../storage/claims.repo.js";
 import type { IpGuardRepo } from "../storage/ip_guard.repo.js";
 import type { SubjectRepo } from "../storage/subject.repo.js";
 import type { TokensRepo } from "../storage/tokens.repo.js";
+import type { AnswerWriter } from "../tools/career_answer.js";
 import type { RequestAuth, ToolContext } from "../tools/context.js";
 import { handleGetClaim } from "../tools/get_claim.js";
 import { handleListClaims } from "../tools/list_claims.js";
-import { handleQueryCareer } from "../tools/query_career.js";
+import { MAX_CLAIMS, MAX_QUERY_CHARS, handleQueryCareer } from "../tools/query_career.js";
 import { extractToken } from "./auth.js";
 import { clientIp } from "./client_ip.js";
 
@@ -31,32 +33,35 @@ declare module "hono" {
 	}
 }
 
-// The JSON-RPC request as the dispatcher reads it. Nothing here is validated.
-interface RpcPayload {
-	id?: string | number;
-	method?: string;
-	params?: { name?: string; arguments?: unknown; uri?: string };
-}
+// One JSON-RPC 2.0 message. What `params` holds is checked by the method that reads it.
+const MessageZ = z.object({
+	jsonrpc: z.literal("2.0"),
+	id: z.union([z.string(), z.number()]).optional(),
+	method: z.string(),
+	params: z.record(z.string(), z.unknown()).optional(),
+});
+type RpcMessage = z.infer<typeof MessageZ>;
 
 const PROTOCOL_VERSION = "2025-06-18";
 
 const TOOLS = [
 	{
 		name: "query_career",
-		description: "Structured request for claims relevant to a stated information need.",
+		description:
+			'Answers a question about this person\'s career. selection.by says how. "model": a model wrote the first claim (attestation level derived) from the stored claims that follow it and that derived_from names; read those to check it, because the server cannot prove that the text is faithful to them. "keywords": no model answer, and selection.reason says why (off, no_claims, daily_total, timeout, model_error, no_answer). The result is then a keyword search: the stored claims whose text holds at least one word of information_needed as a whole word, best match first. A word that names a claim type, or its plural (project, projects, education, talks), also matches every claim of that type. Such a claim is a word match, not a judgement that it answers the question. An empty list means that no word matched, not that the person lacks the experience; visible_claims_by_type then says how many claims of each type you can read with list_claims and its type argument. Function words of English are ignored in the keyword search, so a question in another language also matches on its function words. max_claims counts the derived claim too.',
 		inputSchema: {
 			type: "object",
 			properties: {
-				information_needed: { type: "string" },
+				information_needed: { type: "string", minLength: 1, maxLength: MAX_QUERY_CHARS },
 				client: {
 					type: "object",
 					properties: {
 						audience_email: { type: "string" },
 						audience_hint: { type: "string" },
-						role_context: { type: "string" },
+						role_context: { type: "string", maxLength: MAX_QUERY_CHARS },
 					},
 				},
-				max_claims: { type: "number" },
+				max_claims: { type: "integer", minimum: 1, maximum: MAX_CLAIMS },
 			},
 			required: ["information_needed"],
 		},
@@ -69,7 +74,7 @@ const TOOLS = [
 			properties: {
 				type: { type: "string" },
 				since: { type: "string" },
-				limit: { type: "number" },
+				limit: { type: "integer", minimum: 1, maximum: 500 },
 				cursor: { type: "string" },
 			},
 		},
@@ -79,7 +84,7 @@ const TOOLS = [
 		description: "Retrieve a single claim by id.",
 		inputSchema: {
 			type: "object",
-			properties: { claim_id: { type: "string" } },
+			properties: { claim_id: { type: "string", minLength: 1 } },
 			required: ["claim_id"],
 		},
 	},
@@ -110,6 +115,7 @@ export interface McpRouteDeps {
 	now: () => number;
 	log: (line: { event: string } & Record<string, unknown>) => void;
 	version: string;
+	answers?: AnswerWriter;
 }
 
 // A fixed window per key, in memory: a restart gives every key a new window, and no more. What has
@@ -254,31 +260,58 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 		const raw = await c.req.text();
 		const authResult: RequestAuth | CairnError = c.get("mcpAuth");
 
-		let payload: RpcPayload;
+		let body: unknown;
 		try {
-			payload = JSON.parse(raw) as RpcPayload;
+			body = JSON.parse(raw);
 		} catch {
-			return c.json(rpcError(null, new CairnError("malformed_input", "invalid JSON")), 200);
+			return c.json(rpcError(null, new CairnError("parse_error", "invalid JSON")), 200);
 		}
+		// Batches end here too: this revision of MCP has none.
+		const message = MessageZ.safeParse(body);
+		if (!message.success) {
+			const invalid = new CairnError("invalid_request", "not a JSON-RPC 2.0 request");
+			return c.json(rpcError(null, invalid), 200);
+		}
+		const payload = message.data;
+
+		// After the handshake a client states the revision it speaks. `initialize` negotiates in its
+		// body, and a client that states nothing is served.
+		const revision = c.req.header("mcp-protocol-version");
+		if (
+			payload.method !== "initialize" &&
+			revision !== undefined &&
+			revision !== PROTOCOL_VERSION
+		) {
+			const unsupported = new CairnError(
+				"invalid_request",
+				`unsupported MCP-Protocol-Version, this server speaks ${PROTOCOL_VERSION}`,
+			);
+			return c.json(rpcError(payload.id ?? null, unsupported), 400);
+		}
+
+		// A message without an id is a notification: accepted, never answered and never run.
+		if (payload.id === undefined) return c.body(null, 202);
+		const id = payload.id;
 
 		// Token errors are emitted ONLY for tools/call and identity resource reads
 		// (the methods that return claim data). Discovery methods (initialize, tools/list,
 		// resources/list, server_info/schema reads) treat invalid tokens as anonymous per §10:
 		// capabilities and discovery surface MUST be identical regardless of auth state.
-		if (authResult instanceof CairnError && isAuthSensitive(payload)) {
-			return c.json(rpcError(payload.id ?? null, authResult), 200);
+		if (authResult instanceof CairnError && returnsClaimData(payload)) {
+			return c.json(rpcError(id, authResult), 200);
 		}
 		const auth: RequestAuth =
 			authResult instanceof CairnError ? { authenticated: false, token_id: null } : authResult;
 
-		// Every tool call counts: per token, or per address for a caller without one.
-		if (payload?.method === "tools/call") {
-			const rateKey = auth.token_id ?? `anon:${clientIp(c, deps.clientIpHeader)}`;
+		const ip = clientIp(c, deps.clientIpHeader);
+		// Every request for claim data counts: per token, or per address for a caller without one.
+		if (returnsClaimData(payload)) {
+			const rateKey = auth.token_id ?? `anon:${ip}`;
 			const check = limiter.check(rateKey, deps.now());
 			if (!check.ok) {
 				return c.json(
 					rpcError(
-						payload?.id ?? null,
+						id,
 						new CairnError("rate_limited", "rate limit exceeded", {
 							retry_after_seconds: check.retry_after_seconds,
 						}),
@@ -289,25 +322,28 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 		}
 
 		try {
-			const result = await dispatch(dispatchDeps, payload, auth, c.get("requestId"));
-			return c.json({ jsonrpc: "2.0", id: payload.id ?? null, result }, 200);
+			const result = await dispatch(dispatchDeps, payload, auth, c.get("requestId"), ip);
+			return c.json({ jsonrpc: "2.0", id, result }, 200);
 		} catch (err) {
 			if (err instanceof CairnError) {
-				return c.json(rpcError(payload.id ?? null, err), 200);
+				return c.json(rpcError(id, err), 200);
 			}
 			logFault(deps.log, c, err);
-			// Fall back to malformed_input for unknown errors; better than leaking internals.
-			const wrapped = new CairnError(
-				"malformed_input",
-				err instanceof Error ? err.message : String(err),
-			);
-			return c.json(rpcError(payload.id ?? null, wrapped), 200);
+			// The caller gets the id of that line and nothing of the cause.
+			const fault = new CairnError("internal_error", "internal error", {
+				request_id: c.get("requestId"),
+			});
+			return c.json(rpcError(id, fault), 200);
 		}
 	};
 
-	app.post("/mcp", mcpHandler);
-	app.post("/mcp/t/:token", mcpHandler);
-	app.post("/mcp/t/:token/*", mcpHandler);
+	for (const path of ["/mcp", "/mcp/t/:token", "/mcp/t/:token/*"]) {
+		app.post(path, mcpHandler);
+		// No event stream and no session is offered. A client asks for the stream with GET and reads
+		// 405 as "not offered". By name and not with app.all: the log takes a route of method ALL for
+		// a middleware. HEAD is answered as GET.
+		app.on(["GET", "PUT", "PATCH", "DELETE"], path, (c) => c.body(null, 405, { Allow: "POST" }));
+	}
 }
 
 function resolveAuth(
@@ -335,12 +371,14 @@ function resolveAuth(
 
 async function dispatch(
 	deps: McpRouteDeps,
-	payload: RpcPayload,
+	payload: RpcMessage,
 	auth: RequestAuth,
 	requestId: string,
+	ip: string,
 ): Promise<unknown> {
 	const method = payload.method;
 
+	if (method === "ping") return {};
 	if (method === "initialize") {
 		return {
 			protocolVersion: PROTOCOL_VERSION,
@@ -364,6 +402,9 @@ async function dispatch(
 		audit: auth.token_id ? deps.audit : SILENT_AUDIT,
 		auth,
 		requestId,
+		ip,
+		answers: deps.answers,
+		now: deps.now,
 	};
 
 	if (method === "tools/call") {
@@ -390,14 +431,14 @@ async function dispatch(
 			}
 			return readIdentityResource(ctx);
 		}
-		throw new CairnError("malformed_input", `unknown resource uri: ${uri}`);
+		throw new CairnError("malformed_input", `unknown resource uri: ${JSON.stringify(uri)}`);
 	}
-	throw new CairnError("malformed_input", `unknown method: ${method}`);
+	throw new CairnError("method_not_found", `unknown method: ${method}`);
 }
 
 async function callTool(
 	ctx: ToolContext,
-	name: string | undefined,
+	name: unknown,
 	args: unknown,
 ): Promise<{
 	content: { type: string; text: string }[];
@@ -418,7 +459,7 @@ async function callTool(
 			return wrapResult(out);
 		}
 		default:
-			throw new CairnError("malformed_input", `unknown tool: ${name}`);
+			throw new CairnError("malformed_input", `unknown tool: ${JSON.stringify(name)}`);
 	}
 }
 
@@ -429,10 +470,12 @@ function wrapResult(out: unknown) {
 	};
 }
 
-function isAuthSensitive(payload: RpcPayload): boolean {
-	if (payload?.method === "tools/call") return true;
-	if (payload?.method === "resources/read") {
-		const uri = payload?.params?.uri;
+// The one rule for which requests return claim data. Only these report a token error, and only these
+// count against the rate limit.
+function returnsClaimData(payload: RpcMessage): boolean {
+	if (payload.method === "tools/call") return true;
+	if (payload.method === "resources/read") {
+		const uri = payload.params?.uri;
 		// identity is the only resource that depends on subject verification + sees subject data.
 		// schema and server_info are pure metadata and ignore token state.
 		return uri === "cairn://identity";

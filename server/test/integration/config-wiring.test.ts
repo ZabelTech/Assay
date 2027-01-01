@@ -8,16 +8,35 @@ import { runCli } from "../../src/cli/index.js";
 import { composeApp } from "../../src/compose.js";
 import { SETTINGS, loadConfig } from "../../src/config.js";
 import { openDatabase } from "../../src/storage/db.js";
+import { publicProjectClaim } from "../fixtures/claims.js";
 import { startSmtpSink } from "../helpers/smtp_sink.js";
+import { StubLlm } from "../helpers/stub_llm.js";
 
 const base = { SUBJECT: "alice@example.com", DB_PATH: ":memory:" };
 const open: { close(): void }[] = [];
-// No port is replaced. Only the log of faults is dropped, because two cases below cause one on purpose.
-const compose = (env: Record<string, string>) => {
-	const s = composeApp(loadConfig({ ...base, ...env }), { log: () => {} });
+const compose = (env: Record<string, string>, llm?: StubLlm) => {
+	const s = composeApp(loadConfig({ ...base, ...env }), { llm, log: () => {} });
 	open.push(s);
 	return s;
 };
+
+async function askCareer(s: ReturnType<typeof compose>) {
+	const response = await s.app.request("/mcp", {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({
+			jsonrpc: "2.0",
+			id: 1,
+			method: "tools/call",
+			params: { name: "query_career", arguments: { information_needed: "React Native?" } },
+		}),
+	});
+	expect(response.status).toBe(200);
+	const body = (await response.json()) as {
+		result: { structuredContent: { selection: unknown } };
+	};
+	return body.result.structuredContent.selection;
+}
 afterEach(() => {
 	for (const s of open.splice(0)) s.close();
 	vi.unstubAllEnvs();
@@ -58,9 +77,32 @@ describe("wiring from settings", () => {
 
 	it("without a model key and model the report says that assessments are off", () => {
 		const off = (env: Record<string, string>) =>
-			compose(env).startReport.some((l) => l.startsWith("Assessments are off"));
-		expect(off({})).toBe(true);
-		expect(off({ ANTHROPIC_API_KEY: "invented", LLM_MODEL: "model-a" })).toBe(false);
+			compose(env).startReport.find((l) => l.startsWith("Assessments are off"));
+		expect(off({})).toContain("query_career answers by keyword");
+		expect(off({ ANTHROPIC_API_KEY: "invented", LLM_MODEL: "model-a" })).toBeUndefined();
+	});
+
+	it("starts only one model answer when QUERY_ANSWERS_PER_DAY_TOTAL is 1", async () => {
+		const llm = new StubLlm();
+		llm.careerAnswer = () => ({ claim_ids: [publicProjectClaim.claim_id], text: "Yes." });
+		const s = compose({ QUERY_ANSWERS_PER_DAY_TOTAL: "1" }, llm);
+		s.subjects.markVerified(base.SUBJECT, { challenge_method: "click_through_link" });
+		s.claims.insert(publicProjectClaim);
+
+		expect(await askCareer(s)).toEqual({ by: "model" });
+		expect(await askCareer(s)).toEqual({ by: "keywords", reason: "daily_total" });
+		expect(llm.prompts.answer).toHaveLength(1);
+	});
+
+	it("leaves the model answer off when QUERY_ANSWERS_PER_DAY_TOTAL is 0", async () => {
+		const llm = new StubLlm();
+		const s = compose({ QUERY_ANSWERS_PER_DAY_TOTAL: "0" }, llm);
+		s.subjects.markVerified(base.SUBJECT, { challenge_method: "click_through_link" });
+		s.claims.insert(publicProjectClaim);
+
+		expect(await askCareer(s)).toEqual({ by: "keywords", reason: "off" });
+		expect(llm.prompts.answer).toHaveLength(0);
+		expect(s.ipGuard.totalToday("answer")).toBe(0);
 	});
 
 	it("with MAILER=smtp the mail settings reach the wire", async () => {
