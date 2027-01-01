@@ -746,6 +746,27 @@ Before GATES has built `npm run verify`, a task runs `npm test`, `npm run build`
 
 EXIT decides with the scorecard alone. The owner decides about merge, deployment and the new review.
 
+### Notes of the owner
+
+**1 January 2027: M0 accepted as an exception.** E0 accepted the commit `1c534be18052d53b7890555636dba42414f94224` with five open findings. The code is right in all five; a test or a check is missing. Read strictly, the rule on small defects does not cover the second, fourth and fifth, and the third misses a number of SC21. The summary of E0 on the board holds each planted fault.
+
+| Finding | Goes to |
+| --- | --- |
+| No test that the server refuses to start without `SUBJECT` | FIXES |
+| No test that the counts of the daily limits survive a restart | EDGE2 |
+| The floor for branches in `src/match` lies 2.37 points below the measured value, 2 are allowed | TESTS |
+| A test file for the runner of Node without `.test` in its name is not noticed | FIXES |
+| Two ways to swallow errors in the workflow pass `gates.test.ts` | FIXES |
+
+Two gaps in the guards of kept strengths had no order yet: MATCHRES now shows that a submission does not wait for the model, and MATCHIN that a page with many closed tags is read fast. TESTS takes test lists that are empty only at run time, and OPSDOC what the first upgrade leaves on the volume.
+
+**1 January 2027: two rows of the scorecard made more exact.** SC5 now says that the linter leaves out `specs/` on purpose, because plans live there and no code. SC46 now allows `server/test/check-skips.mjs` to name `specs/`, because the skip check has to leave that folder out. No pass mark changed.
+
+| `hardening-scorecard.md` | SHA-256 |
+| --- | --- |
+| Before | `6ea8f57d172ac4d6a8b4a6e458209f31c06535b9add0c99bd16b94ba9743adc1` |
+| After | `a11444af9f01ff3d46632f5f5deb759a6a6b59547a9f121cd31909fca04437ef` |
+
 ## Review record
 
 Sessions that had not written the plan checked it against the repository and the skill texts. They ran the checker, replayed prototypes and planted faults on private copies, and changed nothing here.
