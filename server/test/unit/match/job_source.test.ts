@@ -4,7 +4,7 @@ import { deflateSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { UnpdfParser } from "../../../src/adapters/pdf_parser.js";
 import { createPublicFetch, isPublicAddress } from "../../../src/adapters/public_fetch.js";
-import { htmlToText, jobTextFromPdf } from "../../../src/match/job_source.js";
+import { htmlToText, jobTextFromPdf, jobTextFromUrl } from "../../../src/match/job_source.js";
 
 describe("htmlToText", () => {
 	it("prefers the embedded JobPosting over the page around it", () => {
@@ -87,6 +87,37 @@ describe("htmlToText", () => {
 		const { user, system } = process.cpuUsage(started);
 		expect(text.length).toBe(399_999);
 		expect((user + system) / 1000).toBeLessThan(1000);
+	});
+});
+
+describe("character set of a linked page", () => {
+	const text = "Gr\u00f6\u00dfere \u00dcbersicht \u00fcber die Aufgaben in M\u00fcnchen. "
+		.repeat(5)
+		.trim();
+	const read = (contentType: string, html: string) =>
+		jobTextFromUrl(
+			"https://jobs.example.com/1",
+			async () => ({ body: Buffer.from(html, "latin1"), contentType }),
+			new UnpdfParser(),
+		);
+
+	it("comes from a meta tag when the header names none", async () => {
+		for (const meta of [
+			'<meta charset="iso-8859-1">',
+			'<META http-equiv="Content-Type" content="text/html; charset=ISO-8859-1">',
+		])
+			expect(await read("text/html", `<html><head>${meta}</head><p>${text}</p>`)).toBe(text);
+	});
+
+	it("is UTF-8 when a readable meta tag claims UTF-16", async () => {
+		// WHY: such pages exist, browsers show them, and they were read correctly before.
+		const html = Buffer.from(`<meta charset="utf-16"><p>${text}</p>`).toString("latin1");
+		expect(await read("text/html", html)).toBe(text);
+	});
+
+	it("comes from the header when both name one", async () => {
+		const html = `<meta charset="utf-8"><p>${text}</p>`;
+		expect(await read("text/html; charset=iso-8859-1", html)).toBe(text);
 	});
 });
 

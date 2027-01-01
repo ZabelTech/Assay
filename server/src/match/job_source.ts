@@ -36,7 +36,8 @@ export async function jobTextFromUrl(
 		);
 	}
 	if (/application\/pdf/i.test(page.contentType)) return jobTextFromPdf(page.body, parser);
-	const charset = /charset=["']?([\w-]+)/i.exec(page.contentType)?.[1] ?? "utf-8";
+	const charset =
+		/charset=["']?([\w-]+)/i.exec(page.contentType)?.[1] ?? metaCharset(page.body) ?? "utf-8";
 	return checked(
 		htmlToText(decode(page.body, charset)),
 		"This page contains hardly any text. Please save it as a PDF and upload that.",
@@ -134,6 +135,13 @@ function decodeEntities(text: string): string {
 		const code = /^#x/i.test(name) ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1));
 		return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : " ";
 	});
+}
+
+// Browsers look at the first 1,024 bytes too. A page whose meta tag is readable here is not UTF-16,
+// whatever the tag says.
+function metaCharset(body: Buffer): string | undefined {
+	const start = body.toString("latin1", 0, 1024);
+	return /<meta[^>]*charset\s*=\s*["']?(?!utf-16)([\w-]+)/i.exec(start)?.[1];
 }
 
 function decode(body: Buffer, charset: string): string {
