@@ -1,6 +1,8 @@
-// The HTTP app: CORS, health check, ban check, the error answers, then the three route groups.
+// The HTTP app: one ordered chain that every request passes, the error answers, then the three
+// route groups. A route added to a group gets the chain without code of its own.
 import type { Database } from "better-sqlite3";
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import { routePath } from "hono/route";
@@ -12,8 +14,7 @@ import type { PublicFetch } from "./adapters/public_fetch.js";
 import { mountAdminRoutes } from "./admin/routes.js";
 import { CairnError, HTTP_STATUS } from "./domain/errors.js";
 import { mountMatchRoutes } from "./match/routes.js";
-import { clientIp } from "./mcp/client_ip.js";
-import { isMcpPath, mountMcpRoutes, rpcError } from "./mcp/transport.js";
+import { banCheck, isMcpPath, mcpCredentials, mountMcpRoutes, rpcError } from "./mcp/transport.js";
 import type { AdminAuditRepo } from "./storage/admin_audit.repo.js";
 import type { AdminTokensRepo } from "./storage/admin_tokens.repo.js";
 import type { AuditRepo } from "./storage/audit.repo.js";
@@ -52,6 +53,12 @@ export interface BuildAppDeps {
 	version: string;
 }
 
+const DEFAULT_MAX_BODY_BYTES = 128 * 1024;
+
+// The admin API puts its limit behind its own gate, and the upload takes a file of 5 MB.
+const hasOwnLimit = (method: string, path: string) =>
+	path.startsWith("/admin/api/") || (method === "POST" && path === "/api/match");
+
 export function buildApp(deps: BuildAppDeps) {
 	const app = new Hono();
 
@@ -67,12 +74,23 @@ export function buildApp(deps: BuildAppDeps) {
 
 	app.get("/healthz", (c) => c.text(`ok ${deps.version}`));
 
-	app.use("*", async (c, next) => {
-		if (deps.ipGuard.activeBan(clientIp(c, deps.clientIpHeader))) {
-			return c.json({ error: "Your address is temporarily blocked." }, 403);
-		}
-		await next();
+	// Credentials and bans need no body, so they come before the limit: the limit reads a body that
+	// has no Content-Length.
+	app.use("/mcp/*", mcpCredentials(deps));
+	app.use("*", banCheck(deps));
+
+	const defaultLimit = bodyLimit({
+		maxSize: DEFAULT_MAX_BODY_BYTES,
+		// Answers by itself: the status table has no 413, so a thrown error would become 400.
+		onError: (c) => {
+			if (!isMcpPath(c.req.path)) return c.json({ error: "The request body is too large." }, 413);
+			const tooLarge = new CairnError("malformed_input", "request body exceeds size limit");
+			return c.json(rpcError(null, tooLarge), 413);
+		},
 	});
+	app.use("*", (c, next) =>
+		hasOwnLimit(c.req.method, c.req.path) ? next() : defaultLimit(c, next),
+	);
 
 	// The one place that turns an error into an answer. A handler throws CairnError for a refusal;
 	// anything else is a fault of the server: logged once, and answered without its text.
