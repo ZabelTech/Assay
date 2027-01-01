@@ -8,9 +8,10 @@ const HOUR_MS = 3_600_000;
 export interface IpLimits {
 	matches_per_day: number;
 	questions_per_day: number;
-	// Over all addresses. loadConfig always sets both; left out, there is no total.
+	// Over all addresses. Without these limits, assessments and follow-up questions have no total.
 	matches_per_day_total?: number;
 	questions_per_day_total?: number;
+	// Model answers are off unless a positive total is configured.
 	answers_per_day_total?: number;
 }
 

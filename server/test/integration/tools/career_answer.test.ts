@@ -1,6 +1,6 @@
 // §7.3, §10.1.1 - the answer a model writes for query_career.
 // The stand-in for the model returns what each case tells it to, so every case here is about what
-// code guarantees whatever the model does. How well a real model answers is measured in test/eval.
+// code guarantees whatever the model does.
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -82,7 +82,6 @@ beforeEach(() => {
 	lines = [];
 });
 afterEach(() => {
-	vi.restoreAllMocks();
 	vi.unstubAllEnvs();
 	for (const s of servers.splice(0)) s.close();
 });
