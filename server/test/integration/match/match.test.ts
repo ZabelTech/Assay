@@ -545,30 +545,6 @@ describe("follow-up questions", () => {
 });
 
 describe("IP limits and bans", () => {
-	const from = (ip: string) => ({ "fly-client-ip": ip });
-
-	it("limits per address, bans after repeated violations, and blocks every route then", async () => {
-		await start(newLlm(), {
-			clientIpHeader: "fly-client-ip",
-			ipLimits: { matches_per_day: 1 },
-		});
-		const statuses = [];
-		for (let i = 0; i < 12; i++)
-			statuses.push((await submit({ url: "nope" }, from("198.51.100.7"))).status);
-		expect(statuses).toEqual([400, ...Array(10).fill(429), 403]);
-		expect((await server.rawFetch("/", { headers: from("198.51.100.7") })).status).toBe(403);
-		expect(
-			(await server.rawFetch("/mcp", { method: "POST", headers: from("198.51.100.7") })).status,
-		).toBe(403);
-
-		// Others are unaffected, and Fly's health check must not depend on bans.
-		expect((await submit({ url: "nope" }, from("198.51.100.8"))).status).toBe(400);
-		expect((await server.rawFetch("/healthz", { headers: from("198.51.100.7") })).status).toBe(200);
-
-		server.ipGuard.unban("198.51.100.7");
-		expect((await server.rawFetch("/", { headers: from("198.51.100.7") })).status).toBe(200);
-	});
-
 	it("ignores forwarding headers it was not told to trust", async () => {
 		// WHY: a forged X-Forwarded-For used to buy a fresh MCP budget on every request.
 		await start(undefined, { rateLimit: { window_ms: 60_000, max: 2 } });

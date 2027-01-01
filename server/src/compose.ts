@@ -26,16 +26,17 @@ export interface Overrides {
 	version?: string;
 }
 
-function openConfigured(path: string) {
+function openConfigured(path: string, log: (line: LogLine) => void) {
 	try {
-		return openDatabase(path);
+		return openDatabase(path, (text) => log({ event: "migration", text }));
 	} catch (err) {
 		throw databaseError(path, err);
 	}
 }
 
 export function composeApp(config: Config, overrides: Overrides = {}) {
-	const db = openConfigured(config.dbPath);
+	const log = overrides.log ?? ((line) => process.stdout.write(`${JSON.stringify(line)}\n`));
+	const db = openConfigured(config.dbPath, log);
 
 	const mailer = overrides.mailer ?? (config.smtp ? new SmtpMailer(config.smtp) : undefined);
 	const llm = overrides.llm ?? selectLlm(config.llm);
@@ -93,7 +94,7 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 		llm,
 		publicFetch: overrides.publicFetch ?? createPublicFetch(),
 		now: overrides.now ?? Date.now,
-		log: overrides.log ?? ((line) => process.stdout.write(`${JSON.stringify(line)}\n`)),
+		log,
 		version: overrides.version ?? "0.0.0",
 	});
 

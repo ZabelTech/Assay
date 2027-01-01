@@ -1,8 +1,10 @@
-// MCP transport: Hono routes for /mcp with three token forms; JSON-RPC dispatch;
-// rate limit and size limit.
+// MCP transport: the credential step and the Hono routes for /mcp with three token forms;
+// JSON-RPC dispatch; rate limit. Also the ban check, which stands behind the credentials, and the
+// fault line, which the app's last-resort handler shares.
 
 import { randomBytes } from "node:crypto";
-import type { Context, Hono } from "hono";
+import type { Context, Hono, MiddlewareHandler } from "hono";
+import { matchedRoutes } from "hono/route";
 import { CairnError } from "../domain/errors.js";
 import { readIdentityResource } from "../resources/identity.js";
 import { readSchemaResource } from "../resources/schema.js";
@@ -19,6 +21,16 @@ import { handleQueryCareer } from "../tools/query_career.js";
 import { extractToken } from "./auth.js";
 import { clientIp } from "./client_ip.js";
 
+// What the chain in front of the routes leaves for a handler: `c.get(name)`.
+declare module "hono" {
+	interface ContextVariableMap {
+		// Made by the server, one per HTTP request. Log lines, audit rows and 500 answers carry it.
+		requestId: string;
+		// Who calls, or why the token does not count. Set on every path under /mcp.
+		mcpAuth: RequestAuth | CairnError;
+	}
+}
+
 // The JSON-RPC request as the dispatcher reads it. Nothing here is validated.
 interface RpcPayload {
 	id?: string | number;
@@ -26,7 +38,6 @@ interface RpcPayload {
 	params?: { name?: string; arguments?: unknown; uri?: string };
 }
 
-const MAX_REQUEST_BYTES = 5 * 1024 * 1024; // §12 — career objects under 5MB.
 const PROTOCOL_VERSION = "2025-06-18";
 
 const TOOLS = [
@@ -97,6 +108,7 @@ export interface McpRouteDeps {
 	clientIpHeader?: string;
 	mcpPublic: boolean;
 	now: () => number;
+	log: (line: { event: string } & Record<string, unknown>) => void;
 	version: string;
 }
 
@@ -127,31 +139,65 @@ export function isMcpPath(path: string): boolean {
 	return path === "/mcp" || path.startsWith("/mcp/");
 }
 
+// The pattern of the route, never the path: the path form of the address carries the token. The
+// first match counts, because /mcp/t/:token/* also matches the plain path form. Method ALL is a
+// middleware.
+export function routeOf(c: Context): string {
+	return matchedRoutes(c).find((r) => r.method !== "ALL")?.path ?? "(unmatched)";
+}
+
+// The one line for a fault of the server.
+export function logFault(log: McpRouteDeps["log"], c: Context, err: unknown): void {
+	log({
+		event: "fault",
+		request_id: c.get("requestId"),
+		method: c.req.method,
+		route: routeOf(c),
+		error: err instanceof Error ? (err.stack ?? String(err)) : String(err),
+	});
+}
+
+// Runs for every method and before a byte of the body is read, so that a closed server costs a
+// stranger nothing and a route added under /mcp is closed too. 401 per §10.4.
+export function mcpCredentials(
+	deps: Pick<McpRouteDeps, "tokens" | "mcpPublic">,
+): MiddlewareHandler {
+	return async (c, next) => {
+		const extracted = extractToken(c.req.raw);
+		if (extracted.mismatch) {
+			throw new CairnError("token_mismatch", "tokens disagree across transport forms");
+		}
+		const auth = resolveAuth(deps, extracted.token);
+		if (!deps.mcpPublic && (auth instanceof CairnError || !auth.authenticated)) {
+			c.header("WWW-Authenticate", "Bearer");
+			throw auth instanceof CairnError
+				? auth
+				: new CairnError("token_invalid", "this server requires a token");
+		}
+		c.set("mcpAuth", auth);
+		await next();
+	};
+}
+
+// One function, so that the rule of who a ban blocks stands in one place.
+export function banCheck(
+	deps: Pick<McpRouteDeps, "ipGuard" | "clientIpHeader" | "now">,
+): MiddlewareHandler {
+	return async (c, next) => {
+		if (deps.ipGuard.activeBan(clientIp(c, deps.clientIpHeader), deps.now())) {
+			return c.json({ error: "Your address is temporarily blocked." }, 403);
+		}
+		await next();
+	};
+}
+
 export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 	const limiter = new RateLimiter(deps.rateLimit.window_ms, deps.rateLimit.max);
 
 	// MCP transport: POST to /mcp, /mcp?t=, or /mcp/t/<token>
 	const mcpHandler = async (c: Context) => {
-		const raw = await c.req.raw.clone().text();
-		if (raw.length > MAX_REQUEST_BYTES) {
-			return c.json(
-				rpcError(null, new CairnError("malformed_input", "request body exceeds size limit")),
-				413,
-			);
-		}
-
-		const extracted = extractToken(c.req.raw);
-		if (extracted.mismatch) {
-			throw new CairnError("token_mismatch", "tokens disagree across transport forms");
-		}
-
-		const authResult = resolveAuth(deps, extracted.token);
-		// Checked before the method is even read, so new methods are closed too. 401 per §10.4.
-		if (!deps.mcpPublic && (authResult instanceof CairnError || !authResult.authenticated)) {
-			throw authResult instanceof CairnError
-				? authResult
-				: new CairnError("token_invalid", "this server requires a token");
-		}
+		const raw = await c.req.text();
+		const authResult: RequestAuth | CairnError = c.get("mcpAuth");
 
 		let payload: RpcPayload;
 		try {
@@ -160,7 +206,7 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 			return c.json(rpcError(null, new CairnError("malformed_input", "invalid JSON")), 200);
 		}
 
-		// Resolve auth. Token errors are emitted ONLY for tools/call and identity resource reads
+		// Token errors are emitted ONLY for tools/call and identity resource reads
 		// (the methods that return claim data). Discovery methods (initialize, tools/list,
 		// resources/list, server_info/schema reads) treat invalid tokens as anonymous per §10:
 		// capabilities and discovery surface MUST be identical regardless of auth state.
@@ -190,12 +236,13 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 		}
 
 		try {
-			const result = await dispatch(deps, payload, auth);
+			const result = await dispatch(deps, payload, auth, c.get("requestId"));
 			return c.json({ jsonrpc: "2.0", id: payload.id ?? null, result }, 200);
 		} catch (err) {
 			if (err instanceof CairnError) {
 				return c.json(rpcError(payload.id ?? null, err), 200);
 			}
+			logFault(deps.log, c, err);
 			// Fall back to malformed_input for unknown errors; better than leaking internals.
 			const wrapped = new CairnError(
 				"malformed_input",
@@ -210,7 +257,10 @@ export function mountMcpRoutes(app: Hono, deps: McpRouteDeps): void {
 	app.post("/mcp/t/:token/*", mcpHandler);
 }
 
-function resolveAuth(deps: McpRouteDeps, token: string | undefined): RequestAuth | CairnError {
+function resolveAuth(
+	deps: Pick<McpRouteDeps, "tokens">,
+	token: string | undefined,
+): RequestAuth | CairnError {
 	if (!token) return { authenticated: false, token_id: null };
 	const status = deps.tokens.check(token);
 	switch (status.kind) {
@@ -234,6 +284,7 @@ async function dispatch(
 	deps: McpRouteDeps,
 	payload: RpcPayload,
 	auth: RequestAuth,
+	requestId: string,
 ): Promise<unknown> {
 	const method = payload.method;
 
@@ -257,7 +308,7 @@ async function dispatch(
 		claims: deps.claims,
 		audit: deps.audit,
 		auth,
-		requestId: String(payload.id),
+		requestId,
 	};
 
 	if (method === "tools/call") {
