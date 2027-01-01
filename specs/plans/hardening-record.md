@@ -472,3 +472,107 @@ From `b68ef20490e951804724bdff8b6fca61b83386b2` to the candidate: 128 commits wi
 - (5) Apart from the new hit only ordinary words that are also task ids, and the places that SC46 allows to name `specs/`. Nothing under `specs/reviews/` is tracked.
 
 **Control:** the query flags `ca57840` for check (2). In a throw-away clone it flags a change to the admin gate under `chore: tidy`, a body that names a finding, and a subject without a type.
+
+## X0R3: the ground, frozen a fourth time
+
+Measured on 1 January 2027. This section takes the place of X0R2 for the fourth run of the checks.
+
+### Candidate
+
+| What | Value |
+| --- | --- |
+| Candidate | `78e996fa0901de9ba1cc4aff77379e3005115fe3` |
+| What it is | The result of STOREFIX2, with the third freeze and all other work of M0 before it |
+| Frozen commit | The commit that adds this section. It differs from the candidate in this file only |
+
+Against the candidate of X0R2, the differences outside `specs/plans/` are 5 test files with 715 added lines and none removed: the new `server/test/unit/storage/exact-lookups.test.ts`, `server/test/integration/admin/subject-exact-challenge.test.ts` and `server/test/unit/cli/first-open.test.ts`, and additions to `server/test/integration/match/match.test.ts` and `server/test/unit/token-transport.test.ts`. Nothing else changed: not `server/src`, `web`, `docs`, `schemas`, `.github`, the packages, the `Dockerfile` or `server/vitest.config.ts`.
+
+### Plan files
+
+Three files changed in `be56ffe`, which added the tests for exact lookups, this freeze and the fourth run of the checks. SHA-256 on the candidate:
+
+| File | SHA-256 | Against X0R2 |
+| --- | --- | --- |
+| Plan, `hardening.plan.md` | `51f122c8e14dfe40705bef64c6252f009d3b8d1685f0de730c8f613048945029` | changed |
+| Briefs, `hardening-briefs.md` | `aef15e9dad51fdc429679301752f53927f2459e86a560c5123cee9faddc6c040` | changed |
+| Findings, `hardening-findings.md` | `f9cc7d8c77695d48ae19d9e3d8918d11e29ef97c030c46dfe624ae9fd4a06f13` | same |
+| Scorecard, `hardening-scorecard.md` | `6ea8f57d172ac4d6a8b4a6e458209f31c06535b9add0c99bd16b94ba9743adc1` | same |
+| Manifest, `hardening-tasks.json` | `7478371a7d02c113cbb42d8797ade7a73cf9d3bb04c544bceb9a782219313676` | changed |
+
+### Fresh clone
+
+A new clone of the candidate on Node 22.21.1 with npm 10.9.4.
+
+| What | BASE | X0R2 | Candidate |
+| --- | --- | --- | --- |
+| `npm ci` | passes | exit 0 | exit 0 |
+| `npm run verify` | did not exist | exit 0 | exit 0, 12.5 seconds |
+| Lint | 452 errors, 6 warnings | 0 and 0, 146 files | 0 and 0, 149 files |
+| Type errors, tests included | not measured | 0 | 0 |
+| Tests | 513 in 71 files | 679 in 70 files | 715 in 73 files, all pass |
+| Skipped tests | 0 | 0 | 0 |
+| Files and lines in `server/src` | 76 and 10,166 | 57 and 5,395 | 57 and 5,395 |
+| Runtime dependencies | 9 | 7 | 7 |
+| Advisories in runtime dependencies | 3 | 0 | 0 |
+| Advisories in all dependencies | 9 | 1, low | 1, low: esbuild, a development dependency (GHSA-g7r4-m6w7-qqqr) |
+
+### Coverage
+
+The whole tree has 95.36% statements, 89.95% branches, 96.22% functions and 96.61% lines. The floors are the same as at X0R2, and every one holds.
+
+The first floors of GATES come from the counter of the old test runner and do not compare directly, see X0. Four values lie under them: `src/adapters` branches 82.47 (85), `src/match` functions 92.4 (95), `src/mcp` lines 94.57 (95), `src/tools` branches 80.76 (81). The fifth of the earlier freezes, `src/match` branches, is now 89.37 and above its 89.
+
+### What CUT removed
+
+Counted again, and equal to its summary:
+
+- 62 tracked files: 31 under `server/src`, 26 under `server/test`, 5 under `wiki`. None of them is back.
+- 39 routes at run time, 22 of them under `/admin/api/`. The numbers before the cut, 61 and 43, were not measured again.
+- No test file was deleted or renamed after CUT.
+- A new database has 14 tables: the 13 of CUT and `schema_migrations`.
+
+### Container
+
+Docker client and server 29.10.0. 5.8 GB were free on the disk that holds Docker's data.
+
+| What | Result |
+| --- | --- |
+| `docker build` | passes, image `sha256:04252f82d83bf4ad034463d17ab4000a6d81f2b90f92fa3f89d4d429519753fc`. Docker could use layers from its cache |
+| Start with an empty volume, `SUBJECT` as the only setting | runs |
+| `GET /healthz` | 200, `ok 0.0.0` |
+| `server/test/smoke.mjs --url` against the container | exit 0 |
+| `ban add` and `ban list` in the container, as in the workflow | exit 0, the address is listed |
+| `docker stop` | killed after 10 seconds, exit code 137, as before. A clean stop is the work of SHUTDOWN |
+
+### CI
+
+| What | Value |
+| --- | --- |
+| Run | <https://github.com/ZabelTech/Assay/actions/runs/53175361374> |
+| Commit | `78e996fa0901de9ba1cc4aff77379e3005115fe3`, the candidate itself |
+| Result | success; `test`, `audit` and `docker` are green |
+
+### Query of SC46, checks (1) to (5)
+
+From `b68ef20490e951804724bdff8b6fca61b83386b2` to the candidate: 138 commits without merges. 37 are saves of the board and 11 change only `specs/plans/`. The other 90 were checked: the 85 of X0R2 and 5 new ones. The query was written anew for this freeze.
+
+**To correct in the final history:**
+
+| Commit | Fault | Correction |
+| --- | --- | --- |
+| `4cbc7a7` | New, check (1): 505 changed lines, and the body does not say why it is that large | Add to the body: "It is large because it is one file with a case for every lookup of the repository classes." STOREFIX2 reported it and gives this text |
+| `2b46431` | From X0: its body describes import lines that only `f1cefbc` changes, and it does not compile alone. No check of the query finds it | Put `f1cefbc` into it and keep the subject and body of `2b46431` |
+
+**Still open from X0R2, check (5):** `server/test/check-skips.mjs` names the folder `specs/` in a comment and as the path it leaves out. The list of allowed places in SC46 does not hold this file, and the scorecard has not changed since. A new commit message cannot correct this. For E0, at the latest for PIN.
+
+**The 5 new commits** are `4cbc7a7`, `cedacc6`, `fa18a8c`, `3ccd4ce` and `0928bd9`. Apart from the size of `4cbc7a7` there is no hit: allowed type, a body, no guard file, no removed test, no name of a finding or task.
+
+**The 85 older commits** give the same lines as before, and the judgement of X0 was taken over, not repeated:
+
+- (1) Four commits with more than 400 changed lines that say why: `eca48dd`, `7b217ec`, `e504873`, `b6e3a0c`.
+- (2) Four commits that touch a guard file without one of the four words: `7b217ec`, `f1cefbc`, `9136d4c`, `ce17fa4`. X0 read them and found no changed guard.
+- (3) Seven commits that remove or rename tests and touch a guard file: `eca48dd`, `51f0e8a`, `88dbb8c`, `0860ce4`, `af32a47`, `b499824`, `b6e3a0c`.
+- (4) `b499824` removes `DEV_BYPASS_ADMIN_AUTH`. Two earlier commits touch lines with that name only in tests: `0860ce4`, which deletes the test of a removed page, and `553ffd8`.
+- (5) Apart from the open hit only ordinary words that are also task ids, names of fixtures and standards, and the places that SC46 allows to name `specs/`. Nothing under `specs/reviews/` is tracked.
+
+**Control:** the query flags `ca57840` for check (2). In a throw-away clone it flags a change to the admin gate under `chore: tidy`, a body that names a finding, and a subject without a type.
