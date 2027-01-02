@@ -1294,6 +1294,25 @@ Tasks with the owner Lead are not done in a container. The owner opens a session
 
 **Done when:** `npm run verify` exits 0, no test skipped, and none removed except two cases of `gate.test.ts`: HEAD, and spellings of an open route. `error-shape.test.ts` passes unchanged. Every test of the control file is in the repository and passes; the report gives the count that failed on arrival and shows each of the 36 planted faults turning its named file red. First mail, reminder and page hold the sentence on who may read the endorsement. A link of 29 days works and one of 31 days is refused. `grep -rn "endorsement/complete" server/src server/test`, `grep -rn "sortReplacer" server/src` and `grep -rn "MAIL_OFF" server/src` print nothing. Every route under `/admin/api/` answers 401 without the bearer. Without a mailer solicit and re-solicit answer 503 with `mail_unavailable` and `endorsement_challenges` is unchanged, while an open link still completes. `server/test/unit/payload-hash.test.ts` expects `4b1b2aac51495e9eb42398c562832cc2986df6153b670094abfa6b4cb9cfe9fc` for `{"10":"x","2":"y","a":1}`.
 
+### MAILHASH
+
+**The mail to an endorser holds the hash that is recorded.** Backend, after ENDORSE. May change: `server/src/verification/endorser.ts`, `server/test/integration/verification/endorsement-link.test.ts`.
+
+- **Goal:** DEC43 rests on one sentence: the endorser can compare the hash of an endorsement with the one in their mail. SPEC found that the mail holds no hash. After this task the first mail and the reminder hold it, so the sentence is true.
+- **Build:**
+  1. Control first. In `endorsement-link.test.ts` extend the case on the first mail and the reminder: press the button of the reminder, read `payload_hash` from the stored claim, and expect it as a whole line in both mails. Do the same for the case of a value that the write would change. Both fail on the code as found.
+  2. In `endorsementMail` add, after the lines of the value and before the sentence on the audience, one sentence and then the hash on a line of its own. The sentence says that this is the `payload_hash` recorded with the text above, and that the endorser can keep the mail and compare it later. Take the hash from `claim.attestation.verification.payload_hash` of the dry run. Do not compute it a second time.
+- **Rules:** Same text in the first mail and the reminder. The stored claim, the way the hash is computed, the routes and their answers stay as they are. Say nothing that a hash cannot prove: it is no signature, and it does not show who wrote the text.
+- **Leave out:** the page behind the link; a check of the hash at an import (DEC43 refuses it); a signature; the wording of spec and README (SPEC, README).
+- **Planted faults to report:**
+  1. `server/src/verification/endorser.ts` | the line with the hash | removed | must fail: `endorsement-link.test.ts`.
+  2. `server/src/verification/endorser.ts` | the hash in the mail | the hash of the challenge in the same form | must fail: `endorsement-link.test.ts`.
+  3. `server/src/verification/endorser.ts` | the hash in the mail | the hash of the value as it came in, before the dry run | must fail: `endorsement-link.test.ts`, the case of a value that the write changes.
+- **Check:** SC43. `npm run verify` before the hand-over.
+- **Hand over:** SPEC: the exact sentence of the mail and where the hash stands. README: one sentence on what an endorser can compare.
+
+**Done when:** `npm run verify` exits 0 and no test is skipped or removed. The first mail and the reminder each hold one whole line that equals the `payload_hash` of the claim stored after the button is pressed. This also holds for a value that the write changes. Each of the three planted faults turns `endorsement-link.test.ts` red on an assertion. The commits change only the two named files.
+
 ### EDGE1
 
 **One ordered chain at the door: size, credentials, id, log, headers.** Backend, after ADMIN. May change: `server/src/mcp/transport.ts`, `server/src/compose.ts`, `server/src/app.ts`, `server/test/integration/match/match.test.ts`, `server/test/integration/edge-chain.test.ts`, `server/test/integration/request-log.test.ts`, `server/test/integration/default-headers.test.ts`, `server/test/integration/cross-origin.test.ts`, `server/test/integration/bans.test.ts`.
@@ -1782,7 +1801,7 @@ Tasks with the owner Lead are not done in a container. The owner opens a session
 
 ### CONTAINER
 
-**A container that is not root and carries its commit.** Lead, after VERSION. May change: `Dockerfile`, `.github/workflows/ci.yml`, `docker-entrypoint.sh`, `server/test/unit/docker-entrypoint.test.ts`, `server/test/container-check.mjs`.
+**A container that is not root and carries its commit.** Lead, after VERSION. May change: `Dockerfile`, `.github/workflows/ci.yml`, `docker-entrypoint.sh`, `server/test/unit/docker-entrypoint.test.ts`, `server/test/container-check.mjs`, `server/test/unit/gates.test.ts` (only the line with `ban list`).
 
 - **Findings:** [ops-2](hardening-findings.md#ops-2), [process-2](hardening-findings.md#process-2) (part), [ops-4](hardening-findings.md#ops-4) (part).
 - **Goal:** The image runs the server and every admin CLI call as the user `node`, also on a volume that root owns, holds no `git` and carries the commit it was built from. One script proves this on the built image, on a workstation and in CI.
@@ -2091,7 +2110,7 @@ Tasks with the owner Lead are not done in a container. The owner opens a session
 
 ### X1
 
-**Integrate and freeze the doors.** Lead, after EDGE2, CLIADMIN, OPSDOC. May change: `specs/plans/hardening-record.md`.
+**Integrate and freeze the doors.** Lead, after EDGE2, CLIADMIN, MAILHASH, OPSDOC. May change: `specs/plans/hardening-record.md`.
 
 - **Do:** [Lead tasks](#lead-tasks) says how such a session works. The board has merged all work of M1 into your checkout. Read the summary of every task of M1. Work of M2 is not part of this candidate. Repeat the query of SC46 from X0 over the new commits.
 - **Run:** this commit, before you write the record, is the candidate. In a fresh clone of it on Node 22: `npm ci`, `npm run verify` and the image build. Start the container with an empty volume that belongs to root, and see that the server process does not run as root and can write. Do the same with a volume that already holds a database file owned by root.
@@ -2675,13 +2694,13 @@ Tasks with the owner Lead are not done in a container. The owner opens a session
 
 ### SPEC
 
-**Spec sections on claims and tokens match the server.** Docs, after ANSWER, CAREER, ENDORSE, DISC. May change: `spec/cairn-v0.md`, `server/test/integration/spec-contract.test.ts`.
+**Spec sections on claims and tokens match the server.** Docs, after ANSWER, CAREER, ENDORSE, MAILHASH, DISC. May change: `spec/cairn-v0.md`, `server/test/integration/spec-contract.test.ts`.
 
 - **Findings:** [query-2](hardening-findings.md#query-2), [docs-1](hardening-findings.md#docs-1) (part), [docs-2](hardening-findings.md#docs-2) (part), [docs-7](hardening-findings.md#docs-7) (part), [verify-8](hardening-findings.md#verify-8) (part).
 - **Goal:** A second server can be built from sections 2 to 9 of `spec/cairn-v0.md`: every standard claim type has a field table and an example the server accepts, attestation, hash, visibility and tokens are defined as the server keeps them, and no two sentences there contradict each other. A contract test fails when these parts and the server drift apart.
 - **Build:** 
   1. Control first. Save the input file `spec-contract.test.ts` as `server/test/integration/spec-contract.test.ts`. Replace its first case by cases 1, 4, 5 and 9 under Control. Each case reads the spec by heading, never the whole file. Take out the other two cases of the prototype and hand them to SPECAPI.
-  2. Read the spec notes for sections 2 to 9 under the path the lead gives you (`handovers/<ID>.md`, one file per accepted task): CLAIMS (times in UTC, endorsement level, derived never stored), SUBJECT and ENDORSE (challenge methods, link lifetimes, payload hash), TOKENS (lifetime), EDGE1 (request id), EDGE2 (id lists of an audit row are cut), IDENT (audit of identity reads), ANSWER (the derived claim of an answer: its `method`, its sources, never stored), CAREER (fields of the career object and what it leaves out), DISC (`confidential`, `disclosure`), CLI and CLIADMIN (the export is a list of claims; the label `x:manual_cli`). For a missing note ask the lead; do not guess. Pass notes on later sections to SPECAPI.
+  2. Read the spec notes for sections 2 to 9 under the path the lead gives you (`handovers/<ID>.md`, one file per accepted task): CLAIMS (times in UTC, endorsement level, derived never stored), SUBJECT, ENDORSE and MAILHASH (challenge methods, link lifetimes, payload hash, the hash in the mail), TOKENS (lifetime), EDGE1 (request id), EDGE2 (id lists of an audit row are cut), IDENT (audit of identity reads), ANSWER (the derived claim of an answer: its `method`, its sources, never stored), CAREER (fields of the career object and what it leaves out), DISC (`confidential`, `disclosure`), CLI and CLIADMIN (the export is a list of claims; the label `x:manual_cli`). For a missing note ask the lead; do not guess. Pass notes on later sections to SPECAPI.
   3. Work through the input file `spec-edits-2-to-9.md`, one entry per section: a search string, what is wrong, what the new text must state. It covers DEC2, DEC11, DEC12, DEC18 and DEC20, a field table and a complete example for the standard types, the canonical form of `payload_hash` with a test vector, two of the contradicting pairs and the rule for the visibility of a derived claim.
   4. Where an entry says `as the server does`, send the request to the test server and write status, code and body as observed.
 - **Rules:** 
