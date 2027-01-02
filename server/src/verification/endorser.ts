@@ -105,7 +105,12 @@ export function buildEndorsementClaim(
 // taken from here, so that it is what is stored.
 function dryRun(deps: ClaimDeps, request: EndorsementRequest, now: number): Claim {
 	try {
-		return deps.claims.check(buildEndorsementClaim(deps, { ...request, discloseLocal: true }, now));
+		// A solicitation persists its value as JSON before the button is pressed. Model that boundary
+		// here so the hash is computed over the same value the later completion will read.
+		const storedValue = JSON.parse(JSON.stringify(request.value)) as unknown;
+		return deps.claims.check(
+			buildEndorsementClaim(deps, { ...request, value: storedValue, discloseLocal: true }, now),
+		);
 	} catch (err) {
 		// The stack ran out before a check could name the reason.
 		if (err instanceof RangeError) throw refusal("value is nested too deeply");
