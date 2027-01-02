@@ -10,14 +10,16 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const WORKFLOWS = fileURLToPath(new URL("../../../.github/workflows/", import.meta.url));
+const read = (name: string) => readFileSync(join(WORKFLOWS, name), "utf8");
 // Without comment lines: a line that is commented out must not count.
-const read = (name: string) =>
-	readFileSync(join(WORKFLOWS, name), "utf8")
+const withoutComments = (text: string) =>
+	text
 		.split("\n")
 		.filter((line) => !line.trim().startsWith("#"))
 		.join("\n");
-const ci = read("ci.yml");
-const workflow = read("deploy.yml");
+const ci = withoutComments(read("ci.yml"));
+const rawWorkflow = read("deploy.yml");
+const workflow = withoutComments(rawWorkflow);
 const between = (text: string, start: string, end: string) => {
 	const from = text.indexOf(start);
 	if (from < 0) throw new Error(`${start} not found in deploy.yml`);
@@ -31,11 +33,13 @@ const linesOf = (text: string) =>
 		.split("\n")
 		.map((line) => line.trim())
 		.filter((line) => line !== "");
+const DEPLOY = "Deploy the image by its digest";
+const HEALTH = "See that the server reports this commit";
+const stepBody = (job: string, name: string) => between(job, `- name: ${name}\n`, "\n      - ");
 // The script of a named step as GitHub hands it to the shell.
 const script = (name: string) => {
 	const job = prepare.includes(`- name: ${name}\n`) ? prepare : deploy;
-	const step = between(job, `- name: ${name}\n`, "\n      - ");
-	return (step.split("run: |\n")[1] ?? "").replace(/^ {10}/gm, "");
+	return (stepBody(job, name).split("run: |\n")[1] ?? "").replace(/^ {10}/gm, "");
 };
 
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
@@ -109,14 +113,20 @@ describe("the approval of the owner", () => {
 			"secrets.GITHUB_TOKEN",
 			"secrets.FLY_API_TOKEN",
 		]);
-		expect(deploy).toContain("secrets.FLY_API_TOKEN");
+		const step = stepBody(deploy, DEPLOY);
+		expect(step).toContain(
+			"\n        env:\n          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}\n",
+		);
+		expect(workflow.replace(step, "")).not.toContain("FLY_API_TOKEN");
 	});
 
 	it("cannot be passed by through another workflow", () => {
 		const others = readdirSync(WORKFLOWS).filter((name) => name !== "deploy.yml");
 		expect(others).toContain("ci.yml");
 		for (const name of others) {
-			expect(read(name), name).not.toMatch(/FLY_API_TOKEN|flyctl|pull_request_target/);
+			expect(withoutComments(read(name)), name).not.toMatch(
+				/FLY_API_TOKEN|flyctl|pull_request_target/,
+			);
 		}
 	});
 
@@ -126,7 +136,14 @@ describe("the approval of the owner", () => {
 			IMAGE,
 		});
 		expect(status).toBe(0);
-		for (const text of [COMMIT, IMAGE, "cairn backup /tmp/", "fly ssh sftp get /tmp/"]) {
+		for (const text of [
+			COMMIT,
+			IMAGE,
+			"cairn backup /tmp/",
+			"fly ssh sftp get /tmp/",
+			"rm /tmp/before-deploy.db",
+			"Review deployments",
+		]) {
 			expect(summary).toContain(text);
 		}
 	});
@@ -134,7 +151,6 @@ describe("the approval of the owner", () => {
 
 describe("what is deployed", () => {
 	const READ = "Read the digest of the pushed image";
-	const DEPLOY = "Deploy the image by its digest";
 
 	it("is the digest of the image that CI pushed for this commit", () => {
 		const { status, calls, output } = run(READ, "docker", `echo ${DIGEST}`);
@@ -175,23 +191,44 @@ describe("what is deployed", () => {
 		const step = "Stop if main has moved on";
 		expect(run(step, "git", `echo "${COMMIT}\trefs/heads/main"`).status).toBe(0);
 		expect(run(step, "git", `echo "${"f".repeat(40)}\trefs/heads/main"`).status).toBe(1);
+		expect(run(step, "git", "exit 1").status).toBe(1);
 		expect(deploy.indexOf(step)).toBeLessThan(deploy.indexOf(DEPLOY));
 	});
 });
 
 describe("how a deployment runs", () => {
-	it("is one at a time, with a time limit, and never cut off half way", () => {
+	it("runs one at a time and succeeds only when the server reports the deployed commit", () => {
 		expect(deploy).toContain(
 			"\n    concurrency:\n      group: deploy-production\n      cancel-in-progress: false\n",
 		);
 		for (const job of [prepare, deploy]) expect(job).toMatch(/\n {4}timeout-minutes: \d+\n/);
 		expect(workflow).not.toMatch(/continue-on-error/);
+
+		expect(deploy.split("\n      - ").at(-1)).toContain(`name: ${HEALTH}\n`);
+		writeFileSync(join(dir, "fly.toml"), 'app = "example-app"\n');
+		writeFileSync(join(dir, "sleep"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+		const healthy = run(HEALTH, "curl", `echo "ok 1.0.0+${COMMIT.slice(0, 12)}"`);
+		expect(healthy.status).toBe(0);
+		expect(healthy.calls).toContain("https://example-app.fly.dev/healthz");
+		expect(run(HEALTH, "curl", 'echo "ok 1.0.0+ffffffffffff"').status).toBe(1);
+		expect(run(HEALTH, "curl", "exit 0").status).toBe(1);
+		expect(run(HEALTH, "curl", "exit 1").status).toBe(1);
 	});
 
-	it("takes every action at a full commit id", () => {
+	it("pins the actions and Fly CLI and keeps expressions out of shell scripts", () => {
 		// WHY: a tag can be moved to other code, and that code would run beside the token.
 		const uses = linesOf(workflow).filter((line) => /^(- )?uses:/.test(line));
 		expect(uses.length).toBeGreaterThan(0);
 		for (const line of uses) expect(line).toMatch(/@[0-9a-f]{40} # v?\d/);
+		const setup = between(deploy, "uses: superfly/flyctl-actions/setup-flyctl@", "\n      - ");
+		const version = /^ {10}version: (.+)$/m.exec(setup)?.[1];
+		expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+		expect(workflow).not.toMatch(/<(?:version|commit)\b/);
+		let inRun = false;
+		for (const line of rawWorkflow.split("\n")) {
+			if (!line.trim()) continue;
+			if (!line.startsWith("          ")) inRun = /^ {6}(?:- | {2})run:/.test(line);
+			if (inRun) expect(line).not.toContain("${{");
+		}
 	});
 });
