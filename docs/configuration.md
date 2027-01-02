@@ -2,11 +2,12 @@
 
 The server and the `cairn` command line read their settings from environment variables, and `server/src/config.ts` is the only file that reads them. A value that breaks a rule stops the start with one line per setting; the line names the setting and never shows the value. A test keeps this table equal to the settings in that file.
 
-An empty value means unset for free text, for mail addresses, for `LLM_EFFORT` and for `CORS_ORIGINS`. For every other setting an empty value is refused.
+An empty value means unset for free text, mail addresses, `LLM_EFFORT`, `CORS_ORIGINS` and `GIT_SHA`. For every other setting an empty value is refused.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PORT` | `3000` | Port the server listens on, 0 to 65535. 0 takes any free port. |
+| `GIT_SHA` | unset | The image build supplies its commit with `--build-arg GIT_SHA=<commit>`. Operators leave this setting to the image build. A value must contain 7 to 40 lowercase hex characters. Unset or empty gives a reported version ending in `+unknown`. |
 | `SHUTDOWN_GRACE_SECONDS` | `8` | Seconds a stop waits for requests and assessments in flight, 1 to 300; what still runs then is marked as interrupted. |
 | `DB_PATH` | `/data/cairn.db` | Path of the SQLite file. The default fits the container. The folder has to exist. |
 | `SUBJECT` | unset | Mail address of the candidate. The server needs it to start, the command line does not. It names the subject of a new database; after that the stored address counts. |

@@ -14,6 +14,7 @@ import { IpGuardRepo } from "./storage/ip_guard.repo.js";
 import { MatchesRepo } from "./storage/matches.repo.js";
 import { SubjectRepo } from "./storage/subject.repo.js";
 import { TokensRepo } from "./storage/tokens.repo.js";
+import { serverVersion } from "./version.js";
 
 // The ports a caller may replace. Anything left out is what production runs.
 export interface Overrides {
@@ -38,6 +39,7 @@ function openConfigured(path: string, log: (line: LogLine) => void) {
 export function composeApp(config: Config, overrides: Overrides = {}) {
 	const log = overrides.log ?? ((line) => process.stdout.write(`${JSON.stringify(line)}\n`));
 	const now = overrides.now ?? Date.now;
+	const version = overrides.version ?? serverVersion(config.buildCommit);
 	const db = openConfigured(config.dbPath, log);
 
 	const mailer = overrides.mailer ?? (config.smtp ? new SmtpMailer(config.smtp) : undefined);
@@ -102,7 +104,7 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 		publicFetch: overrides.publicFetch ?? createPublicFetch(),
 		now,
 		log,
-		version: overrides.version ?? "0.0.0",
+		version,
 	});
 
 	const dailyJobs = [{ name: "prune matches", run: () => matches.prune() }];
@@ -122,6 +124,7 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 
 	return {
 		app,
+		version,
 		db,
 		claims,
 		tokens,
