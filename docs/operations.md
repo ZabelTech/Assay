@@ -1,12 +1,12 @@
 # Operations
 
-“This release” means the version with the `cairn` executable and database migrations. “Previous version” means `full-scope-2026-12` or earlier. In Docker, run a `cairn` command with `docker exec <container>` in front of it. On Fly, start the machine by opening the site or with `fly machine start <machine-id> -a <app>`, then open `fly ssh console -a <app>`. On the previous version, run the same subcommands where available by replacing `cairn` with `node /app/server/dist/cli/index.js` inside the container.
+“This release” means the version with the `cairn` executable and database migrations. “Previous version” means `full-scope-2026-12` or earlier. In Docker, run a `cairn` command with `docker exec <container>` in front of it. On Fly, start the machine by opening the site or with `fly machine start <machine-id> -a <app>`, then open `fly ssh console -a <app>`. Commands that print or use public links read the running environment in that shell. Check the origin before sharing an issued link. On the previous version, run the same subcommands where available by replacing `cairn` with `node /app/server/dist/cli/index.js` inside the container.
 
 ## State
 
 The live state is `/data/cairn.db` and its SQLite side files, `cairn.db-wal` and `cairn.db-shm`. They hold claims of every visibility, token hashes, audit records, mail-link state and submissions. SQLite removes the side files after the last connection closes cleanly. An unclean stop may leave committed writes in the WAL.
 
-This release deletes submissions after `MATCH_RETENTION_DAYS` at startup, daily and on new submissions. The verification routes clean up ended mail links when verification is requested or used. The process also runs the cleanup daily. Restarting starts a new daily interval. Subject links expire after 24 hours and endorsement links after 30 days. The cleanup keeps ended rows for up to another 30 days, counted from completion for completed endorsement requests. The operator owns all backup copies and any files a restore or migration left behind. Deleting a record in the application leaves any saved copies intact.
+This release deletes submissions after `MATCH_RETENTION_DAYS` at startup, daily and on new submissions. The server clears ended mail-link rows at startup, daily even without requests, and when links are issued or used. A Fly machine that slept catches up at its next start. Subject links expire after 24 hours and endorsement links after 30 days. The cleanup keeps ended rows for up to another 30 days, counted from completion for completed endorsement requests. The operator owns all backup copies and any files a restore or migration left behind. Deleting a record in the application leaves any saved copies intact.
 
 Older volumes may hold uploaded evidence in `/data/evidence`, candidate documents in `/data/candidate-corpus`, and a wiki repository in `/data/wiki-repo`. This release does not read them. Review their contents and remove them once the upgrade is accepted and you have decided which originals to keep. Keep them while a return to the previous version might still require them.
 
@@ -174,9 +174,15 @@ Restore before starting the older server. The previous version has no migration 
    docker cp before-upgrade.db <restore-container>:/data/restore.db
    ```
 
-   Run the restore block in the shell. In automation, omit `-t`, keep `-i`, and feed the block on standard input after staging the backup.
+   Run the restore block in the shell. For a noninteractive rehearsal, open the volume with a waiting container, stage the backup, then use `docker exec -i <restore-container> sh` and feed the block on standard input. Stop the waiting container afterward.
 
-3. Exit the shell. Start a server container with the saved image, the same volume and the saved configuration. Check claims using a reader token from before the backup.
+3. Exit the shell. Start the retained old container, or run a new container with the saved image, the same volume and the saved configuration. For example, if the saved settings are in an environment file:
+
+   ```sh
+   docker run -d --name <container> --env-file <saved-env-file> -p 3000:3000 -v <volume>:/data <old-image>
+   ```
+
+   Check claims using a reader token from before the backup.
 
 ### Fly
 
@@ -231,7 +237,7 @@ In Docker, use `docker stop -t <seconds> <container>` and `docker start <contain
 
 This release handles SIGTERM and SIGINT. It stops accepting connections and waits up to `SHUTDOWN_GRACE_SECONDS`: 8 seconds by default and 120 seconds in `fly.toml`, with a 130-second kill timeout. Set the platform stop timeout above the shutdown grace. A running assessment may finish within the grace period, otherwise it is marked interrupted. The server closes its database after checkpointing the WAL. In the previous version there is no graceful stop handler, so keep the WAL with the main file and use a live backup before maintenance.
 
-On Docker startup, the entry point gives the `node` user ownership of the volume when starting as root, then drops privileges before starting the server. An in-container `cairn` command also runs as `node` and leaves ownership alone. A refused start prints `Configuration error:` followed by one line per problem. A database refusal identifies the path and reason. Correct the settings or the named database issue before trying again.
+On Docker startup, the entry point gives the `node` user ownership of the volume when starting as root, then drops privileges before starting the server. An in-container `cairn` command also runs as `node` and leaves ownership alone. If the ownership fix fails, the container stops before starting the server. A plain `docker exec` and the Docker health check still run as root. A refused start prints `Configuration error:` followed by one line per problem. A database refusal identifies the path and reason. Correct the settings or the named database issue before trying again.
 
 - This release — Tried by: `shutdown.test.ts` process and unit tests, `docker-entrypoint.test.ts`, and `start.test.ts`. Not tried: Docker and Fly stop and start commands.
 - Previous version — Tried by: local process stop and restart in the rollback rehearsal. Not tried: Docker and Fly stop and start commands.
@@ -253,14 +259,14 @@ List shows all retained submissions and their state, including failed, hidden an
 
 ## Memory
 
-This release admits at most three assessments in flight and parses PDFs one at a time in a separate process. The parser stops above 150 MB RSS. With `MALLOC_MMAP_THRESHOLD_` set to 131072 by the image, the server and PDF parser together stayed below 450 MB on a 512 MB machine with three assessments and mixed 5 MB uploads. The image also sets `NODE_OPTIONS` to enable source maps. Parser memory refusals and a machine-level kill show up differently in the logs below.
+This release admits at most three assessments in flight and parses PDFs one at a time in a separate process. The parser stops above 150 MB RSS. With `MALLOC_MMAP_THRESHOLD_` set to 131072 by the image, the allocator returns large freed buffers to the system. With three assessments and mixed 5 MB uploads, the server and PDF parser together peaked at 380–415 MB with that setting, within the 450 MB budget on a 512 MB machine. Without it the measured peak was 498 MB. The image also sets `NODE_OPTIONS` to enable source maps. Parser memory refusals and a machine-level kill show up differently in the logs below.
 
 - This release — Tried by: the memory measurement recorded in `Dockerfile`, plus `admission.test.ts` and `pdf_parser.test.ts`.
 - Previous version — Not tried: the memory figures apply to this release's image and parser limits.
 
 ## What to watch
 
-Fetch `GET /admin/api/stats` with a current admin bearer token. Keep the token out of command history and logs. Compare successive samples. Counters under `since_start` reset when the process restarts. `last_24_hours` is a rolling database-backed window and survives restarts.
+Fetch `GET /admin/api/stats` with a current admin bearer token. Keep the token out of command history and logs. The endpoint returns 401 without a valid admin bearer and a successful read adds no admin audit row. Compare successive samples. Counters under `since_start` reset when the process restarts. `last_24_hours` is a rolling database-backed window and survives restarts. Request buckets count completed responses, excluding health checks and the current stats request. Faults include failed background jobs and MCP faults returned with HTTP 200. The model counters follow the structured request log. Retries within the provider client count once and failed requests add no tokens, so actual billed usage can be higher. Database used bytes exclude free pages, file bytes include them, and both exclude the WAL.
 
 | Field | When to act |
 | --- | --- |
@@ -284,7 +290,7 @@ Fetch `GET /admin/api/stats` with a current admin bearer token. Keep the token o
 | `submissions.running` | At 3, new assessments wait for capacity. If the count stays at 3 after the assessment deadline, check for interruption or bookkeeping errors. |
 | `submissions.failed` | If it rises in normal use, inspect the assessment, parser and model errors. |
 | `submissions.published` | If there is a public entry that should come down, remove it with the match CLI. No action follows from the count alone. |
-| `submissions.hidden` | No action follows from the count alone. Check claim edits and CLI notices if entries disappear unexpectedly. |
+| `submissions.hidden` | No action follows from the count alone. This counter shows how many entries were taken off the public page after claim changes. Check claim edits and CLI notices if entries disappear unexpectedly. |
 | `database.used_bytes` | When it reaches `database.limit_bytes`, remove unneeded submissions to admit new work. |
 | `database.file_bytes` | If the file plus its WAL and backups leaves too little free space for the next migration copy, archive copies or extend the volume before upgrading. |
 | `database.limit_bytes` | If the budgeted ceiling does not fit the volume alongside its WAL and copies, lower `MATCH_MAX_DB_MB` or extend the volume. |
@@ -318,7 +324,7 @@ If you used an admin page before 0.1.0 that stored the token as `assay_admin_tok
 
 ## Bans and limits
 
-The operator sets or lifts bans by hand. The default manual ban lasts 24 hours. Bans affect stranger POST requests to the recruiter API and MCP without a valid token. Pages, verification links, the admin API and valid MCP token holders continue to work. IPv6 bans use the address's /64 network. On a request refused by a limit, including HTTP 429 or an MCP `rate_limited` error in HTTP 200, check the relevant quota and retry when it resets. A banned writer gets HTTP 403.
+The operator sets or lifts bans by hand. The default manual ban lasts 24 hours. Daily intake and question limits apply per client address and across all visitors. MCP tool calls use a per-token rate limit, or a per-address rate limit for anonymous callers. The audit log keeps the most recent 100,000 rows, including authenticated MCP reads and completed assessments and questions. Bans affect stranger POST requests to the recruiter API and MCP without a valid token. Pages, verification links, the admin API and valid MCP token holders continue to work. IPv6 bans use the address's /64 network. On a request refused by a limit, including HTTP 429 or an MCP `rate_limited` error in HTTP 200, check the relevant quota and retry when it resets. A banned writer gets HTTP 403.
 
 ```sh
 cairn ban list
@@ -328,3 +334,56 @@ cairn ban remove <ip>
 
 - This release — Tried by: `claims-and-bans.test.ts`, `bans.test.ts`, and the rate limit tests.
 - Previous version — Not tried: use the previous-version shell prefix for the same ban subcommands. Its limits follow the older code.
+
+## Log lines
+
+On Fly read `fly logs -a <app>`. In Docker use `docker logs <container>`. The request log uses a route pattern, so a path-form reader token is kept out of that field. Use `request_id` to match a request and its fault. Use `ref` to match model and assessment lines. Keep the process log private because some errors contain stack traces or details from libraries.
+
+| Line or event | When it appears | What to do |
+| --- | --- | --- |
+| `Cairn server listening on http://localhost:<port>, version <version>` | A process starts listening. | Check the reported build against the expected image. |
+| `Configuration error: <problem>` | A setting is invalid, the subject is missing, or the database cannot be opened. | Correct the named setting or inspect the reported database issue and start again. |
+| `MCP answers callers without a token` | MCP is open. | Ensure this matches the intended public gate. |
+| `MCP refuses callers without a token` | MCP requires a token. | Use a valid token or follow [Open MCP](#open-mcp) for intended public access. |
+| `Mail is off: set MAILER=smtp and SMTP_HOST to turn it on` | No SMTP transport is configured. | Configure mail if verification or invitations need to send a message. |
+| `Assessments are off: set ANTHROPIC_API_KEY and LLM_MODEL to turn them on` | No model client is configured. | Configure the provider if assessments should be available. |
+| `SUBJECT differs from the subject in the database, and the database counts` | The configured and saved subjects differ. | Confirm the mounted database is the intended one. Use the subject change procedure for an intentional address change. |
+| `OPERATOR_URL is plain http: links and the tokens in them travel unencrypted` | The nonlocal public origin is HTTP. | Configure HTTPS before issuing links. |
+| `request` | A request finishes. The line includes method, route, status, request ID and duration. | Use the status and route to investigate HTTP errors. Health checks are omitted. |
+| `fault` with an error stack or message | A request handler or tool encounters an unexpected error. | Match the request ID, then inspect the error. SQLite write failures and SMTP transport failures can appear here. An MCP failure may still have HTTP status 200. |
+| `audit_rows_removed` | The first time in a process that an MCP audit write evicts old rows at the cap. | Review retention needs and export audit history if needed before rows age out. |
+| `match database ceiling reached` | New work meets the configured database ceiling. The line shows used MB and the ceiling. | Check used pages and actual free space, then remove unneeded submissions or make room. |
+| `assessment` | An assessment finishes or fails. The line includes the reference, outcome and duration. | Look up matching model and fault lines for a failed assessment. |
+| `match bookkeeping failed` | A background assessment could not record its final state. | Check storage or the database error. A restart marks abandoned assessments interrupted. |
+| `fault` with `error: "match bookkeeping failed"` | The structured companion to the line above. | Use the reference and request ID to find the assessment. |
+| `match failed:` | An assessment or follow-up fails, for example after a model error or deadline. | Check the accompanying error and any matching model lines. |
+| `PDF parsing failed: <reason>` | The PDF parser rejects a document, times out, or hits its memory limit. | Ask the submitter for a smaller or simpler PDF, or use text input. |
+| `job link failed: <reason>` | The server cannot retrieve or read a job description URL. | Check the link or use text input. |
+| `model answer did not fit the schema, sending the request again` | The model adapter retries an unusable structured answer. | Check repeated occurrences and the model setting if assessment failures increase. |
+| `model_request` with `error` | The model client fails to complete a request. | Check model and provider status, credentials, quotas and deadline. |
+| `model_request` with token counts and `stop_reason` | A model response arrives. | Use its step, duration and token counts to investigate incomplete answers or rising spend. |
+| `migration` with `text: "migration: backup written to <path>"` | The migration runner makes the pre-upgrade copy. | Keep it private through the rollback window. |
+| `migration` with `text: "migration: kept the existing backup <path>, written <time>; it does not hold what was stored since"` | An earlier copy prevented another migration backup. | Confirm you have a current off-machine backup. Follow the retry instructions before the next attempt. |
+| `migration` with `text: "migration: applied <step>"` | A step finishes on an existing database. | Follow startup and health logs to confirm the rest of the upgrade. |
+| `migration` with `text: "migration: removed stored files from <count> match_sources rows; this step is one-way"` | The stored-PDF migration removes uploaded files. | Use the pre-upgrade copy if rolling back. |
+| `daily job failed` | A scheduled cleanup throws. | Check the named job and its error. Investigate write access and free space. |
+| `<signal> received: no new connections, waiting up to <ms> ms for work in flight` | A graceful stop begins. | Allow the grace period to finish. |
+| `stopped after <ms> ms, <count> assessment(s) marked as interrupted` | The database is closed and the graceful stop is complete. | If the count is positive, an assessment must be resubmitted. |
+
+If the host kills the machine for memory pressure, the process may stop without a final line. Check the platform for an out-of-memory event. The parser's own memory refusal appears as `PDF parsing failed: PDF needed more than 150 MB`. A full writable volume can make SQLite return `SQLITE_FULL` in a fault or migration error, even when `/healthz` answers 200. When mail sending is disabled, the admin send route returns 503 with `mail_unavailable`; when SMTP fails during a send, use the matching fault and request status to trace the failure. Verification links already sent can still be used if they are valid.
+
+- This release — Tried by: the source log call inventory, `request-log.test.ts`, `stats.test.ts`, and the shutdown and PDF parser tests. Not tried: diagnosing an actual Fly out-of-memory eviction, a physically full volume or a live mail/provider outage.
+- Previous version — Not tried: the log table is for this release. Use the previous image's startup and error output for that process.
+
+## `/healthz`
+
+```sh
+curl -fsS https://<host>/healthz
+```
+
+This release returns HTTP 200 and `ok <version>`. For CI images the version ends with `+` and the first 12 characters of the build commit. The listening line and MCP resource `cairn://server_info` report the same version. For a local image build, supply the commit using `--build-arg GIT_SHA=<commit>`. A local build without a supplied commit can end in `+unknown`. The previous version answers `ok`.
+
+This check proves that the process responds. A full, read-only or unwritable database can still produce 200 here. Check the fault log and `since_start.faults`. If the database cannot record a reader-token access, the read is refused. Anonymous reads still work wherever public MCP is enabled, because they need no access row.
+
+- This release — Tried by: `version.test.ts`, `stats.test.ts`, and the local upgrade rehearsal.
+- Previous version — Tried by: the local rollback rehearsal. Not tried on Fly.

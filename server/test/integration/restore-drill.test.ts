@@ -77,7 +77,14 @@ function listClaims(server: TestServer, token?: string) {
 }
 
 function fileContents(dir: string) {
-	return Object.fromEntries(readdirSync(dir).map((name) => [name, readFileSync(join(dir, name))]));
+	return readdirSync(dir).map((name) => ({ name, bytes: readFileSync(join(dir, name)) }));
+}
+
+function expectFilesUnchanged(dir: string, before: ReturnType<typeof fileContents>) {
+	expect(readdirSync(dir)).toEqual(before.map(({ name }) => name));
+	for (const { name, bytes } of before) {
+		expect(readFileSync(join(dir, name)).equals(bytes), name).toBe(true);
+	}
 }
 
 describe("database restore drill", () => {
@@ -100,8 +107,20 @@ describe("database restore drill", () => {
 
 	async function liveDatabase() {
 		const path = join(dir, "live.db");
-		const server = await start(path, defaultClaims);
+		const staleId = "clm_stale_row";
+		const server = await start(path, [{ ...identityClaim, claim_id: staleId }]);
 		const { token } = server.issueToken();
+
+		// Stage an earlier snapshot with its side files still present, as after an unclean stop.
+		// It accepts the same token, so a stale WAL will return the old claim instead of an auth error.
+		const dataDir = join(dir, "data");
+		mkdirSync(dataDir);
+		for (const name of dbFiles) {
+			copyFileSync(path + name.slice("cairn.db".length), join(dataDir, name));
+		}
+		server.claims.delete(staleId);
+		for (const claim of defaultClaims) server.claims.insert(claim);
+
 		const before = await listClaims(server, token);
 		expect(before.status).toBe(200);
 		expect(before.body.result.claims).toEqual(
@@ -111,19 +130,7 @@ describe("database restore drill", () => {
 		);
 		// The CLI opens its own connection while this server holds the newer writes in the WAL.
 		expect(statSync(`${path}-wal`).size).toBeGreaterThan(0);
-		return { path, token, before: before.body };
-	}
-
-	async function stoppedDataDir() {
-		const dataDir = join(dir, "data");
-		const source = join(dir, "old.db");
-		await start(source, [{ ...identityClaim, claim_id: "clm_stale_row" }]);
-		// Copy the files while the connection is open to model a stopped process with a live WAL.
-		mkdirSync(dataDir);
-		for (const name of dbFiles) {
-			copyFileSync(source + name.slice("cairn.db".length), join(dataDir, name));
-		}
-		return dataDir;
+		return { path, token, before: before.body, dataDir };
 	}
 
 	function backUp(source: string, target: string) {
@@ -147,7 +154,7 @@ describe("database restore drill", () => {
 
 	it("replaces a stopped database with both side files and can still read the database set aside", async () => {
 		const live = await liveDatabase();
-		const dataDir = await stoppedDataDir();
+		const { dataDir } = live;
 		backUp(live.path, join(dataDir, "restore.db"));
 		expect(restore(dataDir)).toMatchObject({ status: 0, stdout: "restored\n" });
 		await expectRestored(dataDir, live);
@@ -170,18 +177,18 @@ describe("database restore drill", () => {
 	});
 
 	it("stops before moving any files when the backup is missing", async () => {
-		const dataDir = await stoppedDataDir();
+		const { dataDir } = await liveDatabase();
 		const before = fileContents(dataDir);
 		expect(restore(dataDir)).toMatchObject({
 			status: 1,
 			stdout: expect.stringContaining("no file"),
 		});
-		expect(fileContents(dataDir)).toEqual(before);
+		expectFilesUnchanged(dataDir, before);
 	});
 
 	it("stops before moving any files when a previous restore still holds the old database", async () => {
 		const live = await liveDatabase();
-		const dataDir = await stoppedDataDir();
+		const { dataDir } = live;
 		const target = join(dataDir, "restore.db");
 		backUp(live.path, target);
 		expect(restore(dataDir)).toMatchObject({ status: 0, stdout: "restored\n" });
@@ -191,7 +198,7 @@ describe("database restore drill", () => {
 			status: 1,
 			stdout: expect.stringContaining("still here"),
 		});
-		expect(fileContents(dataDir)).toEqual(before);
+		expectFilesUnchanged(dataDir, before);
 	});
 
 	it("uses the older backup line on a live database and protects its private contents", async () => {
@@ -209,7 +216,7 @@ describe("database restore drill", () => {
 		});
 		expect(readFileSync(target)).toEqual(contents);
 
-		const dataDir = await stoppedDataDir();
+		const { dataDir } = live;
 		copyFileSync(target, join(dataDir, "restore.db"));
 		expect(restore(dataDir)).toMatchObject({ status: 0, stdout: "restored\n" });
 		await expectRestored(dataDir, live);
