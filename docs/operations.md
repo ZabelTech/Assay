@@ -74,10 +74,10 @@ Check `/healthz` and compare claims using a pre-backup reader token. This releas
 
 ### First upgrade by hand
 
-1. Run this sequence on a scratch app first. Create a scratch app and volume, start the previous image, add invented data, upgrade, and roll back before touching the live server.
+1. Run this sequence on a scratch app first. Set the app name and region in a scratch configuration, create the app with `fly apps create <app>` and its volume with `fly volumes create data --region <region> --size 1 -a <app>`. Start the previous image there with its configuration, add invented data, upgrade, and roll back before touching the live server.
 2. Record the image actually running. On Fly use `fly image show -a <app>`. In Docker use `docker inspect --format '{{.Image}}' <container>`. Keep its configuration too.
 3. Compare `fly.toml` and the names from `fly secrets list -a <app>` with [configuration.md](configuration.md). Compare values with your own secret records. Fly lists secret names only. This release refuses malformed values the previous one could accept silently.
-4. Verify the subject if needed. The recruiter page answers 503 until the subject is verified. On the current image, run the following with the subject's email address, such as `you@example.com`. Use the previous-version command prefix where appropriate.
+4. Verify the subject if needed. The recruiter page answers 503 until the subject is verified. On the current image, run the following with the subject's email address, such as `you@example.com`. Use the previous-version command prefix where appropriate. Manual verification sends no mail. This release records it as `x:manual_cli` and updates the old label during migration.
 
    ```sh
    cairn subject verify <email>
@@ -105,11 +105,16 @@ On a retry after a failed start, move each `<database>.before-*.db` from the ear
 
 A break of the claims table rules stops startup. That includes an unknown visibility or attestation level, or an indexed column that disagrees with the stored JSON. The refusal names the affected claim IDs. Other invalid claims can survive startup. The import checks for these, including a disclosure that repeats confidential text, a non-HTTP(S) evidence address (including an old `cairn://evidence/…` address), or an endorsement without `email_attested` attestation.
 
-With the version that wrote the claims, export to a fresh file in a private directory. Protect it with a restrictive umask. In a checkout of the new version with dependencies installed, import on a copy of the database. The new CLI applies pending migrations to the copy first, so table rule failures can show up here too.
+On the running server, take a temporary backup for this check and export the claims with the version that wrote them. Use a fresh destination and a restrictive umask.
 
 ```sh
 umask 077
-cairn claim export > claims.json
+cairn claim export > /tmp/claims.json
+```
+
+Copy the export into a private directory on your computer with `fly ssh sftp get /tmp/claims.json -a <app>` or `docker cp <container>:/tmp/claims.json ./claims.json`. Copy the check backup off the server as in [Back up](#back-up). In a checkout of the new version with dependencies installed, run the import on the check backup. Pending migrations apply to the copy first, so table rule failures can show up here too.
+
+```sh
 DB_PATH=<copy> npm run -s cli -- claim import <claims.json>
 ```
 
@@ -142,7 +147,7 @@ A merge to `main` starts CI. After CI passes and pushes the image, the Deploy wo
 
 Set up approval in this order. GitHub can create a missing environment without reviewers when a workflow references it.
 
-1. In repository **Settings → Environments**, create or configure the environment `production`.
+1. Before the first merge that can trigger Deploy, open **Settings → Environments** and create or configure the environment `production`.
 2. Under deployment protection rules, add the owner as the required reviewer.
 3. Set the deployment branch policy to allow only `main`.
 4. After the first manual upgrade, run `fly tokens create deploy -a <app>`. Check `fly tokens create deploy --help` for `--expiry` and set an expiry. Create the environment secret named `FLY_API_TOKEN` in `production`. Keep the token scoped to this app and out of repository-wide secrets. Record its expiry. To rotate it, create a new one, update the environment secret, and use `fly tokens list -a <app>` and `fly tokens revoke <id>` to revoke the old one.
@@ -150,7 +155,7 @@ Set up approval in this order. GitHub can create a missing environment without r
 For each run:
 
 1. Open the job summary and check the commit and image.
-2. Wake the machine if necessary. Follow the backup commands in the summary and bring the backup off the machine. The workflow does not take or verify a backup.
+2. Wake the machine if necessary. Follow the backup commands in the summary, bring the backup off the machine, and remove the temporary machine copy. The workflow does not take or verify a backup.
 3. Record the running image with `fly image show -a <app>`.
 4. Choose **Review deployments** and approve only the latest run, rejecting older ones. Rejection leaves the server as it was. Deployments run one at a time and the job refuses a commit that is no longer the tip of `main`.
 5. Confirm that the job ends green. If **See that the server reports this commit** is red, check `/healthz` yourself and roll back if needed.
@@ -203,7 +208,7 @@ Restore before starting the older server. The previous version has no migration 
 ## Move to a new address
 
 1. Point the new name at the Fly app and request its certificate with `fly certs add <new-name> -a <app>`. Check readiness with `fly certs show <new-name> -a <app>`. Keep the old name connected.
-2. Change `OPERATOR_URL` to the new HTTPS origin. In the same `fly.toml` change, set `OLD_HOSTS` to the old bare hostname. For multiple old names, use a comma-separated list. Leave the new hostname out of that list so the server can start. Deploy the change.
+2. Change `OPERATOR_URL` to the new HTTPS origin. In the same `fly.toml` change, set `OLD_HOSTS` to the old bare hostname. For multiple old names, use a comma-separated list of lowercase bare hostnames without ports. Leave the new hostname out of that list so the server can start. Deploy the change.
 3. Check the redirect with `curl -sI https://<old-name>/`. Expect 308 and a `Location` on the new origin. Check `/healthz` for 200 on both names. The redirect preserves the path and query.
 4. Give token holders the new address. Browsers can follow a link, including a token embedded in its path or query. Clients can drop the `Authorization` header on a cross-host redirect. Change their configured MCP URL to the new origin so they continue to send the token. Otherwise the request may be refused or see only public claims.
 5. Keep the old name and certificate as long as an issued link may still be in use. Verification links issued by this release before the move continue through the redirect. Reissue links from before the upgrade.
@@ -274,20 +279,20 @@ Fetch `GET /admin/api/stats` with a current admin bearer token. Keep the token o
 | `uptime_seconds` | If it falls without a planned stop, deploy or idle restart, inspect platform and server logs. |
 | `since_start.requests.2xx` | No action follows from the count alone. Inspect faults separately, as an MCP error can be sent with HTTP 200. |
 | `since_start.requests.3xx` | After a move, sustained increases tell you clients still use the old address. Give those clients the new URL before retiring the old hostname. |
-| `since_start.requests.4xx` | If the count rises repeatedly in normal use, check route and status for expired tokens, bad requests or exceeded quotas. |
+| `since_start.requests.4xx` | If three or more unexpected 4xx responses appear between samples, check route and status for expired tokens, bad requests or exceeded quotas. |
 | `since_start.requests.5xx` | On a new 5xx, inspect the request and fault lines and check the database, mailer or model as appropriate. |
 | `since_start.faults` | On any increase, find the fault or daily job error in the log and check whether the database can be written. |
-| `since_start.model.calls` | If calls per assessment or question increase, compare the model request steps and look for retries. |
+| `since_start.model.calls` | When calls repeatedly exceed three per assessment or one per question, compare the model request steps and look for retries. |
 | `since_start.model.failed` | If it increases, inspect provider errors and check key, limits and provider status. |
 | `since_start.model.input_tokens` | When the per-call increase raises projected spend past your budget, review prompt sizes and lower the daily totals. |
 | `since_start.model.output_tokens` | When the per-call increase raises projected spend past your budget, review response sizes and lower the daily totals. |
 | `since_start.model.cache_read_tokens` | If it stays at zero across repeated calls with an unchanged prompt, check cache behavior at the provider before relying on cached pricing. |
 | `since_start.model.cache_write_tokens` | If continued cache writes raise projected spend past your budget, review prompt reuse and the daily totals. |
-| `last_24_hours.assessments.used` | At the limit, new assessments wait for older usage to age out. Check expected traffic and cost before changing the total. |
+| `last_24_hours.assessments.used` | At the limit, retry new assessments after older usage ages out. Check expected traffic and cost before changing the total. |
 | `last_24_hours.assessments.limit` | At 0, assessments are disabled. If unintended, check `MATCHES_PER_DAY_TOTAL`. |
-| `last_24_hours.questions.used` | At the limit, new questions wait for older usage to age out. Check expected traffic and cost before changing the total. |
+| `last_24_hours.questions.used` | At the limit, retry new questions after older usage ages out. Check expected traffic and cost before changing the total. |
 | `last_24_hours.questions.limit` | At 0, questions are disabled. If unintended, check `QUESTIONS_PER_DAY_TOTAL`. |
-| `submissions.running` | At 3, new assessments wait for capacity. If the count stays at 3 after the assessment deadline, check for interruption or bookkeeping errors. |
+| `submissions.running` | At 3, new assessments can be refused with 503. If the count stays at 3 beyond the five-minute assessment deadline, check for interruption or bookkeeping errors. |
 | `submissions.failed` | If it rises in normal use, inspect the assessment, parser and model errors. |
 | `submissions.published` | If there is a public entry that should come down, remove it with the match CLI. No action follows from the count alone. |
 | `submissions.hidden` | No action follows from the count alone. This counter shows how many entries were taken off the public page after claim changes. Check claim edits and CLI notices if entries disappear unexpectedly. |
@@ -324,7 +329,7 @@ If you used an admin page before 0.1.0 that stored the token as `assay_admin_tok
 
 ## Bans and limits
 
-The operator sets or lifts bans by hand. The default manual ban lasts 24 hours. Daily intake and question limits apply per client address and across all visitors. MCP tool calls use a per-token rate limit, or a per-address rate limit for anonymous callers. The audit log keeps the most recent 100,000 rows, including authenticated MCP reads and completed assessments and questions. Bans affect stranger POST requests to the recruiter API and MCP without a valid token. Pages, verification links, the admin API and valid MCP token holders continue to work. IPv6 bans use the address's /64 network. On a request refused by a limit, including HTTP 429 or an MCP `rate_limited` error in HTTP 200, check the relevant quota and retry when it resets. A banned writer gets HTTP 403.
+The operator sets bans by hand. Lift them with the CLI or let them expire. The default manual ban lasts 24 hours. Daily intake and question limits apply per client address and across all visitors. MCP tool calls use a per-token rate limit, or a per-address rate limit for anonymous callers. The audit log keeps the most recent 100,000 rows, with up to 50 claim IDs per list and a count of any omitted IDs. It includes authenticated MCP reads and completed assessments and questions. Bans affect stranger POST requests to the recruiter API and MCP without a valid token. Pages, verification links, the admin API and valid MCP token holders continue to work. IPv6 bans use the address's /64 network. On a request refused by a limit, including HTTP 429 or an MCP `rate_limited` error in HTTP 200, check the relevant quota and retry when it resets. A ban refusal is HTTP 403. When public MCP is closed, a caller without a valid token is refused at the credential check first with HTTP 401. Lifting a ban leaves the usage already counted against that address in place.
 
 ```sh
 cairn ban list
@@ -370,7 +375,7 @@ On Fly read `fly logs -a <app>`. In Docker use `docker logs <container>`. The re
 | `<signal> received: no new connections, waiting up to <ms> ms for work in flight` | A graceful stop begins. | Allow the grace period to finish. |
 | `stopped after <ms> ms, <count> assessment(s) marked as interrupted` | The database is closed and the graceful stop is complete. | If the count is positive, an assessment must be resubmitted. |
 
-If the host kills the machine for memory pressure, the process may stop without a final line. Check the platform for an out-of-memory event. The parser's own memory refusal appears as `PDF parsing failed: PDF needed more than 150 MB`. A full writable volume can make SQLite return `SQLITE_FULL` in a fault or migration error, even when `/healthz` answers 200. When mail sending is disabled, the admin send route returns 503 with `mail_unavailable`; when SMTP fails during a send, use the matching fault and request status to trace the failure. Verification links already sent can still be used if they are valid.
+If the host kills the machine for memory pressure, the process may stop without a final line. Check the platform for an out-of-memory event. The parser's own memory refusal appears as `PDF parsing failed: PDF needed more than 150 MB`. A full writable volume can make SQLite return its SQLITE_FULL error in a fault or migration error, even when `/healthz` answers 200. When mail sending is disabled, the admin send route returns 503 with `mail_unavailable`; when SMTP fails during a send, use the matching fault and request status to trace the failure. Verification links already sent can still be used if they are valid.
 
 - This release — Tried by: the source log call inventory, `request-log.test.ts`, `stats.test.ts`, and the shutdown and PDF parser tests. Not tried: diagnosing an actual Fly out-of-memory eviction, a physically full volume or a live mail/provider outage.
 - Previous version — Not tried: the log table is for this release. Use the previous image's startup and error output for that process.
