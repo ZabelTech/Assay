@@ -19,12 +19,14 @@ const clockOffset = (date: number) => date - (performance.timeOrigin + performan
 describe("the test run", () => {
 	it("uses the requested calendar date in workers and inheriting child processes", () => {
 		// The monotonic clock still measures real time. The tolerance allows for scheduling delays.
-		expect(Math.round(clockOffset(Date.now()) / DAY_MS)).toBe(shift / DAY_MS);
-		expect(Math.round(clockOffset(new Date().getTime()) / DAY_MS)).toBe(shift / DAY_MS);
+		const expectShift = (time: number) =>
+			expect(Math.abs(clockOffset(time) - shift)).toBeLessThan(DAY_MS / 2);
+		expectShift(Date.now());
+		expectShift(new Date().getTime());
 		const child = Number(
 			execFileSync(process.execPath, ["-e", "console.log(Date.now())"], { encoding: "utf8" }),
 		);
-		expect(Math.round(clockOffset(child) / DAY_MS)).toBe(shift / DAY_MS);
+		expectShift(child);
 	});
 
 	it("puts temporary files in the directory owned by this run", () => {
@@ -36,7 +38,8 @@ describe("the test run", () => {
 	it("asserts that every variable passed to each contains cases", () => {
 		// A file with another passing test can be green even when an empty table runs zero cases.
 		const root = fileURLToPath(new URL("..", import.meta.url));
-		const files = readdirSync(root, { recursive: true }).filter((path) => path.endsWith(".test.ts"));
+		const files = readdirSync(root, { recursive: true, encoding: "utf8" })
+			.filter((path) => path.endsWith(".test.ts"));
 		expect(files.length).toBeGreaterThan(0);
 		const missing = files.flatMap((path) =>
 			uncheckedTables(path, readFileSync(join(root, path), "utf8")),

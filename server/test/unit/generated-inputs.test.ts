@@ -5,7 +5,9 @@ import { CairnError } from "../../src/domain/errors.js";
 import { parseClaim } from "../../src/domain/validators.js";
 import { htmlToText } from "../../src/match/job_source.js";
 import { extractToken } from "../../src/mcp/auth.js";
+import { normalizeIp } from "../../src/mcp/client_ip.js";
 import { decodeCursor, encodeCursor } from "../../src/storage/claims.repo.js";
+import { identityClaim } from "../fixtures/claims.js";
 import { SEED, failures, generator } from "../helpers/generate.js";
 
 const hex = (n: number) => n.toString(16);
@@ -309,8 +311,10 @@ describe("generated inputs: values that only the server should have made", () =>
 			}
 		}
 		expect([...kinds]).toEqual(["malformed_input: invalid cursor"]);
-		const position = { created_at: "2024-01-01T00:00:00Z", claim_id: "clm_fixture" };
-		expect(decodeCursor(encodeCursor(position))).toEqual(position);
+		expect(decodeCursor(encodeCursor(identityClaim))).toEqual({
+			created_at: identityClaim.created_at,
+			claim_id: identityClaim.claim_id,
+		});
 	});
 
 	it("refuses a claim of any type name with a validation error, never with a programming error", () => {
