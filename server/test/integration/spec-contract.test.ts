@@ -359,7 +359,7 @@ describe("protocol surface and published guidance", () => {
 				expect(body).toContain(`MIME type: \`${content.mimeType}\`.`);
 				const keys = /^Payload keys: (.+)\.$/m.exec(body)?.[1];
 				assert(keys, name);
-				const documented = [...keys.matchAll(/`([a-z_]+)`/g)].map(([, key]) => key);
+				const documented = [...keys.matchAll(/`([a-z0-9_]+)`/g)].map(([, key]) => key);
 				expect(documented.sort(), name).toEqual(Object.keys(JSON.parse(content.text)).sort());
 			}
 
@@ -566,7 +566,13 @@ describe("protocol surface and published guidance", () => {
 			] as const) {
 				const answer = await callTool(server, "query_career", { information_needed: question });
 				expect(answer.body.result.selection.by).toBe(expectedSelection);
-				expect(documented).toEqual(expect.arrayContaining(fieldPaths(answer.body.result)));
+				expect(documented).toEqual(
+					expect.arrayContaining(
+						fieldPaths(answer.body.result)
+							.filter((path) => !path.startsWith("visible_claims_by_type."))
+							.map((path) => path.split(".").at(-1)),
+					),
+				);
 				if (question === "quartz") {
 					expect(answer.body.result.claims).toEqual([]);
 					expect(answer.body.result.visible_claims_by_type).toEqual({ identity: 3 });
@@ -584,9 +590,7 @@ describe("protocol surface and published guidance", () => {
 			);
 
 			const order =
-				/^Order: ascending `(created_at|updated_at)`, then ascending `(claim_id)`\.$/m.exec(
-					listDoc,
-				);
+				/^Order: ascending `(created_at|updated_at)`, then ascending `(claim_id)`\./m.exec(listDoc);
 			assert(order, "documented listing order");
 			const timestamp = order[1] as "created_at" | "updated_at";
 			const expected = [...claims].sort(
