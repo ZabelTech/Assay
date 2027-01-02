@@ -21,6 +21,8 @@
 		"cli": "tsx server/src/cli/index.ts",
 		"check:skips": "node server/test/check-skips.mjs",
 		"smoke": "node server/test/smoke.mjs",
+		"eval": "tsx server/test/eval/run.ts",
+		"eval:paid": "tsx server/test/eval/run.ts --paid",
 		"verify": "npm run lint && npm run typecheck && npm run build && npm run test:coverage && npm run check:skips && npm run smoke"
 	},
 	"dependencies": {

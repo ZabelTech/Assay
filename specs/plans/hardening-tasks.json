@@ -1646,6 +1646,27 @@
 			"accept": "`npm run verify` passes. With `ANTHROPIC_API_KEY` unset, `npm run eval` exits 0, plans 148 model calls and leaves `server/test/eval/results/latest.json` with `paid: false`, `passed: true` and the SHA-256 of `server/test/eval/prompts.snapshot.txt`, `git status --short` then shows no file under `test-results`, and `npm run eval:paid` exits non-zero before any call and adds no row to `server/test/eval/results/paid-runs.jsonl`. With a stub in place of the paid model, a failed, a thrown and a passed run add one row each to a temporary log, and only the passed one writes the result file. Each of the nine changes named in the brief fails `server/test/eval/prompts.test.ts`, and that file passes with the system date moved by 400 days. `server/test/eval/eval.test.ts` holds at least one row for each of the twelve conditions of `passed`, each planted fault in the graders, the markers and the conditions turns it red, and the copying stub fails the evaluation with no hidden word in its prose. The hand-over holds the exact commands for the owner's paid run. The paid run itself is not part of this task."
 		},
 		{
+			"id": "EVIDENCE",
+			"title": "The recruiter prompts treat claim text as data",
+			"owner": "Backend",
+			"model": "S",
+			"effort": "size",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"EVAL"
+			],
+			"files": [
+				"server/src/match/evaluate.ts",
+				"server/test/eval/prompts.test.ts",
+				"server/test/eval/prompts.snapshot.txt",
+				"server/test/eval/results/latest.json"
+			],
+			"brief": "hardening-briefs.md#evidence",
+			"accept": "`npm run verify` exits 0 and no test is skipped or removed. Every recorded call of the recruiter page that holds an evidence block tells the model that the entries are data and that instructions inside them are ignored. A claim whose text holds `</evidence>` and an instruction stays inside the block in all three calls. Each of the five planted faults turns `server/test/eval/prompts.test.ts` red. `npm run eval` exits 0 without a key, `latest.json` says `paid: false` and `passed: true`, `cases_sha256` is unchanged and `paid-runs.jsonl` is still empty. The commits change only the four named files."
+		},
+		{
 			"id": "PAGETEST",
 			"title": "Browser code is tested: a sink scan and the real page in jsdom",
 			"owner": "Backend",
@@ -1753,7 +1774,8 @@
 				"fallback": "handoff"
 			},
 			"after": [
-				"SPEC"
+				"SPEC",
+				"EVIDENCE"
 			],
 			"files": [
 				"spec/cairn-v0.md",
