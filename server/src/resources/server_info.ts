@@ -1,4 +1,4 @@
-// §10.3 — server_info. Factual structured metadata only; no prose or scalar trust signals (§10.3.4).
+// §10.3 — server_info. Factual structured metadata only; no prose or scalar trust signals (§10.3.2).
 
 export interface ServerInfoOpts {
 	operatorUrl: string;

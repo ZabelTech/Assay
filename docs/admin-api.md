@@ -2,6 +2,8 @@
 
 Use the admin API to manage the profile, send subject verification and endorsement mail, issue reader tokens, and inspect the two audit logs.
 
+For deployment, backups, and recovery, see [Operations](operations.md).
+
 ## Get an admin token
 
 Run the bootstrap command against the same database as the server. Use the address configured as `SUBJECT` for the server. If the database already has a subject, omit `--subject` or use its current address.

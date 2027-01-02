@@ -54,7 +54,7 @@ describe("§8.4 image evidence", () => {
 		expect(() => parseEvidence(base)).not.toThrow();
 	});
 	it("rejects raw GPS coordinates in capture", () => {
-		// WHY: §8.5 — Servers MUST NOT surface raw GPS coordinates unless candidate explicitly opts in.
+		// WHY: §8.4 — Servers MUST NOT surface raw GPS coordinates unless candidate explicitly opts in.
 		// The structural validator forbids the field; the opt-in path is a different code path.
 		expect(() =>
 			parseEvidence({ ...base, capture: { ...base.capture, gps: { lat: 52.5, lon: 13.4 } } }),
@@ -79,11 +79,11 @@ describe("§8.5 screenshot evidence", () => {
 		expect(() => parseEvidence(base)).not.toThrow();
 	});
 	it("rejects unknown claimed_authenticity values", () => {
-		// WHY: §8.6 — enum is self_captured | received_from_third_party | extracted_from_archive.
+		// WHY: §8.5 — enum is self_captured | received_from_third_party | extracted_from_archive.
 		expect(() => parseEvidence({ ...base, claimed_authenticity: "definitely_real" })).toThrow();
 	});
 	it("is structurally distinct from image (no capture object)", () => {
-		// WHY: §8.6 — screenshots and photographs have different trust profiles; the wire format reflects this.
+		// WHY: §8.5 — screenshots and photographs have different trust profiles; the wire format reflects this.
 		const parsed: any = parseEvidence(base);
 		expect(parsed.type).toBe("screenshot");
 		expect(parsed.capture).toBeUndefined();
