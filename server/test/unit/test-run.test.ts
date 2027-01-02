@@ -20,9 +20,10 @@ describe("the test run", () => {
 	it("uses the requested calendar date in workers and inheriting child processes", () => {
 		// The monotonic clock still measures real time. The tolerance allows for scheduling delays.
 		const expectShift = (time: number) =>
-			expect(Math.abs(clockOffset(time) - shift)).toBeLessThan(DAY_MS / 2);
+			expect(Math.abs(clockOffset(time) - shift)).toBeLessThan(60_000);
 		expectShift(Date.now());
 		expectShift(new Date().getTime());
+		expectShift(Date.parse(Date()));
 		const child = Number(
 			execFileSync(process.execPath, ["-e", "console.log(Date.now())"], { encoding: "utf8" }),
 		);
