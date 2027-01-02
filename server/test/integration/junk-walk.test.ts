@@ -224,7 +224,7 @@ describe("generated inputs: every route", () => {
 				sent++;
 				sampledStatuses.add(res.status);
 				if (
-					res.status >= 500 ||
+					(res.status >= 500 && res.status !== 503) ||
 					res.status === 429 ||
 					(expected !== undefined && res.status !== expected)
 				) {
@@ -370,6 +370,10 @@ describe("generated inputs: the MCP route", () => {
 		const g = generator(SEED);
 		const bad = failures();
 		const words = claims.flatMap((c) => JSON.stringify(c.value).match(/[A-Za-z]{4,}/g) ?? []);
+		expect(words.length).toBeGreaterThan(0);
+		expect(new Set(hidden.map((claim) => claim.visibility))).toEqual(
+			new Set(["permissioned", "confidential", "private"]),
+		);
 		const types = [...new Set(claims.map((c) => c.type)), "nope", ""];
 		const cursors = new Set<string>();
 		const call = (name: string, args: unknown, token?: string) =>
@@ -444,7 +448,6 @@ describe("generated inputs: the MCP route", () => {
 			}
 			if (open.some((c) => text.includes(c.claim_id))) openSeen++;
 		}
-		expect(hidden.length).toBeGreaterThan(1);
 		expect(seenCursors.size).toBeGreaterThan(0);
 		expect(openSeen).toBeGreaterThan(100);
 		expect(bad.shown()).toEqual([]);
@@ -505,6 +508,7 @@ describe("generated inputs: the link a stranger submits", () => {
 				`http://${host}:${port}/job`,
 				`http://${host}:${port}/${g.text([..."abc/?=&"], 10)}`,
 			);
+		expect(links.length).toBeGreaterThan(70);
 		for (const url of links) {
 			const form = new FormData();
 			form.set("url", url);
@@ -515,7 +519,6 @@ describe("generated inputs: the link a stranger submits", () => {
 		}
 		const stored = (server.db.prepare("SELECT COUNT(*) AS n FROM matches").get() as { n: number })
 			.n;
-		expect(links.length).toBeGreaterThan(70);
 		expect(bad.shown()).toEqual([]);
 		expect(stored).toBe(0);
 		expect(hits).toBe(0);

@@ -122,7 +122,7 @@ describe("#7 admin tokens", () => {
 		it("issued token works against /mcp (cross-surface smoke)", async () => {
 			// WHY: an admin-issued token must authenticate the MCP endpoint as a normal
 			// permissioned credential — this proves the issued token is a real MCP token.
-			server.claims.insert(permissionedEmploymentClaim);
+			const claim = server.claims.insert(permissionedEmploymentClaim);
 			const issued = await server.adminFetch("/admin/api/tokens", {
 				method: "POST",
 				headers: { "content-type": "application/json" },
@@ -139,7 +139,7 @@ describe("#7 admin tokens", () => {
 				token,
 			});
 			expect(res.status).toBe(200);
-			expect(res.body.result?.claim).toEqual(permissionedEmploymentClaim);
+			expect(res.body.result?.claim).toEqual(claim);
 		});
 
 		it("unauthenticated issue/list/revoke are rejected", async () => {
