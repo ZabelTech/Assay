@@ -902,7 +902,7 @@ A Cairn endpoint serves claims about one subject over MCP. The reference server 
 
 Cairn uses MCP revision `2025-06-18` or a later revision negotiated according to MCP. The reference server answers `2025-06-18` in `initialize.result.protocolVersion`. Clients send the proposed revision in `initialize.params.protocolVersion` and use the negotiated revision in the `MCP-Protocol-Version` HTTP header on later requests. The reference server accepts a missing header and rejects a supplied unsupported revision as described in §10.4. [MCP Streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#protocol-version-header)
 
-A server MAY run in token-required mode and refuse every request without a valid token, including discovery. In that mode the reference server refuses a missing token at the transport with HTTP 401, `WWW-Authenticate: Bearer` and the JSON-RPC error specified in §10.4. On an open endpoint, invalid or expired tokens are treated as anonymous for discovery and rejected on requests for claim data.
+A server MAY run in token-required mode and refuse every MCP request without a valid token, including discovery. In that mode the reference server refuses a missing token at the transport with HTTP 401, `WWW-Authenticate: Bearer` and the JSON-RPC error specified in §10.4. On an open endpoint, invalid or expired tokens are treated as anonymous for discovery and rejected on requests for claim data.
 
 When discovery is available to a caller, `initialize` MUST advertise the same capabilities, and `tools/list` and `resources/list` MUST advertise the same tools and resources, regardless of the caller's visibility. `resources/read` can still deny access to an individual resource.
 
@@ -936,13 +936,13 @@ Output: {
 }
 ```
 
-The `client` fields supply optional context. A server MAY use them for selection within the caller's visibility. The reference server validates these fields and does not use them to change selection, visibility, or the audit label. Its `information_needed` is 1–2,000 characters, `role_context` can contain up to 2,000 characters, and `max_claims` is an integer from 1 to 500 when supplied. These are reference-server limits advertised in `tools/list`.
+The `client` fields supply optional context. A server MAY use them for selection within the caller's visibility. The reference server validates these fields and does not use them to change selection, visibility, or the audit label. Its `information_needed` must contain 1–2,000 UTF-16 code units, `role_context` can contain up to 2,000, and `max_claims` is an integer from 1 to 500 when supplied. These are reference-server limits advertised in `tools/list`.
 
 An implementation selects from the claims visible to the caller. A model-written answer uses one derived claim with source IDs as specified in §7.3. The reference server returns it first, followed by its cited stored claims in listing order. The requested `max_claims` counts the derived claim and can cut the attached source list. The caller can use the IDs in `derived_from` with `get_claim` to read the remaining visible sources. The server MUST NOT add a free-text `answer`, `summary`, or `confidence` field outside a claim.
 
 Without a model answer, the reference server uses keyword retrieval. It matches whole words of the question against claim text, ignoring case and English function words. A word that names a claim type or its plural also matches claims of that type. `talk` and `talks` match `publication` claims. Results are ordered by the number of distinct matching words, highest first, with ties in listing order. Keyword retrieval returns stored claims and emits no derived claim.
 
-The optional `selection` field reports how the reference server selected the result. A model answer sets `by: "model"`. Keyword retrieval sets `by: "keywords"` with a reason: `off` if no model is configured, `no_claims` if no claims are visible to the model, `daily_total` if the shared budget is spent, `timeout` if the model exceeded the deadline, `model_error` if it failed, or `no_answer` if it returned no usable answer with valid citations. Each of these outcomes uses keyword retrieval instead of returning a JSON-RPC error.
+The optional `selection` field reports how the reference server selected the result. A model answer sets `by: "model"`. Keyword retrieval sets `by: "keywords"` with a reason: `off` if no model is configured, `no_claims` if no claims are visible to the model, `daily_total` if the shared budget is spent, `timeout` if the model exceeded the deadline, `model_error` if it failed, or `no_answer` if it returned no usable answer with valid citations. Each of these outcomes returns a successful keyword result.
 
 With no keyword matches, the reference server returns an empty `claims` array and the optional `visible_claims_by_type` object. Each key is a claim type with at least one claim the caller may read, and its value counts those claims. The server MUST NOT include hidden claims in those counts.
 
@@ -1115,7 +1115,7 @@ When a server responds with a JSON-RPC error object, it MUST include the numeric
 
 Using separate `claim_not_visible` and `claim_not_found` responses reveals that a hidden claim exists to a caller who requests it. A server MAY use `claim_not_found` for both cases to withhold that information. A caller cannot infer from that code alone whether a claim exists.
 
-The reference server normally returns JSON-RPC parsing, request, dispatch, claim and rate-limit errors with HTTP 200. Tool calls and identity reads share a rate limit per token or per IP address for an anonymous caller. Discovery does not count against that limit. A limit refusal includes `data.retry_after_seconds` when known. The non-2xx responses below are transport refusals.
+The reference server normally returns JSON-RPC parsing, request, dispatch, claim and rate-limit errors with HTTP 200. Tool calls and identity reads share a rate limit per token or per IP address for an anonymous caller. Discovery does not count against that limit. A limit refusal includes `data.retry_after_seconds` when known. The table below lists the transport refusals. A CORS preflight receives HTTP 204 with an empty body. A configured former hostname receives HTTP 308 with an empty body and a `Location` on the replacement origin, preserving the path and query. These responses happen before MCP authorization and body parsing.
 
 |HTTP status|Symbol|Code|Reference message|When raised|
 |---|---|---|---|---|
