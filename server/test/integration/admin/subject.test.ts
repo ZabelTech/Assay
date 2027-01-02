@@ -182,6 +182,7 @@ describe("#7 admin subject lifecycle", () => {
 		});
 
 		it("on successful change, email_attested claims are removed", async () => {
+			expect(server.claims.get("clm_email_1")?.attestation.level).toBe("email_attested");
 			await server.adminFetch("/admin/api/subject/change-email", {
 				method: "POST",
 				headers: { "content-type": "application/json" },
@@ -189,10 +190,14 @@ describe("#7 admin subject lifecycle", () => {
 			});
 			await confirmLastLink(server);
 
+			expect(server.subjects.currentSubject()).toBe(newEmail);
 			expect(server.claims.get("clm_email_1")).toBeUndefined();
 		});
 
 		it("on successful change, pending endorsement solicitations are removed", async () => {
+			const pending = () =>
+				server.subjects.listEndorsementSolicitations().filter((row) => row.state === "pending");
+			expect(pending()).toHaveLength(1);
 			await server.adminFetch("/admin/api/subject/change-email", {
 				method: "POST",
 				headers: { "content-type": "application/json" },
@@ -201,13 +206,8 @@ describe("#7 admin subject lifecycle", () => {
 			await confirmLastLink(server);
 
 			// The pending endorsement challenge seeded in beforeEach should be gone.
-			const pendingRows = server.subjects["db" as keyof typeof server.subjects] as unknown as {
-				prepare: (sql: string) => { all: () => unknown[] };
-			};
-			const rows = pendingRows
-				.prepare(`SELECT challenge FROM endorsement_challenges WHERE consumed = 0`)
-				.all();
-			expect(rows.length).toBe(0);
+			expect(server.subjects.currentSubject()).toBe(newEmail);
+			expect(pending()).toEqual([]);
 		});
 	});
 });

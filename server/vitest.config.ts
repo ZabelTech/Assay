@@ -14,6 +14,8 @@ export default defineConfig({
 	test: {
 		include: ["test/**/*.test.ts"],
 		environment: "node",
+		setupFiles: ["./test/helpers/future_clock.mjs"],
+		globalSetup: ["./test/helpers/temp_root.mjs"],
 		// A focused test must fail the run everywhere, not only where CI is set.
 		allowOnly: false,
 		// A test that reaches no assertion proves nothing, so it fails.

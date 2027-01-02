@@ -10,6 +10,7 @@
 	},
 	"scripts": {
 		"test": "vitest run --root server",
+		"test:future": "FUTURE_DAYS=5000 vitest run --root server",
 		"test:watch": "vitest --root server",
 		"test:coverage": "vitest run --root server --coverage",
 		"typecheck": "tsc --noEmit -p tsconfig.json",

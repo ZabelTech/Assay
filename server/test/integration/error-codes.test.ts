@@ -104,10 +104,18 @@ describe("§10.4 error codes — each producible", () => {
 		expect(res.body.error?.code).toBe(-32009);
 	});
 
-	it("private claim id is reported as not_visible, not not_found (intentional distinction)", () => {
+	it("reports a private claim as not_visible both with and without a token", async () => {
 		// WHY: §10.4 — "claim_not_visible reveals that a claim with the requested ID exists at some
 		// visibility level the requester cannot access. This is information leakage and is intentional."
-		// We assert the reference implementation keeps the distinction.
-		expect(privateCompensationClaim.claim_id).toMatch(/clm_/);
+		const { token } = server.issueToken();
+		for (const presented of [undefined, token]) {
+			const res = await server.request({
+				method: "tools/call",
+				params: { name: "get_claim", arguments: { claim_id: privateCompensationClaim.claim_id } },
+				token: presented,
+			});
+			expect(res.status).toBe(200);
+			expect(res.body.error?.code).toBe(-32005);
+		}
 	});
 });

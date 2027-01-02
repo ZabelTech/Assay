@@ -27,6 +27,8 @@ jobs:
         run: npm ci
       - name: Verify
         run: npm run verify
+      - name: Test with the clock 5,000 days ahead
+        run: npm run test:future
 
   # Separate from `test` so that a new advisory shows as its own red mark and does not hide
   # whether the code works. It does not stop the image build.
