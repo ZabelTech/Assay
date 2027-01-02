@@ -10,7 +10,20 @@ export interface StubRequirement {
 	claim_ids: string[];
 }
 
+type Step = "extract" | "judge" | "explain" | "chat";
+
+// What a call was told besides its texts. `kind` is what the stub saw, `step` what the caller named.
+export interface StubCall {
+	kind: Step;
+	step?: string;
+	ref?: string;
+	signal?: AbortSignal;
+}
+
 export class StubLlm implements Llm {
+	readonly calls: StubCall[] = [];
+	// This step gives no answer until its signal ends it, like a model that hangs.
+	hangs?: Step;
 	readonly prompts = {
 		extract: [] as string[],
 		judge: [] as string[],
@@ -27,10 +40,19 @@ export class StubLlm implements Llm {
 
 	constructor(public requirements: StubRequirement[] = []) {}
 
-	async json(req: { system: string; user: string }): Promise<any> {
+	private async enter(kind: Step, { step, ref, signal }: Omit<StubCall, "kind">): Promise<void> {
+		this.calls.push({ kind, step, ref, signal });
+		if (this.hangs !== kind) return;
+		await new Promise((_, reject) => {
+			signal?.addEventListener("abort", () => reject(signal.reason));
+		});
+	}
+
+	async json(req: { system: string; user: string } & Omit<StubCall, "kind">): Promise<any> {
 		const seen = `${req.system}\n${req.user}`;
 		if (req.system.startsWith("Extract")) {
 			this.prompts.extract.push(seen);
+			await this.enter("extract", req);
 			return {
 				is_job_description: this.isJob,
 				title: this.title,
@@ -46,6 +68,7 @@ export class StubLlm implements Llm {
 		}
 		if (req.system.startsWith("Judge")) {
 			this.prompts.judge.push(seen);
+			await this.enter("judge", req);
 			return {
 				profile_reading: this.profileReading,
 				verdicts: [...this.requirements, ...this.betweenTheLines].map(
@@ -58,6 +81,7 @@ export class StubLlm implements Llm {
 			};
 		}
 		this.prompts.explain.push(seen);
+		await this.enter("explain", req);
 		return {
 			summary: this.summary,
 			category_notes: [],
@@ -65,8 +89,11 @@ export class StubLlm implements Llm {
 		};
 	}
 
-	async text(req: { system: string; messages: ChatMessage[] }): Promise<string> {
+	async text(
+		req: { system: string; messages: ChatMessage[] } & Omit<StubCall, "kind">,
+	): Promise<string> {
 		this.prompts.chat.push(`${req.system}\n${JSON.stringify(req.messages)}`);
+		await this.enter("chat", req);
 		return this.answers.length > 1 ? this.answers.shift()! : this.answers[0]!;
 	}
 }

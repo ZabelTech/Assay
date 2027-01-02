@@ -110,6 +110,7 @@ const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 // One key per environment variable, named like it.
 export const SETTINGS = z.object({
 	PORT: whole(3000, 0, 65535),
+	SHUTDOWN_GRACE_SECONDS: whole(8, 1, 300),
 	DB_PATH: text("/data/cairn.db"),
 	SUBJECT: address(),
 	OPERATOR_URL: baseUrl("http://localhost:3000"),
@@ -127,6 +128,10 @@ export const SETTINGS = z.object({
 	CLIENT_IP_HEADER: text(undefined),
 	IP_MATCHES_PER_DAY: whole(20, 0),
 	IP_QUESTIONS_PER_DAY: whole(100, 0),
+	MATCHES_PER_DAY_TOTAL: whole(50, 0),
+	QUESTIONS_PER_DAY_TOTAL: whole(250, 0),
+	MATCH_RETENTION_DAYS: whole(90, 1),
+	MATCH_MAX_DB_MB: whole(500, 1),
 	MCP_PUBLIC: flag(true),
 	ANTHROPIC_API_KEY: text(undefined),
 	LLM_MODEL: text(undefined),
@@ -164,6 +169,8 @@ export function parseSettings(env: Env): z.output<typeof SETTINGS> {
 
 export interface Config {
 	port: number;
+	// How long a stop waits for requests and assessments in flight.
+	shutdownGraceMs: number;
 	dbPath: string;
 	subject: string;
 	operatorUrl: string;
@@ -182,7 +189,15 @@ export interface Config {
 	// Header the reverse proxy sets to the real client address (Fly: `Fly-Client-IP`). Unset =
 	// use the socket address. Only name a header the proxy overwrites, or clients can forge it.
 	clientIpHeader?: string;
-	ipLimits: { matches_per_day: number; questions_per_day: number };
+	ipLimits: {
+		matches_per_day: number;
+		questions_per_day: number;
+		// Over all addresses: what bounds the bill of the model.
+		matches_per_day_total: number;
+		questions_per_day_total: number;
+	};
+	matchRetentionDays: number;
+	matchMaxDbBytes: number;
 	// False = MCP answers token holders only. The protocol default is public.
 	mcpPublic: boolean;
 	llm: { apiKey?: string; model?: string; effort?: (typeof EFFORTS)[number] };
@@ -193,6 +208,7 @@ export function loadConfig(env: Env = process.env): Config {
 	const s = parseSettings(env);
 	return {
 		port: s.PORT,
+		shutdownGraceMs: s.SHUTDOWN_GRACE_SECONDS * 1000,
 		dbPath: s.DB_PATH,
 		subject: s.SUBJECT ?? "",
 		operatorUrl: s.OPERATOR_URL,
@@ -215,7 +231,11 @@ export function loadConfig(env: Env = process.env): Config {
 		ipLimits: {
 			matches_per_day: s.IP_MATCHES_PER_DAY,
 			questions_per_day: s.IP_QUESTIONS_PER_DAY,
+			matches_per_day_total: s.MATCHES_PER_DAY_TOTAL,
+			questions_per_day_total: s.QUESTIONS_PER_DAY_TOTAL,
 		},
+		matchRetentionDays: s.MATCH_RETENTION_DAYS,
+		matchMaxDbBytes: s.MATCH_MAX_DB_MB * 1024 ** 2,
 		mcpPublic: s.MCP_PUBLIC,
 		llm: { apiKey: s.ANTHROPIC_API_KEY, model: s.LLM_MODEL, effort: s.LLM_EFFORT },
 	};

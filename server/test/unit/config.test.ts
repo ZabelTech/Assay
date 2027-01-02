@@ -16,11 +16,16 @@ const loadConfig = config.loadConfig as (env: Record<string, string | undefined>
 const KINDS: Record<string, string[]> = {
 	number: [
 		"PORT",
+		"SHUTDOWN_GRACE_SECONDS",
 		"SMTP_PORT",
 		"RATE_LIMIT_WINDOW_MS",
 		"RATE_LIMIT_MAX",
 		"IP_MATCHES_PER_DAY",
 		"IP_QUESTIONS_PER_DAY",
+		"MATCHES_PER_DAY_TOTAL",
+		"QUESTIONS_PER_DAY_TOTAL",
+		"MATCH_RETENTION_DAYS",
+		"MATCH_MAX_DB_MB",
 	],
 	flag: ["SMTP_SECURE", "MCP_PUBLIC"],
 	choice: ["OPERATOR_TYPE", "MAILER", "LLM_EFFORT"],
@@ -73,9 +78,12 @@ const JUNK: Record<string, string[]> = {
 };
 const OUT_OF_RANGE: Record<string, string[]> = {
 	PORT: ["65536"],
+	SHUTDOWN_GRACE_SECONDS: ["0", "301"],
 	SMTP_PORT: ["0", "65536"],
 	RATE_LIMIT_WINDOW_MS: ["0"],
 	RATE_LIMIT_MAX: ["0"],
+	MATCH_RETENTION_DAYS: ["0"],
+	MATCH_MAX_DB_MB: ["0"],
 };
 const WRONG_CASE: Record<string, string[]> = {
 	OPERATOR_TYPE: ["Hosted", "hostd", ""],
@@ -158,6 +166,7 @@ describe("settings: values", () => {
 	// WHY: a setting that is parsed but never reaches Config has no effect, silently.
 	const OTHER: Record<string, string> = {
 		PORT: "8080",
+		SHUTDOWN_GRACE_SECONDS: "30",
 		DB_PATH: "/var/lib/other.db",
 		SUBJECT: "bob@example.com",
 		OPERATOR_URL: "https://cv.example",
@@ -175,6 +184,10 @@ describe("settings: values", () => {
 		CLIENT_IP_HEADER: "Fly-Client-IP",
 		IP_MATCHES_PER_DAY: "1",
 		IP_QUESTIONS_PER_DAY: "2",
+		MATCHES_PER_DAY_TOTAL: "3",
+		QUESTIONS_PER_DAY_TOTAL: "4",
+		MATCH_RETENTION_DAYS: "7",
+		MATCH_MAX_DB_MB: "1",
 		MCP_PUBLIC: "false",
 		ANTHROPIC_API_KEY: "invented-key",
 		LLM_MODEL: "model-a",
@@ -185,6 +198,7 @@ describe("settings: values", () => {
 		expect(Object.keys(OTHER)).toEqual(Object.keys((config as any).SETTINGS.shape));
 		expect(loadConfig(OTHER)).toEqual({
 			port: 8080,
+			shutdownGraceMs: 30_000,
 			dbPath: "/var/lib/other.db",
 			subject: "bob@example.com",
 			operatorUrl: "https://cv.example",
@@ -200,7 +214,14 @@ describe("settings: values", () => {
 			corsOrigins: ["https://a.example"],
 			rateLimit: { window_ms: 1000, max: 5 },
 			clientIpHeader: "Fly-Client-IP",
-			ipLimits: { matches_per_day: 1, questions_per_day: 2 },
+			ipLimits: {
+				matches_per_day: 1,
+				questions_per_day: 2,
+				matches_per_day_total: 3,
+				questions_per_day_total: 4,
+			},
+			matchRetentionDays: 7,
+			matchMaxDbBytes: 1024 ** 2,
 			mcpPublic: false,
 			llm: { apiKey: "invented-key", model: "model-a", effort: "low" },
 		});
@@ -221,6 +242,7 @@ describe("settings: values", () => {
 	it("an empty environment gives the documented defaults", () => {
 		expect(loadConfig({})).toEqual({
 			port: 3000,
+			shutdownGraceMs: 8000,
 			dbPath: "/data/cairn.db",
 			subject: "",
 			operatorUrl: "http://localhost:3000",
@@ -232,7 +254,11 @@ describe("settings: values", () => {
 			ipLimits: {
 				matches_per_day: 20,
 				questions_per_day: 100,
+				matches_per_day_total: 50,
+				questions_per_day_total: 250,
 			},
+			matchRetentionDays: 90,
+			matchMaxDbBytes: 500 * 1024 ** 2,
 			mcpPublic: true,
 			llm: { apiKey: undefined, model: undefined, effort: undefined },
 		});

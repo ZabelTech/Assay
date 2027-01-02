@@ -14,6 +14,7 @@ import { IpGuardRepo } from "../../../src/storage/ip_guard.repo.js";
 import { MatchesRepo } from "../../../src/storage/matches.repo.js";
 import { SubjectRepo } from "../../../src/storage/subject.repo.js";
 import { TokensRepo } from "../../../src/storage/tokens.repo.js";
+import { emailAttestedEndorsement } from "../../fixtures/claims.js";
 import { tableRows } from "../../helpers/schema.js";
 
 const KEY = "key_m";
@@ -135,7 +136,9 @@ describe("TokensRepo.check by token_hash", () => {
 				created_at: AT,
 			});
 		}
-		const { token, token_id } = repo.issue({ expires_at: "2999-01-01T00:00:00.000Z" });
+		const { token, token_id } = repo.issue({
+			expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+		});
 
 		const status = repo.check(token);
 		expect(status).toMatchObject({ kind: "valid", record: { token_id } });
@@ -188,16 +191,17 @@ describe("ClaimsRepo by claim_id", () => {
 describe("ClaimsRepo.rewriteSelfAttestedSubject", () => {
 	it("by subject rewrites the claims of that address alone", () => {
 		const repo = new ClaimsRepo(db);
-		for (const subject of ROWS) repo.insert(claim(`clm of ${subject}`, { subject }));
+		const email = (key: string) => `${key}@example.com`;
+		for (const key of ROWS) repo.insert(claim(`clm of ${key}`, { subject: email(key) }));
 		const before = tableRows(db);
 		for (const absent of ABSENT) {
-			expect(repo.rewriteSelfAttestedSubject(absent, "new@example.com"), absent).toBe(0);
+			expect(repo.rewriteSelfAttestedSubject(email(absent), "new@example.com"), absent).toBe(0);
 		}
 		expect(tableRows(db)).toEqual(before);
 
-		expect(repo.rewriteSelfAttestedSubject(KEY, "new@example.com")).toBe(1);
+		expect(repo.rewriteSelfAttestedSubject(email(KEY), "new@example.com")).toBe(1);
 		expect(repo.get(`clm of ${KEY}`)?.subject).toBe("new@example.com");
-		for (const other of OTHERS) expect(repo.get(`clm of ${other}`)?.subject).toBe(other);
+		for (const other of OTHERS) expect(repo.get(`clm of ${other}`)?.subject).toBe(email(other));
 	});
 
 	it("writes each claim back by its claim_id and to no other row", () => {
@@ -217,7 +221,7 @@ describe("ClaimsRepo.deleteByAttestationLevel", () => {
 	it("removes each matching claim by its claim_id and no other row", () => {
 		const repo = new ClaimsRepo(db);
 		for (const id of OTHERS) repo.insert(claim(id));
-		repo.insert(claim(KEY, { attestation: { level: "email_attested" } as Claim["attestation"] }));
+		repo.insert(claim(KEY, { attestation: emailAttestedEndorsement.attestation }));
 
 		expectOthersUntouched("claims", "claim_id", () => {
 			expect(repo.deleteByAttestationLevel("email_attested")).toBe(1);
@@ -231,27 +235,37 @@ describe("ClaimsRepo.list", () => {
 
 	it("by type lists the claims of that type alone", () => {
 		const repo = new ClaimsRepo(db);
-		for (const type of ROWS) repo.insert(claim(`clm of ${type}`, { type: type as Claim["type"] }));
+		for (const key of ROWS) repo.insert(claim(`clm of ${key}`, { type: `x:${key}` }));
 
-		expect(ids(repo.list({ type: KEY }))).toEqual([`clm of ${KEY}`]);
-		for (const absent of ABSENT) expect(repo.list({ type: absent }), absent).toEqual([]);
+		expect(ids(repo.list({ type: `x:${KEY}` }))).toEqual([`clm of ${KEY}`]);
+		for (const absent of ABSENT) expect(repo.list({ type: `x:${absent}` }), absent).toEqual([]);
 	});
 
 	it("after a cursor, by created_at, continues within that exact instant alone", () => {
 		// The cursor comes from the reader, so its time may be anything.
 		const repo = new ClaimsRepo(db);
 		const at = (claim_id: string, created_at: string) => claim(claim_id, { created_at });
-		const here = "2030-01-02T00:00:00Z";
+		const here = "2030-01-02T00:00:00.000Z";
 		for (const c of [
 			at("clm_z_earlier", "2030-01-01T00:00:00Z"),
 			at("clm_a", here),
 			at("clm_m", here),
 			at("clm_z", here),
-			at("clm_z_other_case", here.toLowerCase()),
 			at("clm_later", "2030-01-03T00:00:00Z"),
 		]) {
 			repo.insert(c);
 		}
+		// A stored timestamp from before validation can still differ in spelling.
+		const legacy = at("clm_z_other_case", here.toLowerCase());
+		insert("claims", {
+			claim_id: legacy.claim_id,
+			subject: legacy.subject,
+			type: legacy.type,
+			visibility: legacy.visibility,
+			created_at: legacy.created_at,
+			updated_at: legacy.updated_at,
+			body: JSON.stringify(legacy),
+		});
 		const following = (created_at: string) =>
 			ids(repo.list({ cursor: encodeCursor(at("clm_m", created_at)) }));
 
@@ -347,10 +361,15 @@ describe("MatchesRepo by id", () => {
 				status,
 				job_text: `job of ${match_id}`,
 				result_json: status === "done" ? JSON.stringify(RESULT) : null,
+				used_claims_json: status === "done" ? "[]" : null,
 			});
 			insert("match_sources", { match_id, public_id: match_id, kind: "text" });
 		}
-		repo = new MatchesRepo(db);
+		repo = new MatchesRepo(db, {
+			retentionDays: 90,
+			maxDbBytes: 500 * 1024 ** 2,
+			now: () => Date.parse(AT),
+		});
 	};
 
 	it("getPublic by public_id reads that assessment alone", () => {
@@ -368,11 +387,11 @@ describe("MatchesRepo by id", () => {
 	});
 
 	it.each([
-		["finish", (id: string) => repo.finish(id, RESULT), { status: "done" }],
+		["finish", (id: string) => repo.finish(id, RESULT, []), { status: "done" }],
 		["fail", (id: string) => repo.fail(id, "invented failure"), { status: "failed" }],
 		[
 			"addExchange",
-			(id: string) => repo.addExchange(id, "question", "answer"),
+			(id: string) => repo.addExchange(id, "question", "answer", []),
 			{ messages_json: expect.stringContaining("question") },
 		],
 	])("%s by match_id changes that match alone", (_name, change, changed) => {
@@ -391,15 +410,6 @@ const EMAIL = "mid@example.com";
 const OTHER_EMAILS = ["MID@example.com", "abc@example.com", "zed@example.com"];
 const ABSENT_EMAILS = ["%", "nil@example.com", "Mid@example.com"];
 
-const addChallenge = (challenge: string, email: string, code: string | null = null) =>
-	insert("subject_challenges", {
-		challenge,
-		email,
-		method: code === null ? "click_through_link" : "code_return",
-		code,
-		created_at: AT,
-	});
-
 describe("SubjectRepo.isVerified by email", () => {
 	it("answers for that address alone", () => {
 		const repo = new SubjectRepo(db);
@@ -412,57 +422,33 @@ describe("SubjectRepo.isVerified by email", () => {
 });
 
 describe("SubjectRepo.consumeChallenge", () => {
-	// Asks with every absent key, which must use up nothing, and then with the right one.
-	function expectOneConsumed(
-		absent: Parameters<SubjectRepo["consumeChallenge"]>[0][],
-		right: Parameters<SubjectRepo["consumeChallenge"]>[0],
-		expected: { challenge: string; email: string },
-	): void {
-		const repo = new SubjectRepo(db);
-		const before = byKey("subject_challenges", "challenge");
-		for (const opts of absent) {
-			expect(repo.consumeChallenge(opts), JSON.stringify(opts)).toBeUndefined();
+	beforeEach(() => {
+		for (const key of ROWS) {
+			insert("subject_challenges", {
+				challenge: key,
+				email: `${key}@example.com`,
+				method: "click_through_link",
+				created_at: AT,
+			});
 		}
-		expect(byKey("subject_challenges", "challenge")).toEqual(before);
-
-		expect(repo.consumeChallenge(right)?.email).toBe(expected.email);
-		expect(byKey("subject_challenges", "challenge")).toEqual({
-			...before,
-			[expected.challenge]: { ...(before[expected.challenge] as object), consumed: 1 },
-		});
-	}
+	});
 
 	it("by challenge uses up that challenge alone", () => {
-		for (const key of ROWS) addChallenge(key, `${key}@example.com`);
+		const repo = new SubjectRepo(db);
+		const before = tableRows(db);
+		for (const absent of ABSENT) expect(repo.consumeChallenge(absent), absent).toBeUndefined();
+		expect(tableRows(db)).toEqual(before);
 
-		expectOneConsumed(
-			ABSENT.map((challenge) => ({ challenge })),
-			{ challenge: KEY },
-			{ challenge: KEY, email: `${KEY}@example.com` },
+		expectOthersUntouched("subject_challenges", "challenge", () =>
+			expect(repo.consumeChallenge(KEY)).toEqual({ email: `${KEY}@example.com` }),
 		);
+		expect(byKey("subject_challenges", "challenge")[KEY]).toMatchObject({ consumed: 1 });
 	});
 
-	// The newest challenge is taken first, so the neighbours are newer than the one asked for.
-	it("by email uses up the challenge of that address alone", () => {
-		addChallenge("asked", EMAIL, "CODE");
-		for (const email of OTHER_EMAILS) addChallenge(`for ${email}`, email, "CODE");
-
-		expectOneConsumed(
-			ABSENT_EMAILS.map((email) => ({ email, code: "CODE" })),
-			{ email: EMAIL, code: "CODE" },
-			{ challenge: "asked", email: EMAIL },
-		);
-	});
-
-	it("by code uses up the challenge of that code alone", () => {
-		addChallenge("asked", EMAIL, KEY);
-		for (const code of OTHERS) addChallenge(`with ${code}`, EMAIL, code);
-
-		expectOneConsumed(
-			ABSENT.map((code) => ({ email: EMAIL, code })),
-			{ email: EMAIL, code: KEY },
-			{ challenge: "asked", email: EMAIL },
-		);
+	it("peekChallenge reads the address of that challenge alone", () => {
+		const repo = new SubjectRepo(db);
+		for (const absent of ABSENT) expect(repo.peekChallenge(absent), absent).toBeUndefined();
+		expect(repo.peekChallenge(KEY)).toBe(`${KEY}@example.com`);
 	});
 });
 

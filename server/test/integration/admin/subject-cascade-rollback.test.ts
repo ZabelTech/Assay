@@ -2,16 +2,11 @@
 // requests and moves the subject pointer. It must happen completely or not at all.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emailAttestedEndorsement, permissionedEmploymentClaim } from "../../fixtures/claims.js";
+import { confirmLastLink } from "../../helpers/confirm.js";
 import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 const oldEmail = "alice@example.com";
 const newEmail = "alice@newdomain.example";
-
-function challengeIn(body: string): string {
-	const found = body.match(/challenge=([a-z0-9_-]+)/i)?.[1];
-	if (!found) throw new Error("the mail holds no challenge");
-	return found;
-}
 
 describe("change of address", () => {
 	let server: TestServer;
@@ -44,11 +39,7 @@ describe("change of address", () => {
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify({ new_email: newEmail }),
 		});
-		const mail = server.outbox().at(-1);
-		if (!mail) throw new Error("no mail was sent");
-		return server.rawFetch(
-			`/admin/api/subject/verify/complete?challenge=${challengeIn(mail.body)}`,
-		);
+		return confirmLastLink(server);
 	}
 
 	it("changes nothing when its last step fails", async () => {
