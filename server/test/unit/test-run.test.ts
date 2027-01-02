@@ -98,14 +98,19 @@ function nonemptyAssertion(
 	matcher: ts.PropertyAccessExpression,
 	expected: ts.Expression,
 ): string | undefined {
-	const expect = matcher.expression;
-	if (!ts.isCallExpression(expect) || expect.expression.getText() !== "expect") return undefined;
-	const actual = expect.arguments[0];
+	const target = matcher.expression;
+	const negated = ts.isPropertyAccessExpression(target) && target.name.text === "not";
+	const assertion = negated ? target.expression : target;
+	if (!ts.isCallExpression(assertion) || assertion.expression.getText() !== "expect") {
+		return undefined;
+	}
+	const actual = assertion.arguments[0];
 	if (!actual || !ts.isNumericLiteral(expected)) return undefined;
 	const value = Number(expected.text);
 	const name = matcher.name.text;
-	if (name === "toHaveLength" && value > 0) return tableName(actual);
+	if (name === "toHaveLength" && (negated ? value === 0 : value > 0)) return tableName(actual);
 	if (!ts.isPropertyAccessExpression(actual) || actual.name.text !== "length") return undefined;
+	if (negated) return name === "toBe" && value === 0 ? tableName(actual.expression) : undefined;
 	if (
 		name === "toBeGreaterThan" ||
 		((name === "toBeGreaterThanOrEqual" || name === "toBe") && value > 0)

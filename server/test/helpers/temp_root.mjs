@@ -1,9 +1,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { resolve } from "node:path";
 
 export default function setup(project) {
-	const root = mkdtempSync(join(tmpdir(), "assay-test-run-"));
+	const root = mkdtempSync(resolve(tmpdir(), "assay-test-run-"));
 	const names = ["TMPDIR", "TMP", "TEMP"];
 	const original = names.map((name) => process.env[name]);
 	for (const name of names) process.env[name] = root;
