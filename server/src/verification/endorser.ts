@@ -108,8 +108,21 @@ function dryRun(deps: ClaimDeps, request: EndorsementRequest, now: number): Clai
 		// A solicitation persists its value as JSON before the button is pressed. Model that boundary
 		// here so the hash is computed over the same value the later completion will read.
 		const storedValue = JSON.parse(JSON.stringify(request.value)) as unknown;
+		const stripPrototypeKeys = (value: unknown): unknown => {
+			if (Array.isArray(value)) return value.map(stripPrototypeKeys);
+			if (value === null || typeof value !== "object") return value;
+			return Object.fromEntries(
+				Object.entries(value)
+					.filter(([key]) => key !== "__proto__")
+					.map(([key, inner]) => [key, stripPrototypeKeys(inner)]),
+			);
+		};
 		return deps.claims.check(
-			buildEndorsementClaim(deps, { ...request, value: storedValue, discloseLocal: true }, now),
+			buildEndorsementClaim(
+				deps,
+				{ ...request, value: stripPrototypeKeys(storedValue), discloseLocal: true },
+				now,
+			),
 		);
 	} catch (err) {
 		// The stack ran out before a check could name the reason.

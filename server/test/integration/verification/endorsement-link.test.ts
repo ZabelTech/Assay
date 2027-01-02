@@ -650,7 +650,7 @@ describe("the endorsement link", () => {
 		expect((await submit(server, form)).status).toBe(200);
 		const [claim] = endorsements(server);
 		const hash = attestationOf(claim).verification.payload_hash;
-		expect(body.split("\n"), body).toContain(hash);
+		expect(body.split("\n")).toContain(hash);
 		expect(reminderBody.split("\n")).toContain(hash);
 		const text = '{"endorser_name":"Bob","summary":"Exact.","x:score":null}';
 		expect(serialise(claim?.value)).toBe(text);
