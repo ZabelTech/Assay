@@ -63,7 +63,7 @@ it.each([408, 429, 500, 503, "offline"])(
 			calls++;
 			if (calls === 3) return Response.json(bodies.running);
 			if (calls === 6) return Response.json(bodies.done);
-			if (status === "offline") throw new Error("offline");
+			if (typeof status !== "number") throw new Error("offline");
 			return Response.json({ error: "Try again." }, { status });
 		});
 		await browser.advance(7500);

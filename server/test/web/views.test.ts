@@ -174,6 +174,7 @@ interface StyleRule {
 
 function matchingRules(document: ReturnType<typeof parsePage>, element: any) {
 	const matches: StyleRule[] = [];
+	const SelectorError: typeof DOMException = document.defaultView.DOMException;
 	function visit(rules: Iterable<StyleRule>) {
 		for (const rule of rules) {
 			if (rule.cssRules) visit(rule.cssRules);
@@ -181,7 +182,7 @@ function matchingRules(document: ReturnType<typeof parsePage>, element: any) {
 			try {
 				if (element.matches(rule.selectorText)) matches.push(rule);
 			} catch (error) {
-				if (!(error instanceof document.defaultView.DOMException) || error.name !== "SyntaxError") {
+				if (!(error instanceof SelectorError) || error.name !== "SyntaxError") {
 					throw error;
 				}
 			}
@@ -211,6 +212,9 @@ it("keeps the status and labels available to assistive technology in both forms"
 	await browser.advance();
 	const { document } = browser;
 	const status = document.getElementById("status");
+	expect(status).not.toBeNull();
+	expect(matchingRules(document, status).length).toBeGreaterThan(0);
+	expect(hiddenByMarkupOrStyle(document, status)).toBe(false);
 	const controls = Array.from<any>(document.querySelectorAll("main input, main textarea"));
 	const covered = new Set();
 	function checkLabels(view: string) {
@@ -230,7 +234,4 @@ it("keeps the status and labels available to assistive technology in both forms"
 	await browser.navigate(`#${ID}`);
 	checkLabels("result");
 	expect(covered).toEqual(new Set(controls));
-	expect(status).not.toBeNull();
-	expect(matchingRules(document, status).length).toBeGreaterThan(0);
-	expect(hiddenByMarkupOrStyle(document, status)).toBe(false);
 });
