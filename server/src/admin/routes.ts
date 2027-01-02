@@ -1,9 +1,8 @@
 // #7 admin routes — mounted at /admin/api/*, closed by default: one gate asks for the admin bearer
-// on every path except the completion endpoints in OPEN_ADMIN_ROUTES.
+// on every path. The links that the server mails lead to /verify/*, outside the gate.
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { routePath } from "hono/route";
-import type { Mailer } from "../adapters/mailer.js";
 import { CairnError } from "../domain/errors.js";
 import { clientIp } from "../mcp/client_ip.js";
 import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
@@ -25,33 +24,18 @@ interface AdminDoorDeps {
 }
 
 // Each module names what it reads, and the app's deps object has to satisfy all of them.
-export type AdminRouteDeps = Omit<
-	AdminDoorDeps &
-		AdminSubjectDeps &
-		AdminClaimDeps &
-		AdminEndorsementDeps &
-		AdminTokenDeps &
-		AdminAuditDeps &
-		AdminCvDeps,
-	"mailer"
-> & { mailer: Mailer | undefined };
+export type AdminRouteDeps = AdminDoorDeps &
+	AdminSubjectDeps &
+	AdminClaimDeps &
+	AdminEndorsementDeps &
+	AdminTokenDeps &
+	AdminAuditDeps &
+	AdminCvDeps;
 
-// Stands in for the mailer of the routes that send, when none is wired. It fails: a send that
-// resolved would let them report a mail that nobody receives.
-const MAIL_OFF: Mailer = {
-	async send() {
-		throw new Error("Mail is off: set MAILER=smtp and SMTP_HOST");
-	},
-};
-
-// Open by design: the mailed challenge is the credential. Every other method and path under
-// /admin/api/ needs the admin token, including routes added later. The reason for each entry
-// stands in server/test/integration/admin/gate.test.ts and must be added there too.
-export const OPEN_ADMIN_ROUTES: ReadonlySet<string> = new Set([
-	"GET /admin/api/subject/verify/complete",
-	"POST /admin/api/subject/verify/complete",
-	"GET /admin/api/endorsement/complete",
-]);
+// Empty: every method and path under /admin/api/ needs the admin token, including routes added
+// later. A route that has to be open is listed here as "METHOD /path", and its reason in
+// server/test/integration/admin/gate.test.ts.
+export const OPEN_ADMIN_ROUTES: ReadonlySet<string> = new Set();
 
 // A POST that stores nothing leaves no audit row. Every other method than GET and HEAD does. The
 // reason for each entry stands in server/test/integration/admin/audit-writer.test.ts and must be
@@ -62,7 +46,6 @@ export const ADMIN_MAX_BODY_BYTES = 128 * 1024;
 
 export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 	const admin = requireAdmin(deps);
-	const mailDeps = { ...deps, mailer: deps.mailer ?? MAIL_OFF };
 
 	// In front of every route. The match is exact, so a spelling nobody listed needs the token.
 	app.use("/admin/api/*", (c, next) =>
@@ -87,8 +70,8 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 	// never gets here.
 	app.use("/admin/api/*", async (c, next) => {
 		const tokenId = c.get("adminTokenId");
-		// Who: only for a request that carried the admin token. The address of somebody who
-		// clicked a mailed link is not kept.
+		// Who: only for a request that carried the admin token. The address of a caller of an open
+		// route is not kept.
 		const who = tokenId ? { token_id: tokenId, ip: clientIp(c, deps.clientIpHeader) } : {};
 		let named = false;
 		c.set("audit", (record) => {
@@ -115,9 +98,9 @@ export function mountAdminRoutes(app: Hono, deps: AdminRouteDeps): void {
 		});
 	});
 
-	mountAdminSubjectRoutes(app, mailDeps);
+	mountAdminSubjectRoutes(app, deps);
 	mountAdminClaimRoutes(app, deps);
-	mountAdminEndorsementRoutes(app, mailDeps);
+	mountAdminEndorsementRoutes(app, deps);
 	mountAdminTokenRoutes(app, deps);
 	mountAdminAuditRoutes(app, deps);
 	mountAdminCvRoutes(app, deps);

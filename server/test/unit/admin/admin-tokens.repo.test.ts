@@ -47,13 +47,12 @@ describe("#7 admin token repo", () => {
 		expect(repo.check(token)).toBe("revoked");
 	});
 
-	it("rotation: issue new, revokeAll, then issue again — old revoked, new valid", () => {
-		// WHY: v0 supports a single active admin token. Rotation is "revokeAll + issue".
+	it("rotate: the old token is revoked, the new one is valid", () => {
+		// WHY: v0 supports a single active admin token, so a new one has to end the old one.
 		const db = openDatabase(":memory:");
 		const repo = new AdminTokensRepo(db);
 		const { token: old } = repo.issue();
-		repo.revokeAll();
-		const { token: fresh } = repo.issue();
+		const { token: fresh } = repo.rotate();
 		expect(repo.check(old)).toBe("revoked");
 		expect(repo.check(fresh)).toBe("valid");
 	});

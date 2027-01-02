@@ -4,11 +4,8 @@
 // verification completes". Two-state model only — `pending` and `completed`, no `expired`
 // or `declined`. Subject-email change removes both (covered in Phase 2 tests).
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { confirmLastLink } from "../../helpers/confirm.js";
 import { type TestServer, buildTestServer } from "../../helpers/server.js";
-
-function extractChallenge(body: string): string | undefined {
-	return body.match(/challenge=([a-z0-9_-]+)/i)?.[1];
-}
 
 describe("#7 admin endorsement (§7.2)", () => {
 	let server: TestServer;
@@ -48,7 +45,7 @@ describe("#7 admin endorsement (§7.2)", () => {
 				body: JSON.stringify({
 					endorser_email: "bob@acme.com",
 					endorser_name: "Bob",
-					value: { summary: "great engineer" },
+					value: { endorser_name: "Bob", summary: "great engineer" },
 				}),
 			});
 			expect(res.status).toBe(202);
@@ -64,7 +61,7 @@ describe("#7 admin endorsement (§7.2)", () => {
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify({
 					endorser_email: "bob@acme.com",
-					value: { summary: "great" },
+					value: { endorser_name: "Bob", summary: "great" },
 				}),
 			});
 			const list = await server.adminFetch("/admin/api/endorsement");
@@ -85,11 +82,7 @@ describe("#7 admin endorsement (§7.2)", () => {
 					value: { endorser_name: "Bob", summary: "great" },
 				}),
 			});
-			const challenge = extractChallenge(server.outbox()[0]!.body)!;
-			const complete = await server.rawFetch(
-				`/admin/api/endorsement/complete?challenge=${challenge}`,
-			);
-			expect(complete.status).toBe(200);
+			expect((await confirmLastLink(server)).status).toBe(200);
 
 			const list = await server.adminFetch("/admin/api/endorsement");
 			const body = (await list.json()) as {
@@ -109,7 +102,7 @@ describe("#7 admin endorsement (§7.2)", () => {
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify({
 					endorser_email: "bob@acme.com",
-					value: { summary: "great" },
+					value: { endorser_name: "Bob", summary: "great" },
 				}),
 			});
 			const id = ((await create.json()) as { solicitation_id: string }).solicitation_id;
@@ -132,8 +125,7 @@ describe("#7 admin endorsement (§7.2)", () => {
 				}),
 			});
 			const id = ((await create.json()) as { solicitation_id: string }).solicitation_id;
-			const challenge = extractChallenge(server.outbox()[0]!.body)!;
-			await server.rawFetch(`/admin/api/endorsement/complete?challenge=${challenge}`);
+			expect((await confirmLastLink(server)).status).toBe(200);
 
 			const re = await server.adminFetch(`/admin/api/endorsement/${id}/resolicit`, {
 				method: "POST",

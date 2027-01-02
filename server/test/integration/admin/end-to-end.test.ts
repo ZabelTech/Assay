@@ -6,13 +6,8 @@
 // -> solicits an endorsement -> issues a token -> reads the claim over MCP with it ->
 // lists tokens -> revokes the token -> reads the audit log.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { confirmLastLink } from "../../helpers/confirm.js";
 import { type TestServer, buildTestServer } from "../../helpers/server.js";
-
-function extractChallenge(body: string): string {
-	const m = body.match(/challenge=([a-z0-9_-]+)/i);
-	if (!m) throw new Error("no challenge in mail body");
-	return m[1]!;
-}
 
 describe("#7 end-to-end acceptance", () => {
 	let server: TestServer;
@@ -39,17 +34,13 @@ describe("#7 end-to-end acceptance", () => {
 		});
 		expect(preToken.status).toBe(412); // precondition_failed_verification
 
-		// 2. Verification: start → consume challenge → complete.
+		// 2. Verification: start → open the mailed link → press the button.
 		await server.adminFetch("/admin/api/subject/verify/start", {
 			method: "POST",
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify({ email: server.subject, method: "click_through_link" }),
 		});
-		const challenge = extractChallenge(server.outbox()[0]!.body);
-		const verifyRes = await server.rawFetch(
-			`/admin/api/subject/verify/complete?challenge=${challenge}`,
-		);
-		expect(verifyRes.status).toBe(200);
+		expect((await confirmLastLink(server)).status).toBe(200);
 
 		// 3. Direct authoring.
 		const directRes = await server.adminFetch("/admin/api/claims", {
@@ -63,7 +54,7 @@ describe("#7 end-to-end acceptance", () => {
 		expect(directRes.status).toBe(201);
 		const { claim: authored } = (await directRes.json()) as { claim: { claim_id: string } };
 
-		// 4. Solicit an endorsement → consume challenge → assert email_attested claim landed.
+		// 4. Solicit an endorsement → open the mailed link → press the button → the claim is there.
 		const solicitRes = await server.adminFetch("/admin/api/endorsement/solicit", {
 			method: "POST",
 			headers: { "content-type": "application/json" },
@@ -74,11 +65,7 @@ describe("#7 end-to-end acceptance", () => {
 			}),
 		});
 		expect(solicitRes.status).toBe(202);
-		const endorsementChallenge = extractChallenge(server.outbox().at(-1)!.body);
-		const completeRes = await server.rawFetch(
-			`/admin/api/endorsement/complete?challenge=${endorsementChallenge}`,
-		);
-		expect(completeRes.status).toBe(200);
+		expect((await confirmLastLink(server)).status).toBe(200);
 		const endorsementClaim = server.claims.list({ type: "endorsement" })[0];
 		expect(endorsementClaim?.attestation.level).toBe("email_attested");
 

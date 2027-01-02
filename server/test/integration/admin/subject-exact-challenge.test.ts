@@ -1,6 +1,6 @@
-// Completing a verification makes the address of that very challenge the subject. Both ways of
-// completing it, by link and by code, are asked for one row among neighbours whose keys sort lower,
-// sort higher and differ only in case. Keys are fixed, so that the result never depends on chance.
+// Completing a verification makes the address of that very challenge the subject. It is asked for
+// one row among neighbours whose keys sort lower, sort higher and differ only in case. Keys are fixed,
+// so that the result never depends on chance.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { tableRows } from "../../helpers/schema.js";
 import { type TestServer, buildTestServer } from "../../helpers/server.js";
@@ -11,28 +11,18 @@ beforeEach(async () => {
 });
 afterEach(() => server.close());
 
-function addChallenge(challenge: string, email: string, code: string | null = null): void {
+function addChallenge(challenge: string, email: string): void {
 	server.db
 		.prepare(
-			"INSERT INTO subject_challenges (challenge, email, method, code, created_at) VALUES (?, ?, ?, ?, ?)",
+			"INSERT INTO subject_challenges (challenge, email, method, created_at) VALUES (?, ?, ?, ?)",
 		)
-		.run(
-			challenge,
-			email,
-			code === null ? "click_through_link" : "code_return",
-			code,
-			"2030-01-01T00:00:00.000Z",
-		);
+		.run(challenge, email, "click_through_link", "2030-01-01T00:00:00.000Z");
 }
 
 const byLink = (challenge: string) =>
-	server.rawFetch(`/admin/api/subject/verify/complete?challenge=${encodeURIComponent(challenge)}`);
-
-const byCode = (email: string, code: string) =>
-	server.rawFetch("/admin/api/subject/verify/complete", {
+	server.rawFetch("/verify/subject", {
 		method: "POST",
-		headers: { "content-type": "application/json" },
-		body: JSON.stringify({ email, code }),
+		body: new URLSearchParams({ challenge }),
 	});
 
 const subject = async () =>
@@ -62,38 +52,7 @@ describe("completing a verification by link", () => {
 
 		expect((await byLink("key_m")).status).toBe(200);
 
-		expect(await subject()).toEqual({ email: "key_m.own@example.com", verified: true });
+		expect(await subject()).toMatchObject({ email: "key_m.own@example.com", verified: true });
 		expect(consumed()).toEqual(["key_m"]);
-	});
-});
-
-describe("completing a verification by code", () => {
-	const EMAIL = "mid@example.com";
-
-	it("makes the address that was given the subject, and no other with the same code", async () => {
-		// The newest challenge is taken first, so the neighbours are newer than the one asked for.
-		addChallenge("asked", EMAIL, "CODE");
-		for (const email of ["MID@example.com", "abc@example.com", "zed@example.com"]) {
-			addChallenge(`for ${email}`, email, "CODE");
-		}
-		await expectNothing(
-			["%", "nil@example.com", "Mid@example.com"].map((email) => () => byCode(email, "CODE")),
-		);
-
-		expect((await byCode(EMAIL, "CODE")).status).toBe(200);
-
-		expect(await subject()).toEqual({ email: EMAIL, verified: true });
-		expect(consumed()).toEqual(["asked"]);
-	});
-
-	it("uses up the challenge of the code that was given, and no other of that address", async () => {
-		addChallenge("asked", EMAIL, "key_m");
-		for (const code of ["KEY_M", "key_a", "key_z"]) addChallenge(`with ${code}`, EMAIL, code);
-		await expectNothing(["%", "key_n", "Key_M"].map((code) => () => byCode(EMAIL, code)));
-
-		expect((await byCode(EMAIL, "key_m")).status).toBe(200);
-
-		expect(await subject()).toEqual({ email: EMAIL, verified: true });
-		expect(consumed()).toEqual(["asked"]);
 	});
 });

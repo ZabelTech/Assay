@@ -4,17 +4,17 @@
 // ClaimsRepo.insert runs parseClaim, so no entry can store what the validator refuses. This file walks
 // the entries: the repository itself, the admin API, the CLI, the endorsement completion and the
 // change-email cascade. A new way to write a claim needs a row here.
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
-import { runCli } from "../../src/cli/index.js";
 import { loadConfig } from "../../src/config.js";
 import type { Claim } from "../../src/domain/types.js";
 import { parseClaim } from "../../src/domain/validators.js";
-import { SubjectRepo } from "../../src/storage/subject.repo.js";
 import { emailAttestedEndorsement } from "../fixtures/claims.js";
+import { callCli, cliFiles } from "../helpers/cli.js";
+import { confirmLastLink } from "../helpers/confirm.js";
+import { tableRows } from "../helpers/schema.js";
 import { type TestServer, buildTestServer } from "../helpers/server.js";
 
 const JSON_HEADERS = { "content-type": "application/json" };
@@ -68,6 +68,11 @@ const badOnCreate: Record<string, Record<string, unknown>> = {
 		value: { title: "Paper", url: "javascript:alert(1)" },
 	},
 	"more than 65,536 bytes": { ...good, value: { text: BIG } },
+	// SQLite reads at most 1000 levels, and the rules of the table read the body with it.
+	"a value nested more than 1000 levels deep": {
+		...good,
+		value: { text: SECRET, deep: JSON.parse("[".repeat(1000) + "]".repeat(1000)) },
+	},
 };
 
 // Inputs that need the evidence field, which only the CLI and the repository accept.
@@ -174,27 +179,20 @@ const invalid = (claim: Claim): string | undefined => {
 
 describe("every way to write a claim", () => {
 	let s: TestServer;
-	const dir = mkdtempSync(join(tmpdir(), "assay-write-paths-"));
-	afterAll(() => rmSync(dir, { recursive: true, force: true }));
-	const file = (content: unknown): string => {
-		const path = join(dir, `${Math.random()}.json`);
-		writeFileSync(path, JSON.stringify(content));
-		return path;
-	};
-	const cli = (...argv: string[]): string[] => {
-		const out: string[] = [];
-		runCli(argv, {
+	const { cleanup, file } = cliFiles();
+	afterAll(cleanup);
+	const cli = (...argv: string[]) =>
+		callCli(argv, {
 			db: s.db,
 			config: loadConfig({ SUBJECT: s.subject, DB_PATH: ":memory:", OPERATOR_URL: s.operatorUrl }),
-			io: {
-				stdout: (l) => out.push(l),
-				stderr: (l) => out.push(l),
-				exit: () => {
-					throw new Error(out.join("\n"));
-				},
-			},
 		});
-		return out;
+	const cliRefused = (...argv: string[]): void => {
+		const before = tableRows(s.db);
+		const result = cli(...argv);
+		expect(result.code).toBe(1);
+		expect(result.stderr.length).toBeGreaterThanOrEqual(1);
+		expect(result.stdout).toEqual([]);
+		expect(tableRows(s.db)).toEqual(before);
 	};
 	const post = (path: string, body: unknown, method = "POST") =>
 		s.adminFetch(path, { method, headers: JSON_HEADERS, body: JSON.stringify(body) });
@@ -386,11 +384,11 @@ describe("every way to write a claim", () => {
 		};
 		for (const [name, input] of Object.entries(createRows)) {
 			it(`add fails for ${name}`, () => {
-				expect(() => cli("claim", "add", file(input))).toThrow();
+				cliRefused("claim", "add", file(input));
 				expect(s.claims.list()).toEqual([]);
 			});
 			it(`import fails for ${name} and writes nothing`, () => {
-				expect(() => cli("claim", "import", file([full(good, "clm_ok"), full(input)]))).toThrow();
+				cliRefused("claim", "import", file([full(good, "clm_ok"), full(input)]));
 				expect(s.claims.list()).toEqual([]);
 			});
 		}
@@ -404,7 +402,7 @@ describe("every way to write a claim", () => {
 			it(`update fails for ${name}`, () => {
 				s.claims.insert(full(good));
 				const before = s.claims.get("clm_row");
-				expect(() => cli("claim", "update", "clm_row", file(patch))).toThrow();
+				cliRefused("claim", "update", "clm_row", file(patch));
 				expect(s.claims.get("clm_row")).toEqual(before);
 			});
 		}
@@ -414,67 +412,62 @@ describe("every way to write a claim", () => {
 		// WHY: the endorser attested the stored text. An edited export must not put other words under that name.
 		s.claims.insert(emailAttestedEndorsement);
 		const before = s.claims.get(emailAttestedEndorsement.claim_id);
-		cli("claim", "import", file([emailAttestedEndorsement]));
+		expect(cli("claim", "import", file([emailAttestedEndorsement])).code).toBe(0);
 		const edited = {
 			...emailAttestedEndorsement,
 			value: { ...emailAttestedEndorsement.value, summary: "The best engineer I ever managed." },
 		};
-		expect(() => cli("claim", "import", file([full(good, "clm_ok"), edited]))).toThrow();
+		cliRefused("claim", "import", file([full(good, "clm_ok"), edited]));
 		expect(s.claims.list()).toEqual([before]);
 	});
 
 	describe("endorsement completion", () => {
-		const solicitAndOpen = async (value: unknown) => {
-			await post("/admin/api/endorsement/solicit", {
+		it("stores an endorsement that passes the validator", async () => {
+			const res = await post("/admin/api/endorsement/solicit", {
 				endorser_email: "bob@acme.example",
 				endorser_name: "Bob",
-				value,
+				value: { endorser_name: "Bob", summary: "great engineer" },
 			});
-			const challenge = s
-				.outbox()
-				.at(-1)!
-				.body.match(/challenge=([A-Za-z0-9_-]+)/)![1];
-			return s.rawFetch(`/admin/api/endorsement/complete?challenge=${challenge}`);
-		};
-
-		it("stores an endorsement that passes the validator", async () => {
-			const res = await solicitAndOpen({ endorser_name: "Bob", summary: "great engineer" });
-			expect(res.status).toBe(200);
+			expect(res.status).toBe(202);
+			expect((await confirmLastLink(s)).status).toBe(200);
 			expect(s.claims.list({ type: "endorsement" })).toHaveLength(1);
 		});
 
-		it("stores nothing when the solicited value does not fit the endorsement type", async () => {
-			// Whether the solicitation stays open is the business of the endorsement flow, not of this table.
-			await refused(await solicitAndOpen({ summary: "great engineer" }));
-			expect(s.claims.list({ type: "endorsement" })).toEqual([]);
-		});
+		for (const [name, value] of Object.entries({
+			"does not fit the endorsement type": { summary: "great engineer" },
+			"is larger than a claim may be": { endorser_name: "Bob", summary: BIG },
+		})) {
+			it(`stores nothing when the solicited value ${name}`, async () => {
+				// The route refuses such a value before it mails a link, so the request is stored directly.
+				// It stays pending: its link was not used for anything.
+				const { challenge, solicitation_id } = s.subjects.createEndorsementChallenge({
+					endorser_email: "bob@acme.example",
+					value,
+				});
+				const res = await s.rawFetch("/verify/endorsement", {
+					method: "POST",
+					body: new URLSearchParams({ challenge }),
+				});
+				expect(res.status).toBe(400);
+				expect(s.claims.list({ type: "endorsement" })).toEqual([]);
+				expect(s.subjects.findEndorsementSolicitation(solicitation_id)?.state).toBe("pending");
+			});
+		}
 	});
 
 	describe("change of the subject address", () => {
-		const changeAndConfirm = async (new_email: string) => {
-			await post("/admin/api/subject/change-email", { new_email });
-			const challenge = s
-				.outbox()
-				.at(-1)!
-				.body.match(/challenge=([A-Za-z0-9_-]+)/)![1];
-			return s.rawFetch(`/admin/api/subject/verify/complete?challenge=${challenge}`);
-		};
-
 		it("rewrites the claims of the candidate", async () => {
 			s.claims.insert(full(good));
-			expect((await changeAndConfirm("alice@new.example")).status).toBe(200);
+			await post("/admin/api/subject/change-email", { new_email: "alice@new.example" });
+			expect((await confirmLastLink(s)).status).toBe(200);
 			expect(s.claims.get("clm_row")?.subject).toBe("alice@new.example");
 		});
 
 		it("answers 400 for a new address that is no address and leaves the claims as they were", async () => {
-			// The mail guard refuses such a recipient, so change-email cannot mail this link. The row makes it
-			// in the repository, because the rule under test is the one of the claim write.
+			// No claim can carry such a subject, so the route refuses it before a link is mailed.
 			s.claims.insert(full(good));
-			const { challenge } = new SubjectRepo(s.db).createChallenge(
-				"not an address",
-				"click_through_link",
-			);
-			await refused(await s.rawFetch(`/admin/api/subject/verify/complete?challenge=${challenge}`));
+			await refused(await post("/admin/api/subject/change-email", { new_email: "not an address" }));
+			expect(s.outbox()).toEqual([]);
 			expect(s.claims.get("clm_row")?.subject).toBe("alice@example.com");
 		});
 	});

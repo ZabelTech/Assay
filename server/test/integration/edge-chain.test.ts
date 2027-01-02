@@ -94,15 +94,16 @@ describe("body limits", () => {
 		await start({ llm: new StubLlm([]) });
 		const { token, token_id } = server.issueToken();
 		const matchId = server.matches.create("a job", { kind: "text" });
-		await server.adminFetch("/admin/api/endorsement/solicit", {
+		const solicited = await server.adminFetch("/admin/api/endorsement/solicit", {
 			method: "POST",
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify({
 				endorser_email: "endorser@example.invalid",
 				endorser_name: "Erin Example",
-				value: { summary: "Worked with Alice" },
+				value: { endorser_name: "Erin Example", summary: "Worked with Alice" },
 			}),
 		});
+		expect(solicited.status).toBe(202);
 		const listed = (await (await server.adminFetch("/admin/api/endorsement")).json()) as {
 			solicitations: { solicitation_id: string }[];
 		};
