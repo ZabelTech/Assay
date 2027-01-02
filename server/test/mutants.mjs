@@ -67,7 +67,7 @@ function copyTrackedFiles(to) {
 	for (const file of files) {
 		if (
 			!file ||
-			/^(?:data|\.local)\/|(?:^|\/)\.env(?:\.|$)|\.(?:env|db(?:-wal|-shm)?)$/.test(file)
+			/^(?:data|\.local)\/|(?:^|\/)\.env(?:\.|$)|\.(?:env|db(?:-wal|-shm|-journal)?)$/.test(file)
 		) {
 			continue;
 		}

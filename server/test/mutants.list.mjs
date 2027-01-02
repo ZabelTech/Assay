@@ -94,7 +94,7 @@ export default [
 		file: "server/src/tools/query_career.ts",
 		find: "const visible = filterByVisibility(all, { authenticated: ctx.auth.authenticated });",
 		replace: "const visible = all;",
-		test: "server/test/integration/tools/query_career.test.ts",
+		test: "server/test/integration/tools/visibility_levels.test.ts",
 	},
 	{
 		name: "the identity resource respects claim visibility",
@@ -102,7 +102,7 @@ export default [
 		file: "server/src/resources/identity.ts",
 		find: "filterByVisibility(stored, ctx.auth)[0]",
 		replace: "stored[0]",
-		test: "server/test/integration/identity-read.test.ts",
+		test: "server/test/integration/tools/visibility_levels.test.ts",
 	},
 	{
 		name: "a published assessment disappears when a used claim becomes hidden",
