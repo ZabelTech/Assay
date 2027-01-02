@@ -1,7 +1,7 @@
 // §10 — MCP initialize handshake MUST advertise the same capabilities regardless of authentication state.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../helpers/server.js";
 import { defaultClaims } from "../fixtures/claims.js";
+import { type TestServer, buildTestServer } from "../helpers/server.js";
 
 const initPayload = {
 	protocolVersion: "2025-06-18",
@@ -26,12 +26,24 @@ describe("§10 initialize handshake", () => {
 		// of authentication state." Hiding capabilities by auth-level leaks information and breaks clients.
 		const noToken = await server.request({ method: "initialize", params: initPayload });
 		const valid = server.issueToken();
-		const validRes = await server.request({ method: "initialize", params: initPayload, token: valid.token });
+		const validRes = await server.request({
+			method: "initialize",
+			params: initPayload,
+			token: valid.token,
+		});
 		const expired = server.issueToken({ expires_at: new Date(Date.now() - 1000).toISOString() });
-		const expiredRes = await server.request({ method: "initialize", params: initPayload, token: expired.token });
+		const expiredRes = await server.request({
+			method: "initialize",
+			params: initPayload,
+			token: expired.token,
+		});
 		const revoked = server.issueToken();
 		server.tokens.revoke(revoked.token_id);
-		const revokedRes = await server.request({ method: "initialize", params: initPayload, token: revoked.token });
+		const revokedRes = await server.request({
+			method: "initialize",
+			params: initPayload,
+			token: revoked.token,
+		});
 
 		const cap = noToken.body.result?.capabilities;
 		expect(cap).toBeDefined();
@@ -40,8 +52,9 @@ describe("§10 initialize handshake", () => {
 		expect(revokedRes.body.result?.capabilities).toEqual(cap);
 	});
 
-	it("returns protocolVersion the SDK negotiated", async () => {
+	it("states the one protocol revision the server speaks", async () => {
+		// WHY: the client applies the rules of the revision it reads here to every later answer.
 		const res = await server.request({ method: "initialize", params: initPayload });
-		expect(res.body.result?.protocolVersion).toBeDefined();
+		expect(res.body.result?.protocolVersion).toBe("2025-06-18");
 	});
 });

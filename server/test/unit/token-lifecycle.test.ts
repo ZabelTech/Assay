@@ -26,7 +26,9 @@ describe("§9.1 token lifecycle", () => {
 	it("flags a revoked token as revoked", () => {
 		const db = openDatabase(":memory:");
 		const repo = new TokensRepo(db);
-		const { token, token_id } = repo.issue({ expires_at: new Date(Date.now() + 86400000).toISOString() });
+		const { token, token_id } = repo.issue({
+			expires_at: new Date(Date.now() + 86400000).toISOString(),
+		});
 		repo.revoke(token_id);
 		const status = repo.check(token);
 		expect(status.kind).toBe("revoked");

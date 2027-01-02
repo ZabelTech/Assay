@@ -1,6 +1,7 @@
 // §9 — Visibility enforcement at the only place it lives in the codebase.
 // Regression guard: private claims must NEVER appear in output. Fails loud if visibility code drifts.
 import { describe, expect, it } from "vitest";
+import type { Visibility } from "../../src/domain/types.js";
 import { filterByVisibility } from "../../src/domain/visibility.js";
 import {
 	identityClaim,
@@ -9,18 +10,42 @@ import {
 	publicProjectClaim,
 } from "../fixtures/claims.js";
 
-const all = [identityClaim, publicProjectClaim, permissionedEmploymentClaim, privateCompensationClaim];
+const confidentialClaim = {
+	...publicProjectClaim,
+	claim_id: "clm_confidential_001",
+	visibility: "confidential" as const,
+	disclosure: "Built an app",
+};
+const unknownLevelClaim = {
+	...publicProjectClaim,
+	claim_id: "clm_unknown_001",
+	visibility: "Private" as Visibility,
+};
+const all = [
+	identityClaim,
+	publicProjectClaim,
+	permissionedEmploymentClaim,
+	privateCompensationClaim,
+	confidentialClaim,
+	unknownLevelClaim,
+];
 
 describe("§9 visibility filter", () => {
 	it("returns public claims to an unauthenticated requester", () => {
 		const filtered = filterByVisibility(all, { authenticated: false });
-		expect(filtered.map((c) => c.claim_id).sort()).toEqual([identityClaim.claim_id, publicProjectClaim.claim_id].sort());
+		expect(filtered.map((c) => c.claim_id).sort()).toEqual(
+			[identityClaim.claim_id, publicProjectClaim.claim_id].sort(),
+		);
 	});
 
 	it("returns public + permissioned to an authenticated requester", () => {
 		const filtered = filterByVisibility(all, { authenticated: true });
 		expect(filtered.map((c) => c.claim_id).sort()).toEqual(
-			[identityClaim.claim_id, publicProjectClaim.claim_id, permissionedEmploymentClaim.claim_id].sort(),
+			[
+				identityClaim.claim_id,
+				publicProjectClaim.claim_id,
+				permissionedEmploymentClaim.claim_id,
+			].sort(),
 		);
 	});
 

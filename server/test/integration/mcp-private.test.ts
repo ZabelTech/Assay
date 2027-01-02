@@ -33,12 +33,15 @@ describe("MCP without public access", () => {
 	it("refuses every request without a valid token, discovery included", async () => {
 		// WHY: closed means closed. Discovery methods treat bad tokens as anonymous when MCP is public,
 		// so they are the ones a per-tool check would leave open.
-		const revoked = server.issueToken({ revoked: true }).token;
+		const { token: revoked, token_id } = server.issueToken();
+		server.tokens.revoke(token_id);
 		const expired = server.issueToken({ expires_at: "2020-01-01T00:00:00Z" }).token;
 		for (const token of [undefined, "made-up", revoked, expired]) {
 			for (const request of everyKind) {
 				const res = await server.request({ ...request, token });
 				expect(res.status, `${token} ${request.method}`).toBe(401);
+				// A 401 has to name the scheme, or a client cannot know what to send.
+				expect(res.headers["www-authenticate"], `${token} ${request.method}`).toBe("Bearer");
 				expect(res.body.result).toBeUndefined();
 				expect(JSON.stringify(res.body)).not.toMatch(/alice|scheduler/);
 			}
@@ -67,6 +70,10 @@ describe("MCP without public access", () => {
 		expect(html).not.toContain("{{");
 		const res = await server.rawFetch(new URL(image!).pathname);
 		expect(res.headers.get("content-type")).toBe("image/png");
-		expect(Buffer.from(await res.arrayBuffer()).subarray(1, 4).toString()).toBe("PNG");
+		expect(
+			Buffer.from(await res.arrayBuffer())
+				.subarray(1, 4)
+				.toString(),
+		).toBe("PNG");
 	});
 });

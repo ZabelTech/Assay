@@ -56,9 +56,8 @@
 						<text x="262" y="86" fill="#a3adbb">{</text>
 						<text x="272" y="106"><tspan fill="#5cc8ff">"score"</tspan>: 0–100,</text>
 						<text x="272" y="126"><tspan fill="#5cc8ff">"gaps"</tspan>: true,</text>
-						<text x="272" y="146"><tspan fill="#5cc8ff">"spin"</tspan>: null,</text>
-						<text x="272" y="166"><tspan fill="#5cc8ff">"ask"</tspan>: "me"</text>
-						<text x="262" y="186" fill="#a3adbb">}</text>
+						<text x="272" y="146"><tspan fill="#5cc8ff">"ask"</tspan>: "me"</text>
+						<text x="262" y="166" fill="#a3adbb">}</text>
 					</g>
 				</svg>
 			</div>
@@ -72,18 +71,18 @@
 				<input id="pdf" name="pdf" type="file" accept="application/pdf,.pdf">
 				<label for="text">No PDF? Paste the text.</label>
 				<textarea id="text" name="text" rows="6" placeholder="The whole job description, please."></textarea>
+				<p id="notice" class="fine">Your job goes public at once on this page for everyone to see, with its assessment, the link or text you send, and every follow-up question and answer. If you send a PDF, the server keeps its extracted text and discards the file. Your entry is deleted after {{RETENTION_DAYS}} days. I can remove it earlier. It also disappears while a profile claim it used is missing or less visible. Only send what may be public. The job description goes to an AI provider. Some of my work is confidential. It counts towards the score, but you only get the outline.</p>
 				<label for="url">Only have a link? Fine, too.</label>
 				<div class="line">
 					<input id="url" name="url" type="url" placeholder="https://" autocomplete="off">
-					<button type="submit">Score my job</button>
+					<button type="submit" aria-describedby="notice">Score my job</button>
 				</div>
 				<p id="job-error" class="error" role="alert"></p>
-				<p class="fine">Your job goes on the public highscore below, with its assessment, the PDF, link or text you send, and any follow-up questions you ask. So only send what may be public. An AI model does the reading, so the job description goes to the AI provider and is stored with the result. Some of my work is confidential. It counts towards the score, but you only get the outline.</p>
 			</form>
 
 			<section class="highscore" aria-labelledby="highscore-title">
 				<h2 id="highscore-title">Highscore</h2>
-				<p class="lead">Every job scored so far. Can yours take the crown?</p>
+				<p class="lead">Jobs scored in the last {{RETENTION_DAYS}} days.</p>
 				<div class="card">
 					<p class="request"><b>GET</b> /highscores</p>
 					<ol id="scores"></ol>
@@ -133,13 +132,15 @@
 			<h2>Requirement by requirement</h2>
 			<div id="requirements"></div>
 			<p class="fine">What’s written and what’s between the lines both count. Must-haves count twice. Partly met counts half. Then the score is stretched a little: strong fits land higher, weak ones lower. “Not shown” means my profile doesn’t say. So ask.</p>
+			<p class="fine" id="tone-rule">The score also sets the tone of the text. Above 66 it argues for the match, from 33 to 66 it weighs both sides, and below 33 it says no. The verdicts and the score do not depend on the tone.</p>
 
 			<section id="follow-up">
 			<h2 id="ask-title">Got a follow-up?</h2>
 			<ol id="messages" aria-live="polite"></ol>
 			<form id="ask">
 				<label class="hidden" for="question-text">Your question</label>
-				<textarea id="question-text" rows="2" maxlength="1000" required placeholder="Go on, ask the awkward one."></textarea>
+				<textarea id="question-text" rows="2" maxlength="1000" required aria-describedby="question-notice" placeholder="Go on, ask the awkward one."></textarea>
+				<p id="question-notice" class="fine">Your question and answer appear in the public entry at once.</p>
 				<button type="submit">Ask</button>
 				<p id="ask-error" class="error" role="alert"></p>
 			</form>
