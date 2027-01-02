@@ -194,6 +194,8 @@ describe("the verify command", () => {
 			"test: {",
 			'include: ["test/**/*.test.ts"],',
 			'environment: "node",',
+			'setupFiles: ["./test/helpers/future_clock.mjs"],',
+			'globalSetup: ["./test/helpers/temp_root.mjs"],',
 			"allowOnly: false,",
 			"expect: { requireAssertions: true },",
 			'reporters: ["default", "json"],',

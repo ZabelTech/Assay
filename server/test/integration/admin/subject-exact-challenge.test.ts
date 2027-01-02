@@ -5,9 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { tableRows } from "../../helpers/schema.js";
 import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
+const now = Date.now();
 let server: TestServer;
 beforeEach(async () => {
-	server = await buildTestServer({ subjectVerified: false });
+	server = await buildTestServer({ subjectVerified: false, now: () => now });
 });
 afterEach(() => server.close());
 
@@ -16,7 +17,7 @@ function addChallenge(challenge: string, email: string): void {
 		.prepare(
 			"INSERT INTO subject_challenges (challenge, email, method, created_at) VALUES (?, ?, ?, ?)",
 		)
-		.run(challenge, email, "click_through_link", "2030-01-01T00:00:00.000Z");
+		.run(challenge, email, "click_through_link", new Date(now).toISOString());
 }
 
 const byLink = (challenge: string) =>

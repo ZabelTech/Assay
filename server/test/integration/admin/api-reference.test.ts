@@ -74,6 +74,7 @@ const flowNames = [
 
 describe("documented admin API flows", () => {
 	it("has a runnable block for each operator flow", () => {
+		expect(flowNames.length).toBeGreaterThan(0);
 		expect([...flows().keys()]).toEqual(flowNames);
 	});
 

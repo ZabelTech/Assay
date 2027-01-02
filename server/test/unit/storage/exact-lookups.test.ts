@@ -55,6 +55,7 @@ function expectOthersUntouched(table: string, column: string, change: () => void
 }
 
 const AT = "2030-01-01T00:00:00.000Z";
+const AT_MS = Date.parse(AT);
 
 function claim(claim_id: string, fields: Partial<Claim> = {}): Claim {
 	return {
@@ -436,19 +437,20 @@ describe("SubjectRepo.consumeChallenge", () => {
 	it("by challenge uses up that challenge alone", () => {
 		const repo = new SubjectRepo(db);
 		const before = tableRows(db);
-		for (const absent of ABSENT) expect(repo.consumeChallenge(absent), absent).toBeUndefined();
+		for (const absent of ABSENT)
+			expect(repo.consumeChallenge(absent, AT_MS), absent).toBeUndefined();
 		expect(tableRows(db)).toEqual(before);
 
 		expectOthersUntouched("subject_challenges", "challenge", () =>
-			expect(repo.consumeChallenge(KEY)).toEqual({ email: `${KEY}@example.com` }),
+			expect(repo.consumeChallenge(KEY, AT_MS)).toEqual({ email: `${KEY}@example.com` }),
 		);
 		expect(byKey("subject_challenges", "challenge")[KEY]).toMatchObject({ consumed: 1 });
 	});
 
 	it("peekChallenge reads the address of that challenge alone", () => {
 		const repo = new SubjectRepo(db);
-		for (const absent of ABSENT) expect(repo.peekChallenge(absent), absent).toBeUndefined();
-		expect(repo.peekChallenge(KEY)).toBe(`${KEY}@example.com`);
+		for (const absent of ABSENT) expect(repo.peekChallenge(absent, AT_MS), absent).toBeUndefined();
+		expect(repo.peekChallenge(KEY, AT_MS)).toBe(`${KEY}@example.com`);
 	});
 });
 
@@ -477,12 +479,14 @@ describe("SubjectRepo endorsement challenges", () => {
 	it("consumeEndorsementChallenge by challenge uses up that challenge alone", () => {
 		const before = tableRows(db);
 		for (const absent of ABSENT) {
-			expect(repo.consumeEndorsementChallenge(absent), absent).toBeUndefined();
+			expect(repo.consumeEndorsementChallenge(absent, AT_MS), absent).toBeUndefined();
 		}
 		expect(tableRows(db)).toEqual(before);
 
 		expectOthersUntouched("endorsement_challenges", "challenge", () => {
-			expect(repo.consumeEndorsementChallenge(KEY)?.endorser_email).toBe(`${KEY}@example.org`);
+			expect(repo.consumeEndorsementChallenge(KEY, AT_MS)?.endorser_email).toBe(
+				`${KEY}@example.org`,
+			);
 		});
 		expect(byKey("endorsement_challenges", "challenge")[KEY]).toMatchObject({ consumed: 1 });
 	});

@@ -50,6 +50,7 @@ describe("deadline of an assessment", () => {
 	it("names step and assessment in every call, and logs the end in one line", async () => {
 		// WHY: whoever reads the log has to tell what belongs together. The whole id would let them
 		// continue the conversation.
+		expect(STEPS.length).toBeGreaterThan(0);
 		const { id, match } = await assessed(mountMatch(server, { llm }));
 		expect(match.status).toBe("done");
 		const ref = id.slice(0, 8);

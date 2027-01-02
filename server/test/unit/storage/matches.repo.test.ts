@@ -142,7 +142,7 @@ describe("MatchesRepo.published", () => {
 		const second = repo.create("job text", { kind: "text" });
 		repo.finish(first, { ...result, overall: 10 }, []);
 		repo.finish(second, { ...result, overall: 20 }, []);
-		db.prepare("UPDATE matches SET created_at = ?").run("2030-01-01T00:00:00.000Z");
+		db.prepare("UPDATE matches SET created_at = ?").run(new Date(options.now()).toISOString());
 
 		expect(repo.published().map((r) => r.score)).toEqual([20, 10]);
 		db.close();

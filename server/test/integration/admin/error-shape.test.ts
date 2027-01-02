@@ -170,6 +170,11 @@ describe("the caller's mistakes answer 4xx with a symbol", () => {
 		["POST", "/admin/api/subject/change-email"],
 		["POST", "/admin/api/cv/compose"],
 	];
+	it("has admin refusal cases and routes that read JSON", () => {
+		expect(cases.length).toBeGreaterThan(0);
+		expect(bodyRoutes.length).toBeGreaterThan(0);
+	});
+
 	it.each(bodyRoutes)("%s %s refuses a body that is not a JSON object", async (method, path) => {
 		const made = await server.adminFetch(
 			"/admin/api/claims",

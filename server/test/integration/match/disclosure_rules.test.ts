@@ -371,6 +371,10 @@ describe("what the extract call may pass on", () => {
 			false,
 		],
 	];
+	it("has invalid model outputs to check", () => {
+		expect(cases.length).toBeGreaterThan(0);
+	});
+
 	it.each(cases)("%s", async (_name, arrange, judged) => {
 		// WHY: every requirement is one yes-or-no answer about the profile, hidden parts included, and
 		// every string is stored and published. Too much is refused before the scoring call, never cut.

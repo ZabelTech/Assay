@@ -9,9 +9,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const dir = mkdtempSync(join(tmpdir(), "assay-start-"));
 const children: ChildProcess[] = [];
+const CHILD_TIMEOUT_MS = 30_000;
 
 type Run = { code: number | null; lines: string[] };
-function start(env: Record<string, string>): Promise<Run> {
+function start(fixture: string, env: Record<string, string>): Promise<Run> {
 	const child = spawn(process.execPath, ["--import", "tsx", "server/src/index.ts"], {
 		cwd: ROOT,
 		env: { PATH: process.env.PATH ?? "", SUBJECT: "alice@example.com", PORT: "0", ...env },
@@ -19,17 +20,35 @@ function start(env: Record<string, string>): Promise<Run> {
 	});
 	children.push(child);
 	let out = "";
-	return new Promise((done) => {
-		const timer = setTimeout(() => child.kill("SIGKILL"), 30_000);
+	return new Promise((resolve, reject) => {
+		let timedOut = false;
+		let sentStop = false;
+		const timer = setTimeout(() => {
+			timedOut = true;
+			child.kill("SIGKILL");
+		}, CHILD_TIMEOUT_MS);
 		const seen = (d: Buffer) => {
 			out += d;
-			if (/listening on/.test(out)) child.kill("SIGTERM");
+			if (!sentStop && /listening on/.test(out)) {
+				sentStop = true;
+				child.kill("SIGTERM");
+			}
 		};
 		child.stdout!.on("data", seen);
 		child.stderr!.on("data", seen);
-		child.on("exit", (code) => {
+		child.once("error", (error) => {
 			clearTimeout(timer);
-			done({ code, lines: out.split("\n").filter(Boolean) });
+			reject(new Error(`Could not start the ${fixture} child`, { cause: error }));
+		});
+		child.once("close", (code) => {
+			clearTimeout(timer);
+			if (timedOut) {
+				reject(
+					new Error(`Startup watchdog stopped the ${fixture} child after ${CHILD_TIMEOUT_MS} ms`),
+				);
+				return;
+			}
+			resolve({ code, lines: out.split("\n").filter(Boolean) });
 		});
 	});
 }
@@ -38,12 +57,15 @@ let bad: Run;
 let noFolder: Run;
 let good: Run;
 beforeAll(async () => {
-	[bad, noFolder, good] = await Promise.all([
-		start({ DB_PATH: join(dir, "a.db"), PORT: "abc", MCP_PUBLIC: "1" }),
-		start({ DB_PATH: join(dir, "missing", "b.db") }),
-		start({ DB_PATH: join(dir, "c.db") }),
-	]);
-}, 60_000);
+	bad = await start("invalid settings", {
+		DB_PATH: join(dir, "a.db"),
+		PORT: "abc",
+		MCP_PUBLIC: "1",
+	});
+	noFolder = await start("missing database directory", { DB_PATH: join(dir, "missing", "b.db") });
+	good = await start("valid settings", { DB_PATH: join(dir, "c.db") });
+	// Give each sequential child its own watchdog before the shared fixture hook can time out.
+}, 4 * CHILD_TIMEOUT_MS);
 afterAll(() => {
 	for (const c of children) c.kill("SIGKILL");
 	rmSync(dir, { recursive: true, force: true });

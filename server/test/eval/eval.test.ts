@@ -214,6 +214,11 @@ async function isolatedFailure({ llm, check, options }: Proof) {
 	).toEqual([check]);
 }
 
+it("has scripted failure cases for both surfaces", () => {
+	expect(recruiterProofs.length).toBeGreaterThan(0);
+	expect(answerProofs.length).toBeGreaterThan(0);
+});
+
 describe("the evaluation rejects each recruiter-page failure on its own", () => {
 	it.each(recruiterProofs)("$label", isolatedFailure);
 });

@@ -140,6 +140,10 @@ describe("settings: the class", () => {
 			}
 		}
 	}
+	it("has invalid settings to check", () => {
+		expect(cases.length).toBeGreaterThan(0);
+	});
+
 	it.each(cases)("%s=%j stops the start and names the variable", (name, value) => {
 		const problems = problemsOf({ [name]: value });
 		expect(problems.filter((p) => p.startsWith(`${name} `))).toHaveLength(1);

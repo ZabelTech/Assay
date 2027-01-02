@@ -39,6 +39,11 @@ const ACCEPTED = [
 ];
 
 describe("parseEmail", () => {
+	it("has examples of both acceptable and refused addresses", () => {
+		expect(REFUSED.length).toBeGreaterThan(0);
+		expect(ACCEPTED.length).toBeGreaterThan(0);
+	});
+
 	it.each(REFUSED)("refuses %j", (input) => {
 		expect(() => parseEmail(input)).toThrow("must be one plain email address");
 	});
