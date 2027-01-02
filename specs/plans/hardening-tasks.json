@@ -956,6 +956,25 @@
 			"accept": "`npm run verify` exits 0, no test skipped, and none removed except two cases of `gate.test.ts`: HEAD, and spellings of an open route. `error-shape.test.ts` passes unchanged. Every test of the control file is in the repository and passes; the report gives the count that failed on arrival and shows each of the 36 planted faults turning its named file red. First mail, reminder and page hold the sentence on who may read the endorsement. A link of 29 days works and one of 31 days is refused. `grep -rn \"endorsement/complete\" server/src server/test`, `grep -rn \"sortReplacer\" server/src` and `grep -rn \"MAIL_OFF\" server/src` print nothing. Every route under `/admin/api/` answers 401 without the bearer. Without a mailer solicit and re-solicit answer 503 with `mail_unavailable` and `endorsement_challenges` is unchanged, while an open link still completes. `server/test/unit/payload-hash.test.ts` expects `4b1b2aac51495e9eb42398c562832cc2986df6153b670094abfa6b4cb9cfe9fc` for `{\"10\":\"x\",\"2\":\"y\",\"a\":1}`."
 		},
 		{
+			"id": "MAILHASH",
+			"title": "The mail to an endorser holds the hash that is recorded",
+			"owner": "Backend",
+			"model": "S",
+			"effort": "size",
+			"context": {
+				"strategy": "fresh"
+			},
+			"after": [
+				"ENDORSE"
+			],
+			"files": [
+				"server/src/verification/endorser.ts",
+				"server/test/integration/verification/endorsement-link.test.ts"
+			],
+			"brief": "hardening-briefs.md#mailhash",
+			"accept": "`npm run verify` exits 0 and no test is skipped or removed. The first mail and the reminder each hold one whole line that equals the `payload_hash` of the claim stored after the button is pressed. This also holds for a value that the write changes. Each of the three planted faults turns `endorsement-link.test.ts` red on an assertion. The commits change only the two named files."
+		},
+		{
 			"id": "EDGE1",
 			"title": "One ordered chain at the door: size, credentials, id, log, headers",
 			"owner": "Backend",
@@ -1229,7 +1248,8 @@
 				".github/workflows/ci.yml",
 				"docker-entrypoint.sh",
 				"server/test/unit/docker-entrypoint.test.ts",
-				"server/test/container-check.mjs"
+				"server/test/container-check.mjs",
+				"server/test/unit/gates.test.ts"
 			],
 			"brief": "hardening-briefs.md#container",
 			"accept": "`npm run verify` passes, with `server/test/unit/gates.test.ts` unchanged and green. `git ls-files -s docker-entrypoint.sh` starts with `100755`. `server/test/unit/docker-entrypoint.test.ts` passes with 5 cases and turns red for each of the six planted faults of the entry point. On a machine with docker, `node server/test/container-check.mjs --commit <40 hex>` prints `ok` for 11 checks: `drop` (`docker run --rm <image> sh -c 'id -u; id -g; id -G; touch \"$HOME/probe\" && echo home'` prints `1000` three times, then `home`); `data-dir` (with `--user node`, `sh -c 'touch /data/probe && echo written'` prints `written`); `git-absent` (`sh -c 'command -v git || echo absent'` prints `absent`); `source-maps` (`node -p process.sourceMapsEnabled` prints `true`); `allocator` (`node -p process.env.MALLOC_MMAP_THRESHOLD_` prints `131072`); `start` (the script prepares a named volume as root: `chown 0:0 /data` and one file in it; a second container shows that `stat -c %u /data` prints `0`; then the server starts on that volume and `/healthz` answers 200 within 30 seconds); `version` (the `/healthz` body is `ok <version string>` for the commit passed to the build, and the container log holds the same string); `pid1` (process 1 is `node`, and in `/proc/1/status` the lines `Uid:` and `Gid:` hold only 1000 and `Groups:` is 1000); `data-owner` (`/data` and the file that root created now have owner id 1000; `docker exec --env DB_PATH=/data/probe.db <container> cairn claim list` leaves a file `/data/probe.db` with owner id 1000; then `find /data ! -user node` prints nothing with exit code 0); `stop` (`docker stop` returns within 3 seconds and the exit code of the container is 0); `wal` (after the stop `/data` holds `cairn.db` and no `cairn.db-wal`). The report holds this output and that of five more runs: `FAIL start` and `FAIL data-owner` for an entry point without the ownership line, `FAIL drop` for `--keep-groups`, `FAIL version` for a Dockerfile copy without `ENV GIT_SHA=$GIT_SHA`, `FAIL allocator` for one without the line `ENV MALLOC_MMAP_THRESHOLD_=131072`, `FAIL drop` without the `ENTRYPOINT` line. The diff of `.github/workflows/ci.yml` shows only the build argument, the new step between smoke step and push, and the changed CLI calls."
@@ -1244,6 +1264,7 @@
 				"strategy": "fresh"
 			},
 			"after": [
+				"CLIADMIN",
 				"CONTAINER"
 			],
 			"files": [
@@ -1367,6 +1388,7 @@
 			"after": [
 				"EDGE2",
 				"CLIADMIN",
+				"MAILHASH",
 				"OPSDOC"
 			],
 			"files": [
@@ -1709,6 +1731,7 @@
 				"ANSWER",
 				"CAREER",
 				"ENDORSE",
+				"MAILHASH",
 				"DISC"
 			],
 			"files": [

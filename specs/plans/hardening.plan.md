@@ -326,7 +326,7 @@ The baseline, the measurement, the pass rule and the control of each row stand i
 | Milestone | What is true afterwards | Tasks | Gate |
 | --- | --- | --- | --- |
 | M0 Ground | The branch holds only what the server can defend. One command checks lint, types, build, tests, coverage and documents, and CI runs it on every push. The app is wired in one place, settings are validated in one place, and a database of any released layout opens | BASE, ADR, CV, CUT, LINT, GATES, DEPS, STORE, COMPOSE, ERRORS, PLUMB, ADDRESS, CONFIG, MIG, X0, V0A, V0B, STOREFIX, GATESFIX, X0R, V0AR, V0BR, GATESFIX2, X0R2, V0AR2, V0BR2, STOREFIX2, X0R3, V0AR3, V0BR3, E0 | E0 |
-| M1 Doors | Every way in is closed by default and bounded: the admin API, the claim write path, mail links, request size, memory, time, model spend and stored rows. The container is not root, stops cleanly and can be backed up, restored and upgraded as written | ADMIN, AUDIT, AUDITPAGE, TOKENS, CLAIMS, CLAIMDB, SUBJECT, ENDORSE, EDGE1, EDGE2, FORWARD, MATCHIN, MATCHRES, SHUTDOWN, MATCHKEEP, MATCHDATA, VERSION, CONTAINER, DEPLOY, STATS, CLI, CLIADMIN, OPSDOC, X1, V1A, V1B, V1C, E1 | E1 |
+| M1 Doors | Every way in is closed by default and bounded: the admin API, the claim write path, mail links, request size, memory, time, model spend and stored rows. The container is not root, stops cleanly and can be backed up, restored and upgraded as written | ADMIN, AUDIT, AUDITPAGE, TOKENS, CLAIMS, CLAIMDB, SUBJECT, ENDORSE, MAILHASH, EDGE1, EDGE2, FORWARD, MATCHIN, MATCHRES, SHUTDOWN, MATCHKEEP, MATCHDATA, VERSION, CONTAINER, DEPLOY, STATS, CLI, CLIADMIN, OPSDOC, X1, V1A, V1B, V1C, E1 | E1 |
 | M2 Protocol, proof and documents | MCP answers as the protocol says and a real client stays connected. The public page reveals only what code allows, and its prompts are measured. Spec, reference and README say what the server does, and tests keep them in step. A short list of planted faults is replayed on every push | MCP, IDENT, QUERY, TONE, DISC, ANSWER, EVAL, PAGETEST, PAGE, CAREER, SPEC, SPECAPI, ADMINREF, REF, TESTS, FAULTS, FIXES, README | PIN |
 | M3 Release candidate | Sessions that built nothing have measured every scorecard row on one frozen commit, attacked it from outside, changed it as a newcomer and planted their own faults. The owner has the result and the steps only the owner can take | PIN, V3A, V3B, V3C, V3D, V3E, V3F, EXIT | EXIT |
 
@@ -383,6 +383,7 @@ flowchart LR
     TOKENS --> CLAIMDB
     CLAIMDB --> SUBJECT
     SUBJECT --> ENDORSE
+    ENDORSE --> MAILHASH
     ADMIN --> EDGE1
     EDGE1 --> EDGE2
     AUDITPAGE --> EDGE2
@@ -413,6 +414,7 @@ flowchart LR
     FORWARD --> OPSDOC
     EDGE2 --> X1
     CLIADMIN --> X1
+    MAILHASH --> X1
     OPSDOC --> X1
     X1 --> V1A
     X1 --> V1B
@@ -440,6 +442,7 @@ flowchart LR
     ANSWER --> SPEC
     CAREER --> SPEC
     ENDORSE --> SPEC
+    MAILHASH --> SPEC
     DISC --> SPEC
     SPEC --> SPECAPI
     CLIADMIN --> ADMINREF
@@ -475,7 +478,7 @@ flowchart LR
     V3E --> EXIT
     V3F --> EXIT
     class BASE,ADR,CV,CUT,LINT,GATES,DEPS,STORE,COMPOSE,ERRORS,PLUMB,ADDRESS,CONFIG,MIG,X0,V0A,V0B,STOREFIX,GATESFIX,X0R,V0AR,V0BR,GATESFIX2,X0R2,V0AR2,V0BR2,STOREFIX2,X0R3,V0AR3,V0BR3,E0 M0
-    class ADMIN,AUDIT,AUDITPAGE,TOKENS,CLAIMS,CLAIMDB,SUBJECT,ENDORSE,EDGE1,EDGE2,FORWARD,MATCHIN,MATCHRES,SHUTDOWN,MATCHKEEP,MATCHDATA,VERSION,CONTAINER,DEPLOY,STATS,CLI,CLIADMIN,OPSDOC,X1,V1A,V1B,V1C,E1 M1
+    class ADMIN,AUDIT,AUDITPAGE,TOKENS,CLAIMS,CLAIMDB,SUBJECT,ENDORSE,MAILHASH,EDGE1,EDGE2,FORWARD,MATCHIN,MATCHRES,SHUTDOWN,MATCHKEEP,MATCHDATA,VERSION,CONTAINER,DEPLOY,STATS,CLI,CLIADMIN,OPSDOC,X1,V1A,V1B,V1C,E1 M1
     class MCP,IDENT,QUERY,TONE,DISC,ANSWER,EVAL,PAGETEST,PAGE,CAREER,SPEC,SPECAPI,ADMINREF,REF,TESTS,FAULTS,FIXES,README M2
     class PIN,V3A,V3B,V3C,V3D,V3E,V3F,EXIT M3
 ```
@@ -614,6 +617,7 @@ Each task has one of the board's sizes S, M, L or XL, and no model. The board pi
 | [CLAIMDB](hardening-briefs.md#claimdb) The claims table refuses a level the code does not know | Backend | CLAIMS, TOKENS | L | fresh | The step rebuilds the table that holds the candidate's claims. A prototype and a control for every rule exist, but a mistake that they miss changes stored data for good |
 | [SUBJECT](hardening-briefs.md#subject) Subject verification that a link preview cannot trigger | Backend | CLAIMDB | L | fresh | The task decides who can verify or move the profile, and a wrong result, such as an action on GET or one unchecked entry for an address, passes ordinary tests unnoticed |
 | [ENDORSE](hardening-briefs.md#endorse) An endorser sees what they attest, and completion is one step | Backend | SUBJECT | L | handoff from SUBJECT | The task decides what an endorser attests and publishes, and a wrong result, such as a field that is hashed but not shown or a claim without a pressed button, is hard to notice |
+| [MAILHASH](hardening-briefs.md#mailhash) The mail to an endorser holds the hash that is recorded | Backend | ENDORSE | S | fresh | One line in one function, with the value already at hand. The tests of the mail exist and get two more expectations |
 | [EDGE1](hardening-briefs.md#edge1) One ordered chain at the door: size, credentials, id, log, headers | Backend | ADMIN | L | fresh | The order of the links is a security property: a limit one line too early reads bodies of callers without credentials, and every ordinary test still passes |
 | [EDGE2](hardening-briefs.md#edge2) Bound what a stranger can make the server store or do | Backend | EDGE1, AUDITPAGE | L | fresh | Who a ban blocks and which calls leave an audit row are security rules; a wrong result looks fine from outside until the wrong person is locked out |
 | [FORWARD](hardening-briefs.md#forward) Old host names forward to the operator's address | Backend | EDGE2, STATS | M | fresh | A prototype exists, and the tests name every way a redirect of this kind goes wrong that planning found; what remains is the place in the chain |
@@ -629,7 +633,7 @@ Each task has one of the board's sizes S, M, L or XL, and no model. The board pi
 | [CLI](hardening-briefs.md#cli) A command line that tells the truth | Backend | TOKENS, ENDORSE | L | fresh | A command that reports success without doing the work is the fault that is hard to notice, and the task sets the rules for reader tokens, claim files and the subject |
 | [CLIADMIN](hardening-briefs.md#cliadmin) Admin token and submissions managed from the shell | Backend | CLI, MATCHDATA | L | continue CLI, else handoff | The task decides who holds the admin token, and it is the candidate's only way to read and remove what strangers made public; a success line without the work would be hard to notice |
 | [OPSDOC](hardening-briefs.md#opsdoc) Backup, restore, upgrade and move written down and tried | Docs | CLIADMIN, CONTAINER, STATS, EDGE2, DEPLOY, FORWARD | L | fresh | The drill and the page test catch a wrong restore block, but the upgrade and rollback text, the meaning of log lines and the steps marked as not tried are judgement that no check reads, and a wrong sentence there loses data |
-| [X1](hardening-briefs.md#x1) Integrate and freeze the doors | Lead | EDGE2, CLIADMIN, OPSDOC | L | lead session | Lead task: integration and the second freeze |
+| [X1](hardening-briefs.md#x1) Integrate and freeze the doors | Lead | EDGE2, CLIADMIN, MAILHASH, OPSDOC | L | lead session | Lead task: integration and the second freeze |
 | [V1A](hardening-briefs.md#v1a) Attack the doors from outside | Security | X1 | L | fresh, independent | A leak or an open admin route stays unnoticed and costs most. A fresh session repeats the attack in V3B |
 | [V1B](hardening-briefs.md#v1b) Run the operator's drills | Lead | X1 | L | lead session | A check, on a machine with Docker. A backup that restores nothing is found only on the day it is needed |
 | [V1C](hardening-briefs.md#v1c) Add a new instance of each class and see it caught | Verifier | X1 | L | fresh, independent | A check of the central claim of the roadmap: the class is closed, not one instance |
@@ -644,7 +648,7 @@ Each task has one of the board's sizes S, M, L or XL, and no model. The board pi
 | [PAGETEST](hardening-briefs.md#pagetest) Browser code is tested: a sink scan and the real page in jsdom | Backend | EVAL | L | fresh | A test of browser code that passes for the wrong reason is hard to notice: no later check runs a browser, the DOM library is new to the repository and was never run during planning, and these tests guard the page that shows strangers' text |
 | [PAGE](hardening-briefs.md#page) The page ends its polling and tells the visitor when the view changes | Backend | PAGETEST | L | continue PAGETEST, else handoff | Focus and announcements are judged in a DOM library without layout, so a test can pass while a browser does nothing, and no later check runs a browser; the task continues the session that built the helper for these tests |
 | [CAREER](hardening-briefs.md#career) Export the career object of the spec | Backend | CLIADMIN | M | handoff from CLIADMIN | The document leaves the server for good, so a claim too much cannot be taken back; the comparison with `list_claims` catches that mistake |
-| [SPEC](hardening-briefs.md#spec) Spec sections on claims and tokens match the server | Docs | ANSWER, CAREER, ENDORSE, DISC | L | fresh | A wrong normative sentence reads as well as a right one, and the contract test sees only what it was told to read |
+| [SPEC](hardening-briefs.md#spec) Spec sections on claims and tokens match the server | Docs | ANSWER, CAREER, ENDORSE, MAILHASH, DISC | L | fresh | A wrong normative sentence reads as well as a right one, and the contract test sees only what it was told to read |
 | [SPECAPI](hardening-briefs.md#specapi) Spec sections on the protocol surface match the server | Docs | SPEC | L | continue SPEC, else handoff | A wrong normative sentence reads as well as a right one, and the security and privacy items are judgement no check covers |
 | [ADMINREF](hardening-briefs.md#adminref) Every admin route has a reference that a test runs | Docs | CLIADMIN, STATS, ANSWER | M | fresh | The route walk and the flow run catch a wrong row, a wrong body field and a wrong status; what remains is the wording |
 | [REF](hardening-briefs.md#ref) Contribution rules, security contact and a document check | Docs | SPECAPI, OPSDOC, ADMINREF | M | continue ADMINREF, else handoff | The document walk and the skill cases catch a dead reference and a wrong command; what remains is the wording of rules, which the newcomer check reads |
@@ -766,6 +770,8 @@ Two gaps in the guards of kept strengths had no order yet: MATCHRES now shows th
 | --- | --- |
 | Before | `6ea8f57d172ac4d6a8b4a6e458209f31c06535b9add0c99bd16b94ba9743adc1` |
 | After | `a11444af9f01ff3d46632f5f5deb759a6a6b59547a9f121cd31909fca04437ef` |
+
+**2 January 2027: the hash in the mail.** DEC43 says that an endorser can compare the hash of an endorsement with the one in their mail. SPEC found that the mail holds none. The owner keeps the decision, and MAILHASH makes it true before SPEC goes on and before X1 freezes. CONTAINER may also change the one line of `server/test/unit/gates.test.ts` that names `ban list`, because its order asks for the new form of that call.
 
 ## Review record
 
