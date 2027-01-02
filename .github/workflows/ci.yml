@@ -30,6 +30,21 @@ jobs:
       - name: Test with the clock 5,000 days ahead
         run: npm run test:future
 
+  mutants:
+    name: mutants
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Replay planted faults
+        run: npm run mutants
+
   # Separate from `test` so that a new advisory shows as its own red mark and does not hide
   # whether the code works. It does not stop the image build.
   audit:

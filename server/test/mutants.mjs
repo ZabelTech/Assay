@@ -65,7 +65,10 @@ function copyTrackedFiles(to) {
 	}).split("\0");
 	const copied = new Set();
 	for (const file of files) {
-		if (!file || /^(?:data|\.local)\/|(?:^|\/)\.env(?:\.|$)|\.(?:env|db(?:-wal|-shm)?)$/.test(file)) {
+		if (
+			!file ||
+			/^(?:data|\.local)\/|(?:^|\/)\.env(?:\.|$)|\.(?:env|db(?:-wal|-shm)?)$/.test(file)
+		) {
 			continue;
 		}
 		const source = join(root, file);
@@ -210,7 +213,12 @@ async function main(signal) {
 			const path = join(copy, fault.file);
 			const original = readFileSync(path, "utf8");
 			try {
-				prepared.push({ fault, path, original, changed: plant(original, fault.find, fault.replace) });
+				prepared.push({
+					fault,
+					path,
+					original,
+					changed: plant(original, fault.find, fault.replace),
+				});
 			} catch (error) {
 				console.error(`STALE    ${fault.name}: ${fault.file}: ${error.message}`);
 			}
@@ -246,13 +254,17 @@ async function main(signal) {
 			const seconds = ((performance.now() - before) / 1000).toFixed(2);
 			if (result.kind === "red") {
 				caught++;
-				console.info(`caught   ${fault.name} <- ${fault.test} (${seconds} s, first: ${result.detail})`);
+				console.info(
+					`caught   ${fault.name} <- ${fault.test} (${seconds} s, first: ${result.detail})`,
+				);
 			} else {
 				const status = result.kind === "green" && run.code === 0 ? "SURVIVED" : "BROKEN";
 				console.error(`${status}  ${fault.name}: ${fault.test} (${seconds} s): ${result.detail}`);
 			}
 		}
-		console.info(`${caught} of ${chosen.length} faults caught in ${Math.round((performance.now() - started) / 1000)} s`);
+		console.info(
+			`${caught} of ${chosen.length} faults caught in ${Math.round((performance.now() - started) / 1000)} s`,
+		);
 		return caught === chosen.length ? 0 : 1;
 	} finally {
 		rmSync(copy, { recursive: true, force: true });
