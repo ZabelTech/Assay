@@ -18,7 +18,8 @@ describe("§10 initialize handshake", () => {
 
 	it("returns capabilities for an unauthenticated request", async () => {
 		const res = await server.request({ method: "initialize", params: initPayload });
-		expect(res.body.result?.capabilities).toBeDefined();
+		expect(res.status).toBe(200);
+		expect(res.body.result?.capabilities).toEqual({ tools: {}, resources: {} });
 	});
 
 	it("advertises identical capabilities across no-token / valid / expired / revoked", async () => {

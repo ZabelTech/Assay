@@ -402,23 +402,29 @@ describe("§10.1.1 query_career", () => {
 	it("answers a table of ordinary questions exactly as documented", async () => {
 		// WHY: the tool description and the README state the limits of keyword search. This table is
 		// the measurement behind those sentences. A change of the matching rule changes it in the open.
-		const typeOf = new Map(defaultClaims.map((c) => [c.claim_id, c.type]));
+		const visibleByType: Record<string, number> = {};
+		for (const claim of defaultClaims.filter(
+			({ visibility }) => visibility === "public" || visibility === "permissioned",
+		)) {
+			visibleByType[claim.type] = (visibleByType[claim.type] ?? 0) + 1;
+		}
 		let found = 0;
 		let wanted = 0;
 		let unwanted = 0;
+		expect(QUESTIONS.length).toBeGreaterThan(0);
 		for (const row of QUESTIONS) {
 			const res = await callQuery(server, { information_needed: row.q }, token);
+			expect(res.status, row.q).toBe(200);
 			const got = ids(res);
 			expect(got, row.q).toEqual(row.returned);
 			const hits = row.wanted.filter((id) => got.includes(id)).length;
 			found += hits;
 			wanted += row.wanted.length;
 			unwanted += got.length - hits;
-			// No question ends in a dead end: an empty answer names the type of each claim it missed.
-			if (got.length === 0) {
-				const types = Object.keys(res.body.result.visible_claims_by_type);
-				for (const id of row.wanted) expect(types, row.q).toContain(typeOf.get(id));
-			}
+			// An empty answer names the available claim types and the number of claims of each.
+			expect(res.body.result.visible_claims_by_type, row.q).toEqual(
+				got.length === 0 ? visibleByType : undefined,
+			);
 		}
 		expect(wanted).toBe(FLOOR.wanted);
 		expect(found).toBeGreaterThanOrEqual(FLOOR.found);

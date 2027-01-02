@@ -1,11 +1,17 @@
 // §9.4 — Audit log is candidate-private; query_career also records sources consulted, not just returned.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Claim } from "../../src/domain/types.js";
 import {
 	defaultClaims,
 	permissionedEmploymentClaim,
 	privateCompensationClaim,
 } from "../fixtures/claims.js";
 import { type TestServer, buildTestServer } from "../helpers/server.js";
+
+const visibleIds = defaultClaims
+	.filter(({ visibility }) => visibility === "public" || visibility === "permissioned")
+	.map(({ claim_id }) => claim_id)
+	.sort();
 
 describe("§9.4 audit logging", () => {
 	let server: TestServer;
@@ -17,20 +23,32 @@ describe("§9.4 audit logging", () => {
 	it("writes an entry per permissioned-data request with required fields", async () => {
 		// WHY: §9.4 — every entry MUST include request_id, token_id, timestamp, claim_ids_returned.
 		const { token, token_id } = server.issueToken({ audience_hint: "Acme", purpose: "Eng role" });
-		await server.request({
-			method: "tools/call",
-			params: { name: "list_claims", arguments: {} },
-			token,
-		});
+		const expected = [visibleIds, [permissionedEmploymentClaim.claim_id]];
+		for (const args of [{}, { type: "employment" }]) {
+			const res = await server.request({
+				method: "tools/call",
+				params: { name: "list_claims", arguments: args },
+				token,
+			});
+			expect(res.status).toBe(200);
+			expect(res.body.result?.claims.length).toBeGreaterThan(0);
+		}
 		const entries = server.audit.list();
-		expect(entries.length).toBeGreaterThanOrEqual(1);
-		const e = entries.at(-1)!;
-		expect(e.token_id).toBe(token_id);
-		expect(e.audience_hint).toBe("Acme");
-		expect(e.purpose).toBe("Eng role");
-		expect(e.request_id).toMatch(/.+/);
-		expect(e.timestamp).toMatch(/T/);
-		expect(e.claim_ids_returned).toEqual(expect.any(Array));
+		const requests = server.logLines.filter((line) => line.event === "request");
+		expect(entries).toHaveLength(expected.length);
+		expect(requests).toHaveLength(expected.length);
+		expect(new Set(entries.map((entry) => entry.request_id)).size).toBe(expected.length);
+		for (const [index, entry] of entries.entries()) {
+			expect(entry).toMatchObject({
+				request_id: requests[index]?.request_id,
+				token_id,
+				audience_hint: "Acme",
+				purpose: "Eng role",
+				tool: "list_claims",
+			});
+			expect(new Date(entry.timestamp).toISOString()).toBe(entry.timestamp);
+			expect([...entry.claim_ids_returned].sort()).toEqual(expected[index]);
+		}
 	});
 
 	it("records claim IDs returned by list_claims accurately", async () => {
@@ -40,7 +58,7 @@ describe("§9.4 audit logging", () => {
 			params: { name: "list_claims", arguments: {} },
 			token,
 		});
-		const returned = res.body.result.claims.map((c: any) => c.claim_id).sort();
+		const returned = res.body.result.claims.map((c: Claim) => c.claim_id).sort();
 		const entry = server.audit.list().at(-1)!;
 		expect([...entry.claim_ids_returned].sort()).toEqual(returned);
 	});
@@ -67,13 +85,18 @@ describe("§9.4 audit logging", () => {
 	it("does NOT include private claim IDs in claim_ids_returned even when they were filtered out", async () => {
 		// WHY: §9 — private claims are NEVER returned. The audit log records what was returned, not what was hidden.
 		const { token } = server.issueToken();
-		await server.request({
+		const res = await server.request({
 			method: "tools/call",
 			params: { name: "list_claims", arguments: {} },
 			token,
 		});
+		expect(res.status).toBe(200);
+		expect(server.claims.get(privateCompensationClaim.claim_id)?.visibility).toBe("private");
+		expect(res.body.result?.claims.map((claim: Claim) => claim.claim_id).sort()).toEqual(
+			visibleIds,
+		);
 		const entry = server.audit.list().at(-1)!;
-		expect(entry.claim_ids_returned).not.toContain(privateCompensationClaim.claim_id);
+		expect([...entry.claim_ids_returned].sort()).toEqual(visibleIds);
 	});
 
 	it("audit log is not exposed via any MCP tool or resource", async () => {

@@ -38,8 +38,9 @@ describe("the test run", () => {
 	it("asserts that every variable passed to each contains cases", () => {
 		// A file with another passing test can be green even when an empty table runs zero cases.
 		const root = fileURLToPath(new URL("..", import.meta.url));
-		const files = readdirSync(root, { recursive: true, encoding: "utf8" })
-			.filter((path) => path.endsWith(".test.ts"));
+		const files = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((path) =>
+			path.endsWith(".test.ts"),
+		);
 		expect(files.length).toBeGreaterThan(0);
 		const missing = files.flatMap((path) =>
 			uncheckedTables(path, readFileSync(join(root, path), "utf8")),
@@ -58,7 +59,10 @@ function uncheckedTables(path: string, text: string): string[] {
 			const call = node.expression;
 			const argument = node.arguments[0];
 			if (ts.isPropertyAccessExpression(call) && argument) {
-				if (call.name.text === "each" && /^(it|test|describe)(\.|$)/.test(call.expression.getText())) {
+				if (
+					call.name.text === "each" &&
+					/^(it|test|describe)(\.|$)/.test(call.expression.getText())
+				) {
 					const table = tableName(argument);
 					if (table) {
 						const { line } = source.getLineAndCharacterOfPosition(node.getStart());
@@ -101,7 +105,10 @@ function nonemptyAssertion(
 	const name = matcher.name.text;
 	if (name === "toHaveLength" && value > 0) return tableName(actual);
 	if (!ts.isPropertyAccessExpression(actual) || actual.name.text !== "length") return undefined;
-	if (name === "toBeGreaterThan" || ((name === "toBeGreaterThanOrEqual" || name === "toBe") && value > 0)) {
+	if (
+		name === "toBeGreaterThan" ||
+		((name === "toBeGreaterThanOrEqual" || name === "toBe") && value > 0)
+	) {
 		return tableName(actual.expression);
 	}
 	return undefined;

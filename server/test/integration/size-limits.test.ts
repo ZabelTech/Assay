@@ -26,5 +26,4 @@ describe("§12 size limits", () => {
 			} as any),
 		).toThrow(/size|too large|limit/i);
 	});
-
 });

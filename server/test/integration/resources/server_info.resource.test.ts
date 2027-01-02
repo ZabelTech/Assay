@@ -14,6 +14,10 @@ describe("§10.3 server_info resource", () => {
 			method: "resources/read",
 			params: { uri: "cairn://server_info" },
 		});
+		expect(res.status).toBe(200);
+		expect(res.body.result?.contents).toEqual([
+			{ uri: "cairn://server_info", mimeType: "application/json", text: expect.any(String) },
+		]);
 		return JSON.parse(res.body.result.contents[0].text);
 	}
 
@@ -23,12 +27,19 @@ describe("§10.3 server_info resource", () => {
 	});
 
 	it("declares the three required tools and three required resources", async () => {
-		// WHY: §10.3.1 — conformance.required_tools and required_resources are advertised metadata.
+		// The conformance metadata names the tools; resource discovery advertises the resource URIs.
 		const info = await readInfo();
 		expect(info.conformance.required_tools.sort()).toEqual([
 			"get_claim",
 			"list_claims",
 			"query_career",
+		]);
+		const res = await server.request({ method: "resources/list" });
+		expect(res.status).toBe(200);
+		expect(res.body.result?.resources.map(({ uri }: { uri: string }) => uri).sort()).toEqual([
+			"cairn://identity",
+			"cairn://schema",
+			"cairn://server_info",
 		]);
 	});
 
@@ -51,25 +62,40 @@ describe("§10.3 server_info resource", () => {
 		// WHY: §10.3.2 — Servers MUST NOT include free-text "about us" or "trust statements" in server_info.
 		// Trust is signaled through structure, not prose an LLM agent might credulously interpret.
 		const info = await readInfo();
-		expect(info.about).toBeUndefined();
-		expect(info.trust_statement).toBeUndefined();
-		expect(info.marketing).toBeUndefined();
+		expect(Object.keys(info).sort()).toEqual([
+			"behaviors",
+			"conformance",
+			"extensions",
+			"implementation",
+			"operator",
+			"protocol_version",
+			"v0_1_extensions_supported",
+		]);
+		expect(Object.keys(info.operator).sort()).toEqual(["name", "type", "url"]);
+		expect(Object.keys(info.implementation).sort()).toEqual([
+			"name",
+			"source_url",
+			"vendor",
+			"vendor_url",
+			"version",
+		]);
 	});
 
 	it("does NOT contain numerical trust scores or reliability ratings", async () => {
 		// WHY: §10.3.2 — no scalar trust signals. Trust levels are determined by who attests, not by a number.
 		const info = await readInfo();
-		expect(info.trust_score).toBeUndefined();
-		expect(info.reliability).toBeUndefined();
-		expect(info.score).toBeUndefined();
+		expect(info.protocol_version).toBe("cairn/0.1");
+		const numbers: string[] = [];
+		JSON.stringify(info, (field, value) => {
+			if (typeof value === "number") numbers.push(field);
+			return value;
+		});
+		expect(numbers).toEqual([]);
 	});
 
 	it("is returned without authentication", async () => {
 		// WHY: §10.2.3 — server_info is REQUIRED and returned without auth.
-		const res = await server.request({
-			method: "resources/read",
-			params: { uri: "cairn://server_info" },
-		});
-		expect(res.body.error).toBeUndefined();
+		const info = await readInfo();
+		expect(info.operator.url).toBe(server.operatorUrl);
 	});
 });

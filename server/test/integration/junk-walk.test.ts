@@ -47,8 +47,19 @@ const junkBodies: Body[] = [
 	json("x"),
 	json({ a: { b: { c: [1, 2, { d: null }] } } }),
 	json({
-		email: 5, claim: null, type: "constructor", value: [], question: {}, limit: "x", cursor: 7,
-		name: [], challenge: {}, code: 1.5, ip: {}, expires_at: "nope", audience_hint: 9,
+		email: 5,
+		claim: null,
+		type: "constructor",
+		value: [],
+		question: {},
+		limit: "x",
+		cursor: 7,
+		name: [],
+		challenge: {},
+		code: 1.5,
+		ip: {},
+		expires_at: "nope",
+		audience_hint: 9,
 		visibility: "nope",
 	}),
 	{ type: "text/plain", body: "hello" },
@@ -56,7 +67,18 @@ const junkBodies: Body[] = [
 	brokenMultipart,
 ];
 
-const junkIds = ["x", "%00", "..%2F..", "0", "a".repeat(300), "%F0%9F%98%80", "constructor", "null", "-1", "1e9"];
+const junkIds = [
+	"x",
+	"%00",
+	"..%2F..",
+	"0",
+	"a".repeat(300),
+	"%F0%9F%98%80",
+	"constructor",
+	"null",
+	"-1",
+	"1e9",
+];
 const pathParameter = /:([\w]+)\??|\*/g;
 const endorsement = {
 	endorser_email: "reviewer@example.test",
@@ -72,24 +94,39 @@ const claimBody = {
 function adminBodies(server: TestServer) {
 	return new Map<string, { body: Record<string, unknown>; status: number }>([
 		["POST /admin/api/claims", { body: { type: "narrative", ...claimBody }, status: 201 }],
-		["PUT /admin/api/claims/:claim_id", {
-			body: { ...claimBody, value: publicProjectClaim.value }, status: 200,
-		}],
-		["POST /admin/api/subject/verify/start", {
-			body: { email: server.subject, method: "click_through_link" }, status: 202,
-		}],
-		["POST /admin/api/subject/change-email", {
-			body: { new_email: "candidate@example.test" }, status: 202,
-		}],
-		["POST /admin/api/endorsement/solicit", { body: endorsement, status: 202 }],
-		["POST /admin/api/tokens", {
-			body: {
-				expires_at: new Date(Date.now() + 86_400_000).toISOString(),
-				audience_hint: "Hiring team",
-				purpose: "Review experience",
+		[
+			"PUT /admin/api/claims/:claim_id",
+			{
+				body: { ...claimBody, value: publicProjectClaim.value },
+				status: 200,
 			},
-			status: 201,
-		}],
+		],
+		[
+			"POST /admin/api/subject/verify/start",
+			{
+				body: { email: server.subject, method: "click_through_link" },
+				status: 202,
+			},
+		],
+		[
+			"POST /admin/api/subject/change-email",
+			{
+				body: { new_email: "candidate@example.test" },
+				status: 202,
+			},
+		],
+		["POST /admin/api/endorsement/solicit", { body: endorsement, status: 202 }],
+		[
+			"POST /admin/api/tokens",
+			{
+				body: {
+					expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+					audience_hint: "Hiring team",
+					purpose: "Review experience",
+				},
+				status: 201,
+			},
+		],
 		["POST /admin/api/cv/compose", { body: { job_description: "React Native" }, status: 200 }],
 	]);
 }
@@ -107,21 +144,36 @@ const BEFORE_BODY = new Set([401, 403, 404, 429, 503]);
 
 function realPathValues(server: TestServer) {
 	const matchId = server.matches.create("An invented job description.", { kind: "text" });
-	expect(server.matches.finish(matchId, {
-		title: "Engineer", company: null, overall: 50, summary: "A fit.", categories: [], requirements: [],
-	}, [])).toBe(true);
+	expect(
+		server.matches.finish(
+			matchId,
+			{
+				title: "Engineer",
+				company: null,
+				overall: 50,
+				summary: "A fit.",
+				categories: [],
+				requirements: [],
+			},
+			[],
+		),
+	).toBe(true);
 	const publicId = server.matches.published()[0]?.id;
 	expect(publicId).toEqual(expect.any(String));
 	const token = server.issueToken().token;
 	const solicitation = server.subjects.createEndorsementChallenge(endorsement);
 	return new Map<string, (path: string) => string | undefined | null>([
 		["token", () => token],
-		["id", (path) => path.startsWith("/api/highscores/") ? publicId : matchId],
-		["claim_id", () => {
-			// Recreate the real claim after a DELETE so every request reaches the same handler.
-			if (!server.claims.get(publicProjectClaim.claim_id)) server.claims.insert(publicProjectClaim);
-			return publicProjectClaim.claim_id;
-		}],
+		["id", (path) => (path.startsWith("/api/highscores/") ? publicId : matchId)],
+		[
+			"claim_id",
+			() => {
+				// Recreate the real claim after a DELETE so every request reaches the same handler.
+				if (!server.claims.get(publicProjectClaim.claim_id))
+					server.claims.insert(publicProjectClaim);
+				return publicProjectClaim.claim_id;
+			},
+		],
 		["token_id", () => server.issueToken().token_id],
 		["solicitation_id", () => solicitation.solicitation_id],
 	]);
@@ -132,7 +184,8 @@ describe("generated inputs: every route", () => {
 		const llm = new StubLlm();
 		const server = await start({ llm });
 		const routes = new Map(
-			server.app.routes.filter((route) => route.method !== "ALL")
+			server.app.routes
+				.filter((route) => route.method !== "ALL")
 				.map((route) => [`${route.method} ${route.path}`, route]),
 		);
 		const samples = adminBodies(server);
@@ -147,17 +200,18 @@ describe("generated inputs: every route", () => {
 			params: { name: "query_career", arguments: { information_needed: "React Native" } },
 		});
 		expect(question.status).toBe(200);
-		expect(question.body.result?.claims?.map((claim: Claim) => claim.claim_id).sort()).toEqual([
-			publicProjectClaim.claim_id,
-			secondPublicProjectClaim.claim_id,
-		].sort());
+		expect(question.body.result?.claims?.map((claim: Claim) => claim.claim_id).sort()).toEqual(
+			[publicProjectClaim.claim_id, secondPublicProjectClaim.claim_id].sort(),
+		);
 		expect(llm.calls.filter((call) => call.kind === "answer")).toHaveLength(1);
 
 		for (const [label, route] of routes) {
 			const adminRoute = route.path.startsWith("/admin/api/");
 			const canHaveBody = !["GET", "HEAD"].includes(route.method);
-			const readsBody = ["POST", "PUT", "PATCH"].includes(route.method) && !routesWithoutBodies.has(label)
-				&& (!route.path.startsWith("/mcp") || route.method === "POST");
+			const readsBody =
+				["POST", "PUT", "PATCH"].includes(route.method) &&
+				!routesWithoutBodies.has(label) &&
+				(!route.path.startsWith("/mcp") || route.method === "POST");
 			const sampledStatuses = new Set<number>();
 			statuses.set(label, sampledStatuses);
 
@@ -169,8 +223,14 @@ describe("generated inputs: every route", () => {
 				await res.arrayBuffer();
 				sent++;
 				sampledStatuses.add(res.status);
-				if (res.status >= 500 || res.status === 429 || (expected !== undefined && res.status !== expected)) {
-					bad.add(`${label}, ${authorized ? "with" : "without"} admin authorization, body ${JSON.stringify(body.body?.slice(0, 120))}: ${res.status}${expected === undefined ? "" : `, expected ${expected}`}`);
+				if (
+					res.status >= 500 ||
+					res.status === 429 ||
+					(expected !== undefined && res.status !== expected)
+				) {
+					bad.add(
+						`${label}, ${authorized ? "with" : "without"} admin authorization, body ${JSON.stringify(body.body?.slice(0, 120))}: ${res.status}${expected === undefined ? "" : `, expected ${expected}`}`,
+					);
 				}
 			}
 
@@ -180,14 +240,17 @@ describe("generated inputs: every route", () => {
 			for (const name of names) {
 				if (!realValues.has(name)) throw new Error(`${label} needs a real :${name} value`);
 			}
-			const realPath = () => route.path.replace(pathParameter, (_match, name?: string) => {
-				if (!name) return "route-tail";
-				const value = realValues.get(name)?.(route.path);
-				if (!value) throw new Error(`${label} needs a real :${name} value`);
-				return encodeURIComponent(value);
-			});
+			const realPath = () =>
+				route.path.replace(pathParameter, (_match, name?: string) => {
+					if (!name) return "route-tail";
+					const value = realValues.get(name)?.(route.path);
+					if (!value) throw new Error(`${label} needs a real :${name} value`);
+					return encodeURIComponent(value);
+				});
 			const args = "?limit=x&cursor=%00&since=nope";
-			const paths = names.length ? junkIds.map((id) => route.path.replace(pathParameter, id)) : [route.path];
+			const paths = names.length
+				? junkIds.map((id) => route.path.replace(pathParameter, id))
+				: [route.path];
 			for (const path of paths) {
 				for (const body of canHaveBody ? junkBodies : [{}]) {
 					await send(path + args, body, false);
@@ -214,7 +277,10 @@ describe("generated inputs: every route", () => {
 			if (label === "POST /api/match") await send(realPath(), brokenMultipart, false, 400);
 			if (readsBody && [...sampledStatuses].every((status) => BEFORE_BODY.has(status))) {
 				const reason = bodyRouteExceptions.get(label);
-				if (!reason) bad.add(`${label} never reached its body reader (statuses: ${[...sampledStatuses].sort()})`);
+				if (!reason)
+					bad.add(
+						`${label} never reached its body reader (statuses: ${[...sampledStatuses].sort()})`,
+					);
 			}
 		}
 
@@ -303,25 +369,25 @@ describe("generated inputs: the MCP route", () => {
 		const { token } = server.issueToken();
 		const g = generator(SEED);
 		const bad = failures();
-		const words = claims.flatMap(
-			(c) => JSON.stringify(c.value).match(/[A-Za-z]{4,}/g) ?? [],
-		);
+		const words = claims.flatMap((c) => JSON.stringify(c.value).match(/[A-Za-z]{4,}/g) ?? []);
 		const types = [...new Set(claims.map((c) => c.type)), "nope", ""];
 		const cursors = new Set<string>();
 		const call = (name: string, args: unknown, token?: string) =>
 			server.request({ method: "tools/call", params: { name, arguments: args }, token });
 		const first = await call("list_claims", { limit: 1 });
 		const firstCursor = first.body.result?.next_cursor;
-		expect(first.body.result?.claims?.map((claim: Claim) => claim.claim_id)).toEqual([identityClaim.claim_id]);
+		expect(first.body.result?.claims?.map((claim: Claim) => claim.claim_id)).toEqual([
+			identityClaim.claim_id,
+		]);
 		expect(firstCursor).toEqual(expect.any(String));
 		cursors.add(firstCursor);
 		const seenCursors = new Set<string>();
 
 		// The handler must still enforce visibility if the repository supplies an unchecked row.
 		const realList = server.claims.list.bind(server.claims);
-		const list = vi.spyOn(server.claims, "list").mockImplementationOnce(
-			(opts) => [confidential, ...realList(opts)],
-		);
+		const list = vi
+			.spyOn(server.claims, "list")
+			.mockImplementationOnce((opts) => [confidential, ...realList(opts)]);
 		try {
 			const replay = await call("list_claims", { limit: 1, cursor: firstCursor });
 			const ids = replay.body.result?.claims?.map((claim: Claim) => claim.claim_id);
@@ -350,7 +416,11 @@ describe("generated inputs: the MCP route", () => {
 				},
 			]);
 			const withToken = g.next() < 0.5;
-			if (params.name === "list_claims" && params.arguments.cursor && cursors.has(params.arguments.cursor))
+			if (
+				params.name === "list_claims" &&
+				params.arguments.cursor &&
+				cursors.has(params.arguments.cursor)
+			)
 				seenCursors.add(params.arguments.cursor);
 			const res = await server.request({
 				method: "tools/call",
@@ -359,7 +429,8 @@ describe("generated inputs: the MCP route", () => {
 			});
 			const text = JSON.stringify(res.body);
 			// The test helper has already put structuredContent in the place of result.
-			if (typeof res.body?.result?.next_cursor === "string") cursors.add(res.body.result.next_cursor);
+			if (typeof res.body?.result?.next_cursor === "string")
+				cursors.add(res.body.result.next_cursor);
 			for (const c of hidden) {
 				const allowed = withToken && c.visibility === "permissioned";
 				if (!allowed && text.includes(c.claim_id) && params.name !== "get_claim")

@@ -6,6 +6,7 @@
 // - "Token list returns both active and revoked tokens"
 // - "Default token expiry is 90 days; explicit overrides accepted"
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { permissionedEmploymentClaim } from "../../fixtures/claims.js";
 import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 describe("#7 admin tokens", () => {
@@ -121,18 +122,24 @@ describe("#7 admin tokens", () => {
 		it("issued token works against /mcp (cross-surface smoke)", async () => {
 			// WHY: an admin-issued token must authenticate the MCP endpoint as a normal
 			// permissioned credential — this proves the issued token is a real MCP token.
+			server.claims.insert(permissionedEmploymentClaim);
 			const issued = await server.adminFetch("/admin/api/tokens", {
 				method: "POST",
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify({}),
 			});
+			expect(issued.status).toBe(201);
 			const { token } = (await issued.json()) as { token: string };
 			const res = await server.request({
 				method: "tools/call",
-				params: { name: "list_claims", arguments: {} },
+				params: {
+					name: "get_claim",
+					arguments: { claim_id: permissionedEmploymentClaim.claim_id },
+				},
 				token,
 			});
-			expect(res.body.error).toBeUndefined();
+			expect(res.status).toBe(200);
+			expect(res.body.result?.claim).toEqual(permissionedEmploymentClaim);
 		});
 
 		it("unauthenticated issue/list/revoke are rejected", async () => {

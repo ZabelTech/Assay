@@ -6,13 +6,18 @@ if (!Number.isFinite(days) || days < 0) {
 
 const installed = Symbol.for("assay.test.future-clock");
 if (days > 0 && !globalThis[installed]) {
-	const realDate = Date;
-	const now = () => realDate.now() + days * 86_400_000;
-	globalThis.Date = new Proxy(realDate, {
-		apply: () => new realDate(now()).toString(),
-		construct: (target, args, newTarget) =>
-			Reflect.construct(target, args.length === 0 ? [now()] : args, newTarget),
-		get: (target, key, receiver) => (key === "now" ? now : Reflect.get(target, key, receiver)),
+	const RealDate = Date;
+	const now = () => RealDate.now() + days * 86_400_000;
+	class FutureDate extends RealDate {
+		constructor(...args) {
+			super(...(args.length === 0 ? [now()] : args));
+		}
+		static now() {
+			return now();
+		}
+	}
+	globalThis.Date = new Proxy(FutureDate, {
+		apply: () => new RealDate(now()).toString(),
 	});
 	globalThis[installed] = true;
 
