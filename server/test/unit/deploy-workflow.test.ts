@@ -150,9 +150,24 @@ describe("the approval of the owner", () => {
 });
 
 describe("what is deployed", () => {
+	const PUBLISH = "Confirm CI published the image from main";
 	const READ = "Read the digest of the pushed image";
 
 	it("is the digest of the image that CI pushed for this commit", () => {
+		const env = { GITHUB_REPOSITORY: "example/assay", RUN_ID: "42", RUN_ATTEMPT: "2" };
+		const published = run(PUBLISH, "gh", "echo success", env);
+		expect(published.status).toBe(0);
+		expect(published.calls).toContain("repos/example/assay/actions/runs/42/attempts/2/jobs");
+		const publishStep = "Push the image that was started (main only)";
+		expect(published.calls).toContain(`select(.name == "${publishStep}")`);
+		expect(ci).toContain(
+			`- name: ${publishStep}\n        if: github.event_name == 'push' && github.ref == 'refs/heads/main'\n`,
+		);
+		// A tag named main can look like a push to main in the upstream event, but skips this step.
+		expect(run(PUBLISH, "gh", "echo skipped", env).status).toBe(1);
+		expect(run(PUBLISH, "gh", "exit 1", env).status).toBe(1);
+		expect(prepare.indexOf(PUBLISH)).toBeLessThan(prepare.indexOf(READ));
+
 		const { status, calls, output } = run(READ, "docker", `echo ${DIGEST}`);
 		expect(status).toBe(0);
 		expect(output).toBe(`image=${IMAGE}\n`);

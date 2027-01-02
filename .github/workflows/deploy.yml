@@ -22,12 +22,27 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: read
       packages: read
     outputs:
       image: ${{ steps.image.outputs.image }}
     env:
       COMMIT: ${{ github.event.workflow_run.head_sha }}
     steps:
+      # The upstream event calls branch and tag updates pushes. Only the CI publication step
+      # confirms this attempt ran on refs/heads/main and pushed the image it tested.
+      - name: Confirm CI published the image from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          published=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.name == "docker") | .steps[] | select(.name == "Push the image that was started (main only)") | .conclusion')
+          if [ "$published" != success ]; then
+            echo "CI did not publish an image from main in run $RUN_ID, attempt $RUN_ATTEMPT" >&2
+            exit 1
+          fi
       - name: Login to GHCR
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
