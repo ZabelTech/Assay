@@ -24,8 +24,12 @@ let output = "";
 // A child that a signal ended has no exit code, so both fields say whether it still runs.
 const alive = () => child !== undefined && child.exitCode === null && child.signalCode === null;
 
-afterEach(() => {
-	if (alive()) child?.kill("SIGKILL");
+afterEach(async () => {
+	if (child && alive()) {
+		const exit = ended();
+		child.kill("SIGKILL");
+		await exit;
+	}
 	rmSync(dir, { recursive: true, force: true });
 });
 

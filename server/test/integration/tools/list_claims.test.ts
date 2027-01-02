@@ -14,6 +14,9 @@ function callList(server: TestServer, args: unknown = {}, token?: string) {
 
 const claimIds = (claims: Claim[]) => claims.map((claim) => claim.claim_id).sort();
 const publicClaims = defaultClaims.filter((claim) => claim.visibility === "public");
+const authenticatedClaims = defaultClaims.filter(
+	(claim) => claim.visibility === "public" || claim.visibility === "permissioned",
+);
 
 describe("§10.1.2 list_claims", () => {
 	let server: TestServer;
@@ -31,11 +34,8 @@ describe("§10.1.2 list_claims", () => {
 	it("returns public + permissioned when authenticated", async () => {
 		const { token } = server.issueToken();
 		const res = await callList(server, {}, token);
-		const visible = defaultClaims.filter(
-			(claim) => claim.visibility === "public" || claim.visibility === "permissioned",
-		);
 		expect(res.status).toBe(200);
-		expect(claimIds(res.body.result.claims)).toEqual(claimIds(visible));
+		expect(claimIds(res.body.result.claims)).toEqual(claimIds(authenticatedClaims));
 	});
 
 	it("filters by type", async () => {
@@ -43,7 +43,7 @@ describe("§10.1.2 list_claims", () => {
 		const res = await callList(server, { type: "project" }, token);
 		expect(res.status).toBe(200);
 		expect(claimIds(res.body.result.claims)).toEqual(
-			claimIds(publicClaims.filter((claim) => claim.type === "project")),
+			claimIds(authenticatedClaims.filter((claim) => claim.type === "project")),
 		);
 	});
 

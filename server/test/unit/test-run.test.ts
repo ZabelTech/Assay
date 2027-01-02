@@ -39,9 +39,9 @@ describe("the test run", () => {
 	it("asserts that every variable passed to each contains cases", () => {
 		// A file with another passing test can be green even when an empty table runs zero cases.
 		const root = fileURLToPath(new URL("..", import.meta.url));
-		const files = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((path) =>
-			path.endsWith(".test.ts"),
-		);
+		const files = readdirSync(root, { recursive: true, encoding: "utf8" })
+			.filter((path) => path.endsWith(".test.ts"))
+			.sort();
 		expect(files.length).toBeGreaterThan(0);
 		const missing = files.flatMap((path) =>
 			uncheckedTables(path, readFileSync(join(root, path), "utf8")),
