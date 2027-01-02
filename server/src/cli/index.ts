@@ -17,6 +17,7 @@ import { isDeepStrictEqual, parseArgs } from "node:util";
 import Database from "better-sqlite3";
 import { type Config, ConfigError, databaseError, loadConfig } from "../config.js";
 import { parseEmail } from "../domain/address.js";
+import { buildCareer } from "../domain/career.js";
 import type { Claim } from "../domain/types.js";
 import { normalizeIp } from "../mcp/client_ip.js";
 import { AdminAuditRepo } from "../storage/admin_audit.repo.js";
@@ -362,6 +363,40 @@ export const COMMANDS: Command[] = [
 			ctx.out(`imported ${incoming.length} claims`);
 			for (const c of extra) {
 				ctx.out(`not in this file, still here: ${c.claim_id} (${c.type}, ${c.visibility})`);
+			}
+		},
+	},
+	{
+		name: "career export",
+		synopsis: "[--level public|permissioned]",
+		help: "one career object as JSON; for a backup use claim export",
+		args: [],
+		flags: ["level"],
+		readOnly: true,
+		run(ctx, _args, flags) {
+			const level = flags.level ?? "public";
+			if (level !== "public" && level !== "permissioned")
+				fail("--level must be public or permissioned");
+
+			// Read the subject and claims from the same snapshot during an address change.
+			const { career, stored } = ctx.db.transaction(() => {
+				const subjects = new SubjectRepo(ctx.db);
+				const subject = subjects.getCurrentSubject();
+				if (subject === null)
+					fail(
+						"no subject is set; run cairn admin bootstrap --subject <email>, then cairn subject verify <email>",
+					);
+				if (!subjects.isVerified(subject))
+					fail("the current subject is not verified; run cairn subject verify <email>");
+				const claims = new ClaimsRepo(ctx.db).list();
+				return { career: buildCareer(subject, claims, level, ctx.now()), stored: claims.length };
+			})();
+			ctx.out(JSON.stringify(career, null, 2));
+			ctx.note(`${career.claims.length} of ${stored} claims written, level ${level}`);
+			if (level === "permissioned") {
+				ctx.note(
+					"this file holds what a reader token opens; it does not expire and cannot be revoked",
+				);
 			}
 		},
 	},
