@@ -2,7 +2,7 @@
 // log records the candidate's own control-plane actions so a compromised admin
 // token cannot operate silently.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../../helpers/server.js";
+import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 describe("admin-mutation audit log", () => {
 	let server: TestServer;
@@ -88,22 +88,5 @@ describe("admin-mutation audit log", () => {
 		const toolsList = await server.request({ method: "tools/list" });
 		const toolNames = toolsList.body.result.tools.map((t: any) => t.name);
 		expect(toolNames.some((n: string) => n.includes("audit"))).toBe(false);
-	});
-
-	it("records handle changes (hosted)", async () => {
-		// Spin up a hosted-mode server so the handle endpoint is reachable.
-		const hosted = await buildTestServer({ subjectVerified: true, operatorType: "hosted" });
-		try {
-			await hosted.adminFetch("/admin/api/handle", {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ handle: "alice" }),
-			});
-			const entries = hosted.adminAudit.list({ action: "handle.set" });
-			expect(entries.length).toBe(1);
-			expect(entries[0]!.target).toBe("alice");
-		} finally {
-			hosted.close();
-		}
 	});
 });

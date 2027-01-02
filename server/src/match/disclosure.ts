@@ -11,7 +11,18 @@
 // received. What remains is guessing: a made-up job that "requires" work for a certain client could
 // have the guess confirmed by a "met". The scoring prompt tells the model to ignore confidential
 // entries for such requirements. That is an instruction, not a guarantee.
-import type { Claim } from "../domain/types.js";
+import type { Claim, Visibility } from "../domain/types.js";
+import { wordRuns } from "../domain/word_runs.js";
+
+export { wordRuns };
+
+export type UsedClaim = [claimId: string, visibility: Visibility];
+
+export function usedClaims(claims: Claim[]): UsedClaim[] {
+	return claims
+		.filter((claim) => claim.visibility !== "private")
+		.map((claim) => [claim.claim_id, claim.visibility]);
+}
 
 export function scoringEvidence(claims: Claim[]): string {
 	return claims
@@ -60,17 +71,7 @@ export function quotesPermissioned(text: string, claims: Claim[]): boolean {
 		claims.filter((c) => c.visibility === visibility).map((c) => c.value);
 	const open = wordRuns(of("public"), QUOTE_WORDS);
 	const said = wordRuns(text, QUOTE_WORDS);
-	return [...wordRuns(of("permissioned"), QUOTE_WORDS)].some((run) => said.has(run) && !open.has(run));
-}
-
-// Every run of `n` consecutive words inside any single string of `value`.
-export function wordRuns(value: unknown, n: number): Set<string> {
-	if (typeof value === "string") {
-		const words = value.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-		const runs = new Set<string>();
-		for (let i = 0; i + n <= words.length; i++) runs.add(words.slice(i, i + n).join(" "));
-		return runs;
-	}
-	if (value === null || typeof value !== "object") return new Set();
-	return new Set(Object.values(value).flatMap((v) => [...wordRuns(v, n)]));
+	return [...wordRuns(of("permissioned"), QUOTE_WORDS)].some(
+		(run) => said.has(run) && !open.has(run),
+	);
 }

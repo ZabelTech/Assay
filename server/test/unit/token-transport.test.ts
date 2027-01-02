@@ -63,6 +63,13 @@ describe("§9.1.1 token transport", () => {
 		expect(result.mismatch).toBe(true);
 	});
 
+	it("flags mismatch when path and query tokens disagree", () => {
+		// WHY: §9.1.1 — no form may override another, also without an Authorization header.
+		const result = extractToken(makeReq({ path: "/mcp/t/abc123", query: { t: "xyz789" } }));
+		expect(result.mismatch).toBe(true);
+		expect(result.token).toBeUndefined();
+	});
+
 	it("ignores tokens presented in Referer header", () => {
 		// WHY: §9.5 — Servers MUST NOT honor tokens from Referer. Closes a browser leakage vector.
 		const result = extractToken(makeReq({ headers: { referer: "https://x.com/mcp?t=leaked" } }));

@@ -4,22 +4,36 @@ import type { Context } from "hono";
 
 export function clientIp(c: Context, trustedHeader: string | undefined): string {
 	const fromHeader = trustedHeader ? c.req.header(trustedHeader) : undefined;
-	const incoming = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming;
+	const incoming = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)
+		?.incoming;
 	return normalizeIp(fromHeader ?? incoming?.socket?.remoteAddress ?? "unknown");
 }
 
 // IPv6 customers get at least a /64 each, so a single address is no useful identity: key on the /64.
 export function normalizeIp(raw: string): string {
 	const ip = raw.trim().toLowerCase();
-	const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(ip)?.[1];
-	if (mapped) return mapped;
 	if (isIPv4(ip) || !isIPv6(ip)) return ip;
-	const [head = "", tail] = ip.split("::");
+	// A dotted tail is the last two groups, written in another way.
+	const hex = ip.replace(
+		/(\d+)\.(\d+)\.(\d+)\.(\d+)$/,
+		(_, a, b, c, d) =>
+			`${(Number(a) * 256 + Number(b)).toString(16)}:${(Number(c) * 256 + Number(d)).toString(16)}`,
+	);
+	const [head = "", tail] = hex.split("::");
 	const left = head.split(":").filter(Boolean);
 	const right = (tail ?? "").split(":").filter(Boolean);
-	const groups = [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
+	const groups = [
+		...left,
+		...Array(Math.max(0, 8 - left.length - right.length)).fill("0"),
+		...right,
+	].map((g) => Number.parseInt(g, 16));
+	// An IPv4 address written as IPv6 is the same client as the plain one.
+	const [high = 0, low = 0] = groups.slice(6);
+	if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) {
+		return [high >> 8, high & 255, low >> 8, low & 255].join(".");
+	}
 	return `${groups
 		.slice(0, 4)
-		.map((g) => Number.parseInt(g, 16).toString(16))
+		.map((g) => g.toString(16))
 		.join(":")}::/64`;
 }

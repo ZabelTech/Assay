@@ -1,12 +1,12 @@
 // §10.1.3 — get_claim: visibility-aware retrieval, distinct error codes for not_found vs not_visible.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../../helpers/server.js";
 import {
 	defaultClaims,
 	permissionedEmploymentClaim,
 	privateCompensationClaim,
 	publicProjectClaim,
 } from "../../fixtures/claims.js";
+import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 function callGet(server: TestServer, claim_id: string, token?: string) {
 	return server.request({
