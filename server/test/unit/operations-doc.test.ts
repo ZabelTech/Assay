@@ -1,0 +1,34 @@
+import { readFileSync } from "node:fs";
+import { expect, it } from "vitest";
+import { COMMANDS } from "../../src/cli/index.js";
+
+const docs = new URL("../../../docs/", import.meta.url);
+const readDoc = (name: string) => readFileSync(new URL(name, docs), "utf8");
+
+it("documents only command names the cairn CLI accepts", () => {
+	const commands = new Set(COMMANDS.map(({ name }) => name));
+	const blocks = [...readDoc("operations.md").matchAll(/^```[^\n]*\n([\s\S]*?)^```$/gm)];
+	const names = blocks.flatMap(([, block = ""]) =>
+		[...block.matchAll(/^\s*cairn +([^\n<\[>|;&-]+)/gm)].map(([, name = ""]) => name.trim()),
+	);
+	expect(names.length).toBeGreaterThan(0);
+	expect(names.filter((name) => !commands.has(name))).toEqual([]);
+});
+
+it("documents operator settings by the names in the configuration table", () => {
+	const configuration = readDoc("configuration.md");
+	const settings = new Set(
+		[...configuration.matchAll(/^\| `([A-Z0-9_]+)` \|/gm)].map(([, setting]) => setting),
+	);
+	const imageSettings = new Map([
+		["NODE_OPTIONS", "set by the image to enable source maps"],
+		["MALLOC_MMAP_THRESHOLD_", "set by the image so the allocator returns freed buffers"],
+	]);
+	const names = new Set(
+		[...readDoc("operations.md").matchAll(/`([A-Z][A-Z0-9]*_[A-Z0-9_]*)`/g)].map(
+			([, name = ""]) => name,
+		),
+	);
+	expect(names.size).toBeGreaterThan(0);
+	expect([...names].filter((name) => !settings.has(name) && !imageSettings.has(name))).toEqual([]);
+});
