@@ -1,10 +1,13 @@
 import { readFileSync } from "node:fs";
 import { JSDOM, VirtualConsole } from "jsdom";
-import type { TestServer } from "./server.js";
+import { JOB } from "./match.js";
+import { type TestServer, buildTestServer } from "./server.js";
+import { StubLlm } from "./stub_llm.js";
 
 const ORIGIN = "http://localhost"; // The origin that rawFetch uses.
 const html = () => readFileSync(new URL("../../../web/index.html", import.meta.url), "utf8");
 const script = () => readFileSync(new URL("../../../web/app.js", import.meta.url), "utf8");
+const stylesheet = () => readFileSync(new URL("../../../web/style.css", import.meta.url), "utf8");
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 interface PageRequest {
@@ -45,6 +48,17 @@ export function openPage({ hash = "", fetch }: { hash?: string; fetch: PageFetch
 		runScripts: "outside-only",
 		virtualConsole,
 	});
+
+	const style = window.document.createElement("style");
+	style.textContent = stylesheet();
+	window.document.head.append(style);
+
+	const focusCalls: { element: any; hidden: boolean }[] = [];
+	const focus = window.HTMLElement.prototype.focus;
+	window.HTMLElement.prototype.focus = function (options?: unknown) {
+		focusCalls.push({ element: this, hidden: this.closest("[hidden]") !== null });
+		focus.call(this, options);
+	};
 
 	const requests: RequestRecord[] = [];
 	const timers = new Map<number, { at: number; run: () => void }>();
@@ -110,6 +124,8 @@ export function openPage({ hash = "", fetch }: { hash?: string; fetch: PageFetch
 	return {
 		document: window.document,
 		requests,
+		focusCalls,
+		pendingTimers: () => timers.size,
 		advance,
 		async navigate(hash: string) {
 			window.location.hash = hash;
@@ -158,4 +174,45 @@ export function liveFetch(server: Pick<TestServer, "rawFetch">) {
 		},
 		{ answers, pending },
 	);
+}
+
+// Record complete API bodies before replaying them on the browser clock.
+export async function recordPageAnswers() {
+	const llm = new StubLlm([
+		{
+			text: "Build schedulers",
+			category: "skills",
+			priority: "must",
+			verdict: "met",
+			claim_ids: [],
+		},
+	]);
+	const server = await buildTestServer({ llm });
+	try {
+		const fetch = liveFetch(server);
+		async function body(path: string, expectedStatus: number, init?: PageRequest) {
+			const response = await fetch(path, init);
+			if (response.status !== expectedStatus) {
+				throw new Error(`Could not record ${path}: HTTP ${response.status}`);
+			}
+			return fetch.answers.at(-1)!.body;
+		}
+		async function submitJob() {
+			const { id } = await body("/api/match", 202, { method: "POST", body: [["text", JOB]] });
+			await turn();
+			return body(`/api/match/${id}`, 200);
+		}
+
+		const runningId = server.matches.create(JOB, { kind: "text" });
+		const running = await body(`/api/match/${runningId}`, 200);
+		const done = await submitJob();
+		const [published] = await body("/api/highscores", 200);
+		const publicId: string = published.id;
+		const entry = await body(`/api/highscores/${publicId}`, 200);
+		llm.isJob = false;
+		const failed = await submitJob();
+		return { running, done, failed, entry, publicId };
+	} finally {
+		server.close();
+	}
 }

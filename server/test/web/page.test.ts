@@ -127,7 +127,9 @@ const text = (browser: Page, id: string) => field(browser, id).textContent;
 
 function expectView(browser: Page, view: string) {
 	expect(
-		["start", "waiting", "failed", "result"].filter((id) => !field(browser, id).hidden),
+		Array.from<any>(browser.document.querySelector("main").children)
+			.filter((element) => element.id !== "status" && !element.hidden)
+			.map((element) => element.id),
 	).toEqual([view]);
 }
 
@@ -228,6 +230,7 @@ it("shows the reason when a submitted job cannot be assessed", async () => {
 	expect(failure!.body.error).toContain("could not find a job description");
 	expectView(browser, "failed");
 	expect(text(browser, "failure")).toBe(failure!.body.error);
+	expect(text(browser, "status")).toBe(failure!.body.error);
 });
 
 it("restores a question the server rejects so the visitor can edit it", async () => {
@@ -379,8 +382,6 @@ it("keeps every displayed string from the routes as text across the journey and 
 		replies.failedJob,
 		replies.failed,
 		replies.missingRun,
-		replies.missingRun,
-		replies.missingRun,
 		replies.missingEntry,
 	];
 	const browser = launch({
@@ -429,7 +430,6 @@ it("keeps every displayed string from the routes as text across the journey and 
 	expectView(browser, "failed");
 	checkText();
 	await browser.navigate(`#${UNKNOWN_ID}`);
-	await browser.advance(5000);
 	expectView(browser, "failed");
 	checkText();
 	await browser.navigate(`#job-${UNKNOWN_ID}`);
