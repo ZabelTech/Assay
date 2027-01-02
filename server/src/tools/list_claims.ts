@@ -1,7 +1,7 @@
 // §10.1.2 — list_claims. Type filter, since, limit, cursor. Derived claims absent.
 import { z } from "zod";
 import { CairnError } from "../domain/errors.js";
-import { filterByVisibility } from "../domain/visibility.js";
+import { filterByVisibility, visibleLevels } from "../domain/visibility.js";
 import { encodeCursor } from "../storage/claims.repo.js";
 import type { ToolContext } from "./context.js";
 
@@ -24,7 +24,7 @@ export async function handleListClaims(ctx: ToolContext, args: unknown) {
 
 	// Push visibility into the SQL query so pagination works against the visible set, not the raw set.
 	// Otherwise pages can come back empty if a page's worth of underlying rows are all filtered out.
-	const visibility = ctx.auth.authenticated ? ["public", "permissioned"] : ["public"];
+	const visibility = visibleLevels(ctx.auth);
 
 	// Fetch one extra to determine whether more remain (so we can emit next_cursor).
 	const fetched = ctx.claims.list({
@@ -36,7 +36,7 @@ export async function handleListClaims(ctx: ToolContext, args: unknown) {
 	});
 
 	// Double-belt-and-braces filter: even with SQL constraint, never trust the storage to be right.
-	const filtered = filterByVisibility(fetched, { authenticated: ctx.auth.authenticated });
+	const filtered = filterByVisibility(fetched, ctx.auth);
 	const window = filtered.slice(0, limit);
 	const hasMore = filtered.length > limit;
 	const last = window.at(-1);

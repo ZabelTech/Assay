@@ -27,10 +27,11 @@
 	</header>
 
 	<main>
+		<p id="status" class="visually-hidden" role="status"></p>
 		<section id="start">
 			<div class="hero">
 				<div>
-					<h1>Career as an <em>endpoint.</em></h1>
+					<h1 tabindex="-1">Career as an <em>endpoint.</em></h1>
 					<p class="sub">This time, you send the PDF.</p>
 					<p class="lead">Drop in your job description. My career answers.</p>
 					<p class="lead">A score. A verdict on every requirement. And the gaps, including the ones I’d rather not lead with.</p>
@@ -56,15 +57,14 @@
 						<text x="262" y="86" fill="#a3adbb">{</text>
 						<text x="272" y="106"><tspan fill="#5cc8ff">"score"</tspan>: 0–100,</text>
 						<text x="272" y="126"><tspan fill="#5cc8ff">"gaps"</tspan>: true,</text>
-						<text x="272" y="146"><tspan fill="#5cc8ff">"spin"</tspan>: null,</text>
-						<text x="272" y="166"><tspan fill="#5cc8ff">"ask"</tspan>: "me"</text>
-						<text x="262" y="186" fill="#a3adbb">}</text>
+						<text x="272" y="146"><tspan fill="#5cc8ff">"ask"</tspan>: "me"</text>
+						<text x="262" y="166" fill="#a3adbb">}</text>
 					</g>
 				</svg>
 			</div>
 
 			<form id="job" class="card">
-				<p class="request"><b>POST</b> /job-description</p>
+				<p class="request" aria-hidden="true"><b>POST</b> /job-description</p>
 				<label id="drop" for="pdf">
 					<span id="file">Drop your PDF here</span>
 					<small>or click to choose one, up to 5 MB</small>
@@ -85,43 +85,47 @@
 				<h2 id="highscore-title">Highscore</h2>
 				<p class="lead">Jobs scored in the last {{RETENTION_DAYS}} days.</p>
 				<div class="card">
-					<p class="request"><b>GET</b> /highscores</p>
+					<p class="request" aria-hidden="true"><b>GET</b> /highscores</p>
 					<ol id="scores"></ol>
 					<p id="no-scores" hidden>Nobody yet. Be number one. 👑</p>
 				</div>
 			</section>
 		</section>
 
-		<section id="waiting" hidden aria-live="polite">
-			<h1>Reading your job description.</h1>
+		<section id="loading" hidden>
+			<h1 tabindex="-1">Opening the assessment.</h1>
+		</section>
+
+		<section id="waiting" hidden>
+			<h1 tabindex="-1">Reading your job description.</h1>
 			<p class="lead">All of it. Every requirement gets its own verdict.</p>
 			<p class="lead">Takes about a minute. Get a coffee, or bookmark this page and come back.</p>
 			<div class="progress"></div>
 		</section>
 
 		<section id="failed" hidden>
-			<h1>Well, that didn’t work.</h1>
+			<h1 tabindex="-1">Well, that didn’t work.</h1>
 			<p class="lead" id="failure"></p>
 			<p><a href="/">Try again</a></p>
 		</section>
 
 		<article id="result" hidden>
 			<div class="card verdict">
-				<p class="request"><b>GET</b> /fit</p>
+				<p class="request" aria-hidden="true"><b>GET</b> /fit</p>
 				<p class="overall"><span id="overall"></span><small>out of 100</small></p>
-				<h1 id="title"></h1>
+				<h1 id="title" tabindex="-1"></h1>
 				<p id="summary"></p>
 			</div>
 
 			<section id="source" class="card" hidden>
-				<p class="request"><b>GET</b> /job-description</p>
+				<p class="request" aria-hidden="true"><b>GET</b> /job-description</p>
 				<h2>The original</h2>
 				<a id="source-link" target="_blank" rel="noopener noreferrer nofollow"></a>
 				<p id="source-text"></p>
 			</section>
 
 			<section id="between" class="card">
-				<p class="request"><b>GET</b> /between-the-lines</p>
+				<p class="request" aria-hidden="true"><b>GET</b> /between-the-lines</p>
 				<h2>Reading between the lines</h2>
 				<p class="note">What the job needs beyond the checklist.</p>
 				<ul id="inferred"></ul>
@@ -133,12 +137,13 @@
 			<h2>Requirement by requirement</h2>
 			<div id="requirements"></div>
 			<p class="fine">What’s written and what’s between the lines both count. Must-haves count twice. Partly met counts half. Then the score is stretched a little: strong fits land higher, weak ones lower. “Not shown” means my profile doesn’t say. So ask.</p>
+			<p class="fine" id="tone-rule">The score also sets the tone of the text. Above 66 it argues for the match, from 33 to 66 it weighs both sides, and below 33 it says no. The verdicts and the score do not depend on the tone.</p>
 
 			<section id="follow-up">
 			<h2 id="ask-title">Got a follow-up?</h2>
 			<ol id="messages" aria-live="polite"></ol>
 			<form id="ask">
-				<label class="hidden" for="question-text">Your question</label>
+				<label class="visually-hidden" for="question-text">Your question</label>
 				<textarea id="question-text" rows="2" maxlength="1000" required aria-describedby="question-notice" placeholder="Go on, ask the awkward one."></textarea>
 				<p id="question-notice" class="fine">Your question and answer appear in the public entry at once.</p>
 				<button type="submit">Ask</button>

@@ -7,7 +7,16 @@ const VERDICTS = {
 	no_evidence: "Not shown",
 	conflict: "Conflict",
 };
-const SECTIONS = ["start", "waiting", "failed", "result"];
+const SECTIONS = ["start", "loading", "waiting", "failed", "result"];
+const POLL_FAST_MS = 2500;
+const POLL_FAST_FOR_MS = 2 * 60_000;
+const POLL_SLOW_MS = 10_000;
+// Twice the server's assessment deadline, so the page can still receive its failure reason.
+const POLL_LIMIT_MS = 10 * 60_000;
+const MAX_MISSES = 3;
+const REQUEST_MS = 15_000;
+const STILL_RUNNING =
+	"This is taking much longer than it should. Reload this page later to see whether it has finished.";
 
 function el(tag, className, text) {
 	const node = document.createElement(tag);
@@ -16,35 +25,63 @@ function el(tag, className, text) {
 	return node;
 }
 
-function show(section) {
+let shown;
+function show(section, status) {
 	for (const id of SECTIONS) $(id).hidden = id !== section;
+	if (shown && shown !== section) {
+		$(section).querySelector("h1").focus();
+		$("status").textContent = status;
+	}
+	shown = section;
 }
 
 async function api(path, options) {
 	let res;
+	let body;
 	try {
 		res = await fetch(path, options);
+		body = await res.json().catch(() => ({}));
+		options?.signal?.throwIfAborted();
 	} catch {
 		throw new Error("No connection. Please check your network and try again.");
 	}
-	const body = await res.json().catch(() => ({}));
-	if (!res.ok) throw new Error(body.error ?? "Something went wrong. Please try again.");
+	if (!res.ok) {
+		const err = new Error(body.error ?? "Something went wrong. Please try again.");
+		err.status = res.status;
+		throw err;
+	}
 	return body;
 }
 
+async function answered(path, timeout = REQUEST_MS) {
+	const limit = new AbortController();
+	const timer = setTimeout(() => limit.abort(), timeout);
+	try {
+		return await api(path, { signal: limit.signal });
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+const permanent = (err) =>
+	err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429;
+
+const webLink = (url) => (typeof url === "string" && /^https?:\/\//i.test(url) ? url : undefined);
+
 function showFailure(message) {
 	$("failure").textContent = message;
-	show("failed");
+	show("failed", message);
 }
 
 const publicId = () => /^#job-([0-9a-f]{32})$/.exec(location.hash)?.[1];
 const matchId = () => /^#([0-9a-f]{32})$/.exec(location.hash)?.[1];
 
 // A highscore entry: assessment, original and conversation, read-only.
-async function openPublic(id) {
+async function openPublic(id, mine) {
+	show("loading", "");
 	try {
-		const match = await api(`/api/highscores/${id}`);
-		if (publicId() !== id) return;
+		const match = await answered(`/api/highscores/${id}`);
+		if (mine !== visit) return;
 		showResult(match);
 		showSource(match.source);
 		$("ask").hidden = true;
@@ -52,29 +89,46 @@ async function openPublic(id) {
 		$("follow-up").hidden = match.messages.length === 0;
 		scrollTo(0, 0);
 	} catch (err) {
-		if (publicId() === id) showFailure(err.message);
+		if (mine === visit) showFailure(err.message);
 	}
 }
 
+// A new visit ends the previous poll loop even when the visitor returns to the same hash.
+let visit = 0;
+
 async function openMatch() {
-	if (publicId()) return openPublic(publicId());
+	const mine = ++visit;
+	const published = publicId();
+	if (published) return openPublic(published, mine);
 	const id = matchId();
 	if (!id) {
 		showHighscores();
-		return show("start");
+		return show("start", "");
 	}
-	show("waiting");
-	for (let misses = 0; matchId() === id; ) {
+	show("waiting", "This takes about a minute.");
+	const started = Date.now();
+	for (let misses = 0; mine === visit; ) {
 		try {
-			const match = await api(`/api/match/${id}`);
+			const timeLeft = Math.max(0, POLL_LIMIT_MS - (Date.now() - started));
+			const match = await answered(`/api/match/${id}`, Math.min(REQUEST_MS, timeLeft));
+			if (mine !== visit) return;
 			misses = 0;
 			if (match.status === "failed") return showFailure(match.error);
 			if (match.status === "done") return showResult(match);
 		} catch (err) {
+			if (mine !== visit) return;
 			// A single dropped poll should not throw away a running assessment.
-			if (++misses === 3) return showFailure(err.message);
+			if (permanent(err) || ++misses === MAX_MISSES) return showFailure(err.message);
 		}
-		await new Promise((resolve) => setTimeout(resolve, 2500));
+		const waited = Date.now() - started;
+		const wait = waited < POLL_FAST_FOR_MS ? POLL_FAST_MS : POLL_SLOW_MS;
+		if (waited + wait > POLL_LIMIT_MS) {
+			const remaining = POLL_LIMIT_MS - waited;
+			if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
+			if (mine === visit) showFailure(STILL_RUNNING);
+			return;
+		}
+		await new Promise((resolve) => setTimeout(resolve, wait));
 	}
 }
 
@@ -114,7 +168,9 @@ function showSource({ kind, url, text }) {
 	const link = $("source-link");
 	link.hidden = kind !== "url";
 	if (kind === "url") {
-		link.href = url;
+		const href = webLink(url);
+		if (href) link.href = href;
+		else link.removeAttribute("href");
 		link.textContent = url;
 	}
 	$("source-text").hidden = kind === "url";
@@ -125,7 +181,11 @@ function showSource({ kind, url, text }) {
 function showResult({ result, messages }) {
 	$("source").hidden = true;
 	$("follow-up").hidden = false;
-	$("ask").hidden = false;
+	const ask = $("ask");
+	ask.hidden = false;
+	ask.reset();
+	ask.querySelector("button").disabled = false;
+	$("ask-error").textContent = "";
 	$("ask-title").textContent = "Got a follow-up?";
 	$("title").textContent = [result.title, result.company].filter(Boolean).join(" · ");
 	$("overall").textContent = result.overall;
@@ -145,7 +205,7 @@ function showResult({ result, messages }) {
 		}),
 	);
 	$("messages").replaceChildren(...messages.map((m) => el("li", m.role, m.content)));
-	show("result");
+	show("result", `The assessment is ready: ${result.overall} out of 100.`);
 }
 
 function categoryItem(category) {
@@ -184,16 +244,16 @@ function requirementItem(requirement) {
 	return item;
 }
 
-async function submitting(form, errorId, run) {
+async function submitting(form, errorId, run, current = () => true) {
 	const button = form.querySelector("button");
 	$(errorId).textContent = "";
 	button.disabled = true;
 	try {
 		await run();
 	} catch (err) {
-		$(errorId).textContent = err.message;
+		if (current()) $(errorId).textContent = err.message;
 	} finally {
-		button.disabled = false;
+		if (current()) button.disabled = false;
 	}
 }
 
@@ -229,26 +289,33 @@ $("ask").addEventListener("submit", (event) => {
 	const input = $("question-text");
 	const question = input.value.trim();
 	if (!question) return;
-	submitting(event.target, "ask-error", async () => {
-		const asked = el("li", "user", question);
-		const pending = el("li", "assistant", "…");
-		$("messages").append(asked, pending);
-		input.value = "";
-		try {
-			const { answer } = await api(`/api/match/${matchId()}/questions`, {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ question }),
-			});
-			pending.textContent = answer;
-		} catch (err) {
-			// Hand the question back, unless the next one is already being typed.
-			if (!input.value) input.value = question;
-			asked.remove();
-			pending.remove();
-			throw err;
-		}
-	});
+	const asking = visit;
+	submitting(
+		event.target,
+		"ask-error",
+		async () => {
+			const asked = el("li", "user", question);
+			const pending = el("li", "assistant", "…");
+			$("messages").append(asked, pending);
+			input.value = "";
+			try {
+				const { answer } = await api(`/api/match/${matchId()}/questions`, {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({ question }),
+				});
+				pending.textContent = answer;
+			} catch (err) {
+				if (asking !== visit) return;
+				// Hand the question back, unless the next one is already being typed.
+				if (!input.value) input.value = question;
+				asked.remove();
+				pending.remove();
+				throw err;
+			}
+		},
+		() => asking === visit,
+	);
 });
 
 window.addEventListener("hashchange", openMatch);
