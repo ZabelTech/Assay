@@ -327,7 +327,7 @@ The baseline, the measurement, the pass rule and the control of each row stand i
 | --- | --- | --- | --- |
 | M0 Ground | The branch holds only what the server can defend. One command checks lint, types, build, tests, coverage and documents, and CI runs it on every push. The app is wired in one place, settings are validated in one place, and a database of any released layout opens | BASE, ADR, CV, CUT, LINT, GATES, DEPS, STORE, COMPOSE, ERRORS, PLUMB, ADDRESS, CONFIG, MIG, X0, V0A, V0B, STOREFIX, GATESFIX, X0R, V0AR, V0BR, GATESFIX2, X0R2, V0AR2, V0BR2, STOREFIX2, X0R3, V0AR3, V0BR3, E0 | E0 |
 | M1 Doors | Every way in is closed by default and bounded: the admin API, the claim write path, mail links, request size, memory, time, model spend and stored rows. The container is not root, stops cleanly and can be backed up, restored and upgraded as written | ADMIN, AUDIT, AUDITPAGE, TOKENS, CLAIMS, CLAIMDB, SUBJECT, ENDORSE, MAILHASH, EDGE1, EDGE2, FORWARD, MATCHIN, MATCHRES, SHUTDOWN, MATCHKEEP, MATCHDATA, VERSION, CONTAINER, DEPLOY, STATS, CLI, CLIADMIN, OPSDOC, X1, V1A, V1B, V1C, E1 | E1 |
-| M2 Protocol, proof and documents | MCP answers as the protocol says and a real client stays connected. The public page reveals only what code allows, and its prompts are measured. Spec, reference and README say what the server does, and tests keep them in step. A short list of planted faults is replayed on every push | MCP, IDENT, QUERY, TONE, DISC, ANSWER, EVAL, PAGETEST, PAGE, CAREER, SPEC, SPECAPI, ADMINREF, REF, TESTS, FAULTS, FIXES, README | PIN |
+| M2 Protocol, proof and documents | MCP answers as the protocol says and a real client stays connected. The public page reveals only what code allows, and its prompts are measured. Spec, reference and README say what the server does, and tests keep them in step. A short list of planted faults is replayed on every push | MCP, IDENT, QUERY, TONE, DISC, ANSWER, EVAL, EVIDENCE, PAGETEST, PAGE, CAREER, SPEC, SPECAPI, ADMINREF, REF, TESTS, FAULTS, FIXES, README | PIN |
 | M3 Release candidate | Sessions that built nothing have measured every scorecard row on one frozen commit, attacked it from outside, changed it as a newcomer and planted their own faults. The owner has the result and the steps only the owner can take | PIN, V3A, V3B, V3C, V3D, V3E, V3F, EXIT | EXIT |
 
 ```mermaid
@@ -445,6 +445,8 @@ flowchart LR
     MAILHASH --> SPEC
     DISC --> SPEC
     SPEC --> SPECAPI
+    EVAL --> EVIDENCE
+    EVIDENCE --> SPECAPI
     CLIADMIN --> ADMINREF
     STATS --> ADMINREF
     ANSWER --> ADMINREF
@@ -479,7 +481,7 @@ flowchart LR
     V3F --> EXIT
     class BASE,ADR,CV,CUT,LINT,GATES,DEPS,STORE,COMPOSE,ERRORS,PLUMB,ADDRESS,CONFIG,MIG,X0,V0A,V0B,STOREFIX,GATESFIX,X0R,V0AR,V0BR,GATESFIX2,X0R2,V0AR2,V0BR2,STOREFIX2,X0R3,V0AR3,V0BR3,E0 M0
     class ADMIN,AUDIT,AUDITPAGE,TOKENS,CLAIMS,CLAIMDB,SUBJECT,ENDORSE,MAILHASH,EDGE1,EDGE2,FORWARD,MATCHIN,MATCHRES,SHUTDOWN,MATCHKEEP,MATCHDATA,VERSION,CONTAINER,DEPLOY,STATS,CLI,CLIADMIN,OPSDOC,X1,V1A,V1B,V1C,E1 M1
-    class MCP,IDENT,QUERY,TONE,DISC,ANSWER,EVAL,PAGETEST,PAGE,CAREER,SPEC,SPECAPI,ADMINREF,REF,TESTS,FAULTS,FIXES,README M2
+    class MCP,IDENT,QUERY,TONE,DISC,ANSWER,EVAL,EVIDENCE,PAGETEST,PAGE,CAREER,SPEC,SPECAPI,ADMINREF,REF,TESTS,FAULTS,FIXES,README M2
     class PIN,V3A,V3B,V3C,V3D,V3E,V3F,EXIT M3
 ```
 
@@ -645,11 +647,12 @@ Each task has one of the board's sizes S, M, L or XL, and no model. The board pi
 | [DISC](hardening-briefs.md#disc) The public page reveals only what code allows | Backend | TONE, STATS | L | continue TONE, else handoff | It decides what an anonymous visitor can learn about hidden entries, and a wrong table or a weak test passes without anyone noticing |
 | [ANSWER](hardening-briefs.md#answer) A model answers query_career from the claims the caller may see | Backend | QUERY, STATS, FORWARD | L | handoff from QUERY | It decides what leaves the server for a model provider and what the server signs; a wrong list or a lost reason still gives an answer that looks right |
 | [EVAL](hardening-briefs.md#eval) Build and gate the evaluation of the match prompts | Backend | DISC, ANSWER | L | fresh | A grader or a gate that cannot fail looks exactly like one that passed, and the owner pays for every run that builds on it |
+| [EVIDENCE](hardening-briefs.md#evidence) The recruiter prompts treat claim text as data | Backend | EVAL | S | fresh | One sentence in three prompts and one call of a function that exists. The recorded prompts show the result |
 | [PAGETEST](hardening-briefs.md#pagetest) Browser code is tested: a sink scan and the real page in jsdom | Backend | EVAL | L | fresh | A test of browser code that passes for the wrong reason is hard to notice: no later check runs a browser, the DOM library is new to the repository and was never run during planning, and these tests guard the page that shows strangers' text |
 | [PAGE](hardening-briefs.md#page) The page ends its polling and tells the visitor when the view changes | Backend | PAGETEST | L | continue PAGETEST, else handoff | Focus and announcements are judged in a DOM library without layout, so a test can pass while a browser does nothing, and no later check runs a browser; the task continues the session that built the helper for these tests |
 | [CAREER](hardening-briefs.md#career) Export the career object of the spec | Backend | CLIADMIN | M | handoff from CLIADMIN | The document leaves the server for good, so a claim too much cannot be taken back; the comparison with `list_claims` catches that mistake |
 | [SPEC](hardening-briefs.md#spec) Spec sections on claims and tokens match the server | Docs | ANSWER, CAREER, ENDORSE, MAILHASH, DISC | L | fresh | A wrong normative sentence reads as well as a right one, and the contract test sees only what it was told to read |
-| [SPECAPI](hardening-briefs.md#specapi) Spec sections on the protocol surface match the server | Docs | SPEC | L | continue SPEC, else handoff | A wrong normative sentence reads as well as a right one, and the security and privacy items are judgement no check covers |
+| [SPECAPI](hardening-briefs.md#specapi) Spec sections on the protocol surface match the server | Docs | SPEC, EVIDENCE | L | continue SPEC, else handoff | A wrong normative sentence reads as well as a right one, and the security and privacy items are judgement no check covers |
 | [ADMINREF](hardening-briefs.md#adminref) Every admin route has a reference that a test runs | Docs | CLIADMIN, STATS, ANSWER | M | fresh | The route walk and the flow run catch a wrong row, a wrong body field and a wrong status; what remains is the wording |
 | [REF](hardening-briefs.md#ref) Contribution rules, security contact and a document check | Docs | SPECAPI, OPSDOC, ADMINREF | M | continue ADMINREF, else handoff | The document walk and the skill cases catch a dead reference and a wrong command; what remains is the wording of rules, which the newcomer check reads |
 | [TESTS](hardening-briefs.md#tests) Tests that can fail, on any date and on any machine | Backend | ANSWER, CAREER, PAGE, CONTAINER, REF | L | fresh | A rewritten test that still cannot fail, or a walk that never reaches a handler, looks green, so a wrong result stays unnoticed until someone plants faults again |
@@ -772,6 +775,8 @@ Two gaps in the guards of kept strengths had no order yet: MATCHRES now shows th
 | After | `a11444af9f01ff3d46632f5f5deb759a6a6b59547a9f121cd31909fca04437ef` |
 
 **2 January 2027: the hash in the mail.** DEC43 says that an endorser can compare the hash of an endorsement with the one in their mail. SPEC found that the mail holds none. The owner keeps the decision, and MAILHASH makes it true before SPEC goes on and before X1 freezes. CONTAINER may also change the one line of `server/test/unit/gates.test.ts` that names `ban list`, because its order asks for the new form of that call.
+
+**2 January 2027: claim text in the recruiter prompts.** SPECAPI found three prompts that do not tell the model to treat claim text as data, as SC37 demands. The owner took its proposal: EVIDENCE closes the gap first, then SPECAPI goes on. No paid evaluation had run before, so none has to be repeated.
 
 ## Review record
 
