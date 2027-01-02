@@ -1,10 +1,13 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { normalizeIp } from "../../../src/mcp/client_ip.js";
 import { openDatabase } from "../../../src/storage/db.js";
 import { IpGuardRepo } from "../../../src/storage/ip_guard.repo.js";
 
 const HOUR = 3_600_000;
-const limits = { matches_per_day: 2, questions_per_day: 1, ban_after_violations: 2, ban_hours: 24 };
+const limits = { matches_per_day: 2, questions_per_day: 1 };
 
 describe("IpGuardRepo", () => {
 	it("frees the daily budget after 24 hours", () => {
@@ -13,22 +16,40 @@ describe("IpGuardRepo", () => {
 		expect(guard.take("a", "match", 24 * HOUR + 1)).toBe(true);
 	});
 
-	it("lifts a ban when it runs out", () => {
-		const guard = new IpGuardRepo(openDatabase(":memory:"), limits);
-		guard.recordViolation("a", 0);
-		expect(guard.activeBan("a", 1)).toBeUndefined();
-		guard.recordViolation("a", 1);
-		expect(guard.activeBan("a", 2)).toBeDefined();
-		expect(guard.activeBan("a", 24 * HOUR + 2)).toBeUndefined();
+	it("keeps a spent limit spent when the database file is opened again", () => {
+		// WHY: the machine stops when idle. A count that is lost at a start is no limit.
+		const dir = mkdtempSync(join(tmpdir(), "cairn-ip-guard-"));
+		try {
+			const path = join(dir, "test.db");
+			const spent = { matches_per_day: 1, questions_per_day: 1 };
+			const first = openDatabase(path);
+			expect(new IpGuardRepo(first, spent).take("a", "match", 0)).toBe(true);
+			first.close();
+
+			const second = openDatabase(path);
+			expect(new IpGuardRepo(second, spent).take("a", "match", 1)).toBe(false);
+			second.close();
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 
-	it("does not re-ban on the first violation after a manual unban", () => {
+	it("lifts a ban when it runs out", () => {
 		const guard = new IpGuardRepo(openDatabase(":memory:"), limits);
-		guard.recordViolation("a", 0);
-		guard.recordViolation("a", 1);
+		guard.ban("a", 24, "invented reason", 9);
+		expect(guard.activeBan("a", 10)).toBeDefined();
+		expect(guard.activeBan("a", 24 * HOUR + 8)).toBeDefined();
+		expect(guard.activeBan("a", 24 * HOUR + 10)).toBeUndefined();
+	});
+
+	it("never bans by itself, also not after a manual unban", () => {
+		// WHY: whoever lifts a ban would otherwise see it come back with the next refused request.
+		const guard = new IpGuardRepo(openDatabase(":memory:"), limits);
+		guard.ban("a", 24, "invented reason", 0);
 		guard.unban("a");
-		guard.recordViolation("a", 2);
-		expect(guard.activeBan("a", 3)).toBeUndefined();
+		expect(guard.take("a", "question", 1)).toBe(true);
+		for (let t = 2; t < 32; t++) expect(guard.take("a", "question", t)).toBe(false);
+		expect(guard.listBans(32)).toEqual([]);
 	});
 });
 

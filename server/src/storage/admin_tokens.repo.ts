@@ -33,6 +33,12 @@ export class AdminTokensRepo {
 	}
 }
 
+// What logs and audit rows may show of an admin token: the first 12 hex characters of its
+// hash. It identifies the token and cannot be used to authenticate.
+export function adminTokenId(token: string): string {
+	return hashToken(token).slice(0, 12);
+}
+
 function hashToken(token: string): string {
 	return createHash("sha256").update(token).digest("hex");
 }

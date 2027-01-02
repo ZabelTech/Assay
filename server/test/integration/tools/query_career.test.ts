@@ -1,13 +1,13 @@
 // §10.1.1 — query_career: claim-shaped output, visibility-aware synthesis, anti-hallucination guard.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../../helpers/server.js";
 import {
 	defaultClaims,
-	publicProjectClaim,
-	secondPublicProjectClaim,
 	permissionedEmploymentClaim,
 	privateCompensationClaim,
+	publicProjectClaim,
+	secondPublicProjectClaim,
 } from "../../fixtures/claims.js";
+import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 function callQuery(server: TestServer, args: unknown, token?: string) {
 	return server.request({
@@ -72,7 +72,9 @@ describe("§10.1.1 query_career", () => {
 		// May be zero (if no synthesis triggered) or more, but if present must cite only public source IDs.
 		for (const d of derived) {
 			for (const sourceId of d.attestation.derived_from) {
-				expect([publicProjectClaim.claim_id, secondPublicProjectClaim.claim_id]).toContain(sourceId);
+				expect([publicProjectClaim.claim_id, secondPublicProjectClaim.claim_id]).toContain(
+					sourceId,
+				);
 			}
 		}
 	});

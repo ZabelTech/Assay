@@ -1,7 +1,7 @@
 // §10.2.1 — identity resource: returns the subject's identity claim, unauthenticated.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../../helpers/server.js";
 import { defaultClaims, identityClaim } from "../../fixtures/claims.js";
+import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 describe("§10.2.1 identity resource", () => {
 	let server: TestServer;

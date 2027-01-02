@@ -3,6 +3,7 @@
 export interface ServerInfoOpts {
 	operatorUrl: string;
 	operatorType: "hosted" | "self_hosted" | "experimental";
+	version: string;
 }
 
 export function readServerInfoResource(opts: ServerInfoOpts) {
@@ -11,7 +12,7 @@ export function readServerInfoResource(opts: ServerInfoOpts) {
 		extensions: [],
 		implementation: {
 			name: "Cairn Reference Server",
-			version: "0.0.0",
+			version: opts.version,
 			vendor: "ZabelTech",
 			vendor_url: "https://assay.bot",
 			source_url: "https://github.com/ZabelTech/Assay",
