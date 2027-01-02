@@ -7,20 +7,15 @@
 //                                   (token issue/revoke, claim CRUD, etc.).
 import type { Hono } from "hono";
 import type { AdminAuditRepo } from "../storage/admin_audit.repo.js";
-import type { AdminTokensRepo } from "../storage/admin_tokens.repo.js";
 import type { AuditRepo } from "../storage/audit.repo.js";
-import { requireAdmin } from "./auth.js";
 
 export interface AdminAuditDeps {
-	adminTokens: AdminTokensRepo;
 	audit: AuditRepo;
 	adminAudit: AdminAuditRepo;
 }
 
 export function mountAdminAuditRoutes(app: Hono, deps: AdminAuditDeps): void {
-	const admin = requireAdmin(deps.adminTokens);
-
-	app.get("/admin/api/audit", admin, (c) => {
+	app.get("/admin/api/audit", (c) => {
 		const entries = deps.audit.list({
 			token_id: c.req.query("token_id"),
 			since: c.req.query("since"),
@@ -29,7 +24,7 @@ export function mountAdminAuditRoutes(app: Hono, deps: AdminAuditDeps): void {
 		return c.json({ entries });
 	});
 
-	app.get("/admin/api/admin_audit", admin, (c) => {
+	app.get("/admin/api/admin_audit", (c) => {
 		const entries = deps.adminAudit.list({
 			action: c.req.query("action"),
 			since: c.req.query("since"),

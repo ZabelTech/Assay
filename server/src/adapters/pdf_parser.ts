@@ -1,4 +1,4 @@
-// #7 PDF parsing abstraction. Tests use the mock where the PDF itself doesn't matter.
+// PDF parsing port and the parser production runs. The test double lives under server/test/doubles.
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
@@ -51,34 +51,19 @@ async function parseInWorker(pdf: Buffer, { timeoutMs, memoryMb }: PdfLimits): P
 			worker.on("message", resolve);
 			worker.on("error", reject);
 			worker.on("exit", () => reject(new Error("PDF worker stopped without a result")));
-			timer = setTimeout(() => reject(new Error(`PDF took longer than ${timeoutMs} ms`)), timeoutMs);
+			timer = setTimeout(
+				() => reject(new Error(`PDF took longer than ${timeoutMs} ms`)),
+				timeoutMs,
+			);
 			// resourceLimits would not help: inflated streams live outside the JS heap.
 			memoryCheck = setInterval(() => {
-				if (process.memoryUsage.rss() > maxRss) reject(new Error(`PDF needed more than ${memoryMb} MB`));
+				if (process.memoryUsage.rss() > maxRss)
+					reject(new Error(`PDF needed more than ${memoryMb} MB`));
 			}, 20);
 		});
 	} finally {
 		clearTimeout(timer);
 		clearInterval(memoryCheck);
 		await worker.terminate();
-	}
-}
-
-export class MockPdfParser implements PdfParser {
-	private fixtures = new Map<string, string>();
-
-	register(contentHashHex: string, text: string): void {
-		this.fixtures.set(contentHashHex, text);
-	}
-
-	async extractText(buffer: Buffer): Promise<string> {
-		// Default: return the buffer as UTF-8 (lets tests pass plain text bytes as a "PDF").
-		// A registered fixture (keyed by hex hash) takes precedence.
-		const hex = await import("node:crypto").then((m) =>
-			m.createHash("sha256").update(buffer).digest("hex"),
-		);
-		const fix = this.fixtures.get(hex);
-		if (fix !== undefined) return fix;
-		return buffer.toString("utf8");
 	}
 }

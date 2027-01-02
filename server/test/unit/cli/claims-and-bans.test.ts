@@ -54,18 +54,28 @@ describe("cairn claim", () => {
 		// WHY: the disclosure is what recruiters may read, so it is the one place a secret could slip out.
 		const confidential = { type: "narrative", value: secret, visibility: "confidential" };
 		expect(() => add(confidential)).toThrow(/disclosure/);
-		expect(() => add({ ...confidential, disclosure: "Built the risk reporting platform for a client" })).toThrow(
-			/repeats the confidential text/,
-		);
-		add({ ...confidential, disclosure: "Has set up a critical internal system from the ground up" });
+		expect(() =>
+			add({ ...confidential, disclosure: "Built the risk reporting platform for a client" }),
+		).toThrow(/repeats the confidential text/);
+		add({
+			...confidential,
+			disclosure: "Has set up a critical internal system from the ground up",
+		});
 		expect(new ClaimsRepo(db).list()).toHaveLength(1);
 	});
 
 	it("applies the same rule when an update makes a claim confidential", () => {
 		const id = add({ type: "narrative", value: secret, visibility: "public" });
-		expect(() => cli("claim", "update", id, file({ visibility: "confidential" }))).toThrow(/disclosure/);
+		expect(() => cli("claim", "update", id, file({ visibility: "confidential" }))).toThrow(
+			/disclosure/,
+		);
 		expect(new ClaimsRepo(db).get(id)!.visibility).toBe("public");
-		cli("claim", "update", id, file({ visibility: "confidential", disclosure: "A critical system" }));
+		cli(
+			"claim",
+			"update",
+			id,
+			file({ visibility: "confidential", disclosure: "A critical system" }),
+		);
 		expect(new ClaimsRepo(db).get(id)!.visibility).toBe("confidential");
 	});
 
@@ -85,13 +95,17 @@ describe("cairn claim", () => {
 		add(good);
 		const [claim] = JSON.parse(cli("claim", "export").join("\n"));
 		db = openDatabase(":memory:");
-		expect(() => cli("claim", "import", file([claim, { ...claim, claim_id: "x", visibility: "secret" }]))).toThrow();
+		expect(() =>
+			cli("claim", "import", file([claim, { ...claim, claim_id: "x", visibility: "secret" }])),
+		).toThrow();
 		expect(new ClaimsRepo(db).list()).toHaveLength(0);
 	});
 
 	it("fails on unknown ids instead of reporting success", () => {
 		expect(() => cli("claim", "remove", "clm_nope")).toThrow(/not found/);
-		expect(() => cli("claim", "update", "clm_nope", file({ visibility: "public" }))).toThrow(/not found/);
+		expect(() => cli("claim", "update", "clm_nope", file({ visibility: "public" }))).toThrow(
+			/not found/,
+		);
 	});
 });
 
@@ -107,7 +121,9 @@ describe("cairn ban", () => {
 	it("bans the network the server sees, however it is spelled", () => {
 		// WHY: a key the server never looks up is a ban that reports success and blocks nobody.
 		cli("ban", "add", "2001:DB8::/64");
-		expect(new IpGuardRepo(db, loadConfig({}).ipLimits).activeBan(normalizeIp("2001:db8::1234"))).toBeDefined();
+		expect(
+			new IpGuardRepo(db, loadConfig({}).ipLimits).activeBan(normalizeIp("2001:db8::1234")),
+		).toBeDefined();
 		cli("ban", "remove", "2001:db8::/64");
 		expect(cli("ban", "list")).toEqual([]);
 	});

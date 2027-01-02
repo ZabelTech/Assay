@@ -9,18 +9,29 @@ import {
 	publicProjectClaim,
 } from "../fixtures/claims.js";
 
-const all = [identityClaim, publicProjectClaim, permissionedEmploymentClaim, privateCompensationClaim];
+const all = [
+	identityClaim,
+	publicProjectClaim,
+	permissionedEmploymentClaim,
+	privateCompensationClaim,
+];
 
 describe("§9 visibility filter", () => {
 	it("returns public claims to an unauthenticated requester", () => {
 		const filtered = filterByVisibility(all, { authenticated: false });
-		expect(filtered.map((c) => c.claim_id).sort()).toEqual([identityClaim.claim_id, publicProjectClaim.claim_id].sort());
+		expect(filtered.map((c) => c.claim_id).sort()).toEqual(
+			[identityClaim.claim_id, publicProjectClaim.claim_id].sort(),
+		);
 	});
 
 	it("returns public + permissioned to an authenticated requester", () => {
 		const filtered = filterByVisibility(all, { authenticated: true });
 		expect(filtered.map((c) => c.claim_id).sort()).toEqual(
-			[identityClaim.claim_id, publicProjectClaim.claim_id, permissionedEmploymentClaim.claim_id].sort(),
+			[
+				identityClaim.claim_id,
+				publicProjectClaim.claim_id,
+				permissionedEmploymentClaim.claim_id,
+			].sort(),
 		);
 	});
 

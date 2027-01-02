@@ -1,8 +1,8 @@
 // #7 admin auth — bearer-token credential for the candidate-facing admin API.
 // SHA-256-hashed at rest, 128-bit entropy on issue, revocable, separate surface from MCP tokens.
 import { describe, expect, it } from "vitest";
-import { openDatabase } from "../../../src/storage/db.js";
 import { AdminTokensRepo } from "../../../src/storage/admin_tokens.repo.js";
+import { openDatabase } from "../../../src/storage/db.js";
 
 describe("#7 admin token repo", () => {
 	it("issues tokens with at least 128 bits of entropy", () => {
@@ -18,7 +18,9 @@ describe("#7 admin token repo", () => {
 		const db = openDatabase(":memory:");
 		const repo = new AdminTokensRepo(db);
 		const { token } = repo.issue();
-		const rows = db.prepare(`SELECT token_hash FROM admin_tokens`).all() as { token_hash: string }[];
+		const rows = db.prepare(`SELECT token_hash FROM admin_tokens`).all() as {
+			token_hash: string;
+		}[];
 		expect(rows.length).toBe(1);
 		expect(rows[0]!.token_hash).not.toBe(token);
 		expect(rows[0]!.token_hash).toMatch(/^[0-9a-f]{64}$/);
@@ -45,13 +47,12 @@ describe("#7 admin token repo", () => {
 		expect(repo.check(token)).toBe("revoked");
 	});
 
-	it("rotation: issue new, revokeAll, then issue again — old revoked, new valid", () => {
-		// WHY: v0 supports a single active admin token. Rotation is "revokeAll + issue".
+	it("rotate: the old token is revoked, the new one is valid", () => {
+		// WHY: v0 supports a single active admin token, so a new one has to end the old one.
 		const db = openDatabase(":memory:");
 		const repo = new AdminTokensRepo(db);
 		const { token: old } = repo.issue();
-		repo.revokeAll();
-		const { token: fresh } = repo.issue();
+		const { token: fresh } = repo.rotate();
 		expect(repo.check(old)).toBe("revoked");
 		expect(repo.check(fresh)).toBe("valid");
 	});
