@@ -352,7 +352,7 @@ describe("no job or step is switched off", () => {
 		// line an image whose tool finds no ban, or another database, is pushed. Compared as a whole
 		// line, because an added `|| echo` would keep the text and lose the gate.
 		expect(stepLines("docker")).toContain(
-			"docker exec assay-ci node server/dist/cli/index.js ban list | grep --fixed-strings 203.0.113.9",
+			"docker exec assay-ci cairn ban list | grep --fixed-strings 203.0.113.9",
 		);
 	});
 });
