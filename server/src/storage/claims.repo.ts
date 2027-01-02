@@ -1,23 +1,86 @@
-// Claims storage. Enforces the §12 64KB per-claim soft cap at insert.
+// Claim writes share validation and the §12 64 KiB cap.
+import { isDeepStrictEqual } from "node:util";
 import type { Database } from "better-sqlite3";
+import { z } from "zod";
+import { CairnError } from "../domain/errors.js";
 import type { Claim } from "../domain/types.js";
+import { parseClaim, parseSince } from "../domain/validators.js";
 
 const MAX_CLAIM_BYTES = 64 * 1024;
 
 export class ClaimsRepo {
 	constructor(private db: Database) {}
 
-	insert(claim: Claim): void {
-		const body = JSON.stringify(claim);
-		if (body.length > MAX_CLAIM_BYTES) {
-			throw new Error(`claim ${claim.claim_id} exceeds size limit (${body.length} > ${MAX_CLAIM_BYTES})`);
-		}
-		this.db
-			.prepare(
-				`INSERT OR REPLACE INTO claims (claim_id, subject, type, visibility, created_at, updated_at, body)
-				 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			)
-			.run(claim.claim_id, claim.subject, claim.type, claim.visibility, claim.created_at, claim.updated_at, body);
+	insert(input: Claim): Claim {
+		return this.db
+			.transaction(() => {
+				const id = typeof input?.claim_id === "string" ? input.claim_id : undefined;
+				const claimName = `claim ${id ?? "(no claim_id)"}`.replace(/[\r\n\u2028\u2029]+/g, " ");
+				const stored = id === undefined ? undefined : this.get(id);
+				if (
+					stored?.attestation.level === "email_attested" &&
+					!isDeepStrictEqual(input.value, stored.value)
+				) {
+					throw new CairnError(
+						"immutable_field",
+						`${claimName}: value is immutable on email_attested claims; delete and re-solicit to change`,
+						{ claim_id: stored.claim_id, field: "value" },
+					);
+				}
+
+				let claim: Claim;
+				try {
+					claim = parseClaim(input);
+				} catch (err) {
+					if (!(err instanceof z.ZodError)) throw err;
+					const issues = err.issues
+						.map((issue) => `${issue.path.join(".") || "claim"}: ${issue.message}`)
+						.join("; ");
+					const message = `${claimName}: ${issues}`;
+					throw new CairnError("malformed_input", message.replace(/[\r\n\u2028\u2029]+/g, " "));
+				}
+				if (claim.attestation.level === "derived") {
+					throw new CairnError(
+						"malformed_input",
+						`${claimName}: attestation.level: a derived claim is never stored`,
+					);
+				}
+				const body = JSON.stringify(claim);
+				const bytes = Buffer.byteLength(body);
+				if (bytes > MAX_CLAIM_BYTES) {
+					throw new CairnError(
+						"malformed_input",
+						`${claimName}: body: exceeds size limit (${bytes} > ${MAX_CLAIM_BYTES} bytes)`,
+					);
+				}
+				this.db
+					.prepare(
+						`INSERT OR REPLACE INTO claims (claim_id, subject, type, visibility, created_at, updated_at, body)
+						 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+					)
+					.run(
+						claim.claim_id,
+						claim.subject,
+						claim.type,
+						claim.visibility,
+						claim.created_at,
+						claim.updated_at,
+						body,
+					);
+				return JSON.parse(body) as Claim;
+			})
+			.immediate();
+	}
+
+	update(claim_id: string, mutate: (existing: Claim) => Claim): Claim | undefined {
+		// Take the write lock before reading so a second connection cannot change the claim in between.
+		return this.db
+			.transaction(() => {
+				const existing = this.get(claim_id);
+				if (!existing) return undefined;
+				return this.insert({ ...mutate(existing), claim_id });
+			})
+			.immediate();
 	}
 
 	get(claim_id: string): Claim | undefined {
@@ -37,24 +100,18 @@ export class ClaimsRepo {
 		// Returns the number of claims rewritten.
 		// `email_attested` claims are bound to the subject at endorsement time (§4) and
 		// must be removed via deleteByAttestationLevel("email_attested") instead.
-		const rows = this.db
-			.prepare(`SELECT claim_id, body FROM claims WHERE subject = ?`)
-			.all(oldEmail) as { claim_id: string; body: string }[];
-		let count = 0;
-		const tx = this.db.transaction((items: typeof rows) => {
-			for (const row of items) {
-				const claim = JSON.parse(row.body) as Claim;
-				if (claim.attestation.level !== "self_attested") continue;
-				claim.subject = newEmail;
-				const body = JSON.stringify(claim);
-				this.db
-					.prepare(`UPDATE claims SET subject = ?, body = ? WHERE claim_id = ?`)
-					.run(newEmail, body, row.claim_id);
-				count++;
-			}
-		});
-		tx(rows);
-		return count;
+		return this.db
+			.transaction(() => {
+				const rows = this.db.prepare(`SELECT body FROM claims WHERE subject = ?`).all(oldEmail) as {
+					body: string;
+				}[];
+				const claims = rows
+					.map((row) => JSON.parse(row.body) as Claim)
+					.filter((claim) => claim.attestation.level === "self_attested");
+				for (const claim of claims) this.insert({ ...claim, subject: newEmail });
+				return claims.length;
+			})
+			.immediate();
 	}
 
 	deleteByAttestationLevel(level: "self_attested" | "email_attested" | "derived"): number {
@@ -77,16 +134,32 @@ export class ClaimsRepo {
 		return toDelete.length;
 	}
 
-	list(opts: { type?: string; since?: string; limit?: number; cursor?: string; visibility?: string[] } = {}): Claim[] {
+	list(
+		opts: {
+			type?: string;
+			since?: string;
+			limit?: number;
+			cursor?: string;
+			visibility?: string[];
+		} = {},
+	): Claim[] {
 		const clauses: string[] = [];
 		const params: unknown[] = [];
 		if (opts.type) {
 			clauses.push("type = ?");
 			params.push(opts.type);
 		}
-		if (opts.since) {
+		if (opts.since !== undefined) {
 			clauses.push("updated_at >= ?");
-			params.push(opts.since);
+			try {
+				params.push(parseSince(opts.since));
+			} catch (err) {
+				if (!(err instanceof z.ZodError)) throw err;
+				throw new CairnError(
+					"malformed_input",
+					"since must be an ISO 8601 date or a datetime with Z or an offset",
+				);
+			}
 		}
 		if (opts.cursor) {
 			const decoded = decodeCursor(opts.cursor);
@@ -98,8 +171,12 @@ export class ClaimsRepo {
 			clauses.push(`visibility IN (${placeholders})`);
 			params.push(...opts.visibility);
 		}
+		if (opts.limit !== undefined && !(Number.isSafeInteger(opts.limit) && opts.limit > 0)) {
+			throw new CairnError("malformed_input", "limit must be a positive whole number");
+		}
 		const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
-		const limitClause = opts.limit ? `LIMIT ${Number(opts.limit)}` : "";
+		const limitClause = opts.limit === undefined ? "" : "LIMIT ?";
+		if (opts.limit !== undefined) params.push(opts.limit);
 		const rows = this.db
 			.prepare(`SELECT body FROM claims ${where} ORDER BY created_at, claim_id ${limitClause}`)
 			.all(...params) as { body: string }[];
@@ -114,6 +191,6 @@ export function encodeCursor(claim: Claim): string {
 export function decodeCursor(cursor: string): { created_at: string; claim_id: string } {
 	const decoded = Buffer.from(cursor, "base64url").toString("utf8");
 	const idx = decoded.indexOf("|");
-	if (idx === -1) throw new Error("invalid cursor");
+	if (idx === -1) throw new CairnError("malformed_input", "invalid cursor");
 	return { created_at: decoded.slice(0, idx), claim_id: decoded.slice(idx + 1) };
 }

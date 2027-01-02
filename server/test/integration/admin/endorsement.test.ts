@@ -4,7 +4,7 @@
 // verification completes". Two-state model only — `pending` and `completed`, no `expired`
 // or `declined`. Subject-email change removes both (covered in Phase 2 tests).
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../../helpers/server.js";
+import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 function extractChallenge(body: string): string | undefined {
 	return body.match(/challenge=([a-z0-9_-]+)/i)?.[1];
@@ -82,11 +82,13 @@ describe("#7 admin endorsement (§7.2)", () => {
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify({
 					endorser_email: "bob@acme.com",
-					value: { summary: "great" },
+					value: { endorser_name: "Bob", summary: "great" },
 				}),
 			});
 			const challenge = extractChallenge(server.outbox()[0]!.body)!;
-			const complete = await server.rawFetch(`/admin/api/endorsement/complete?challenge=${challenge}`);
+			const complete = await server.rawFetch(
+				`/admin/api/endorsement/complete?challenge=${challenge}`,
+			);
 			expect(complete.status).toBe(200);
 
 			const list = await server.adminFetch("/admin/api/endorsement");
@@ -113,7 +115,9 @@ describe("#7 admin endorsement (§7.2)", () => {
 			const id = ((await create.json()) as { solicitation_id: string }).solicitation_id;
 			expect(server.outbox().length).toBe(1);
 
-			const re = await server.adminFetch(`/admin/api/endorsement/${id}/resolicit`, { method: "POST" });
+			const re = await server.adminFetch(`/admin/api/endorsement/${id}/resolicit`, {
+				method: "POST",
+			});
 			expect(re.status).toBe(202);
 			expect(server.outbox().length).toBe(2);
 		});
@@ -124,14 +128,16 @@ describe("#7 admin endorsement (§7.2)", () => {
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify({
 					endorser_email: "bob@acme.com",
-					value: { summary: "great" },
+					value: { endorser_name: "Bob", summary: "great" },
 				}),
 			});
 			const id = ((await create.json()) as { solicitation_id: string }).solicitation_id;
 			const challenge = extractChallenge(server.outbox()[0]!.body)!;
 			await server.rawFetch(`/admin/api/endorsement/complete?challenge=${challenge}`);
 
-			const re = await server.adminFetch(`/admin/api/endorsement/${id}/resolicit`, { method: "POST" });
+			const re = await server.adminFetch(`/admin/api/endorsement/${id}/resolicit`, {
+				method: "POST",
+			});
 			expect(re.status).toBe(400);
 		});
 

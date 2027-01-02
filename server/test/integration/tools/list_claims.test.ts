@@ -1,7 +1,11 @@
 // §10.1.2 — list_claims: filters, pagination, no derived claims, visibility enforcement.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../../helpers/server.js";
-import { defaultClaims, permissionedEmploymentClaim, privateCompensationClaim } from "../../fixtures/claims.js";
+import {
+	defaultClaims,
+	permissionedEmploymentClaim,
+	privateCompensationClaim,
+} from "../../fixtures/claims.js";
+import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 function callList(server: TestServer, args: unknown = {}, token?: string) {
 	return server.request({

@@ -1,7 +1,7 @@
 // §7.2 — Endorser email verification yields an email_attested endorsement claim with a canonical payload_hash.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../../helpers/server.js";
 import { canonicalizeForHash } from "../../../src/verification/endorser.js";
+import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 describe("§7.2 endorser email verification", () => {
 	let server: TestServer;
