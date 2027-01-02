@@ -6,7 +6,9 @@ const sha = `sha256:${"a".repeat(64)}`;
 
 describe("§8.2 url evidence", () => {
 	it("accepts type + url + label", () => {
-		expect(() => parseEvidence({ type: "url", url: "https://github.com/alice/x", label: "Source" })).not.toThrow();
+		expect(() =>
+			parseEvidence({ type: "url", url: "https://github.com/alice/x", label: "Source" }),
+		).not.toThrow();
 	});
 	it("rejects non-https/http URL", () => {
 		// WHY: HTTPS is REQUIRED for tokenized endpoints (§9.5); for evidence we accept http but reject file://

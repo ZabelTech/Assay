@@ -1,7 +1,11 @@
 // §9.4 — Audit log is candidate-private; query_career also records sources consulted, not just returned.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../helpers/server.js";
-import { defaultClaims, permissionedEmploymentClaim, privateCompensationClaim } from "../fixtures/claims.js";
+import {
+	defaultClaims,
+	permissionedEmploymentClaim,
+	privateCompensationClaim,
+} from "../fixtures/claims.js";
+import { type TestServer, buildTestServer } from "../helpers/server.js";
 
 describe("§9.4 audit logging", () => {
 	let server: TestServer;
@@ -116,11 +120,14 @@ describe("§9.4 audit logging", () => {
 		expect(entry.token_id).toBe(token_id);
 	});
 
-	it("logs requests against permissioned claims even when no token was provided", async () => {
-		// Anonymous requests against permissioned data ALSO write audit entries so the candidate sees
-		// scraping attempts. The token_id is recorded as the special "anonymous" marker (empty/null).
-		await server.request({ method: "tools/call", params: { name: "list_claims", arguments: {} } });
-		const entries = server.audit.list();
-		expect(entries.length).toBeGreaterThanOrEqual(1);
+	it("writes no entry for a call without a token", async () => {
+		// WHY: such a caller receives public claims only, so there is no disclosure to record, and an
+		// entry per call would let anybody fill the disk.
+		const res = await server.request({
+			method: "tools/call",
+			params: { name: "list_claims", arguments: {} },
+		});
+		expect(res.body.result.claims.length).toBeGreaterThan(0);
+		expect(server.audit.list()).toEqual([]);
 	});
 });

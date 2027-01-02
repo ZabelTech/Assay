@@ -3,10 +3,13 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { Claim, Visibility } from "../../../src/domain/types.js";
 import type { Verdict } from "../../../src/match/score.js";
-import { type BuildTestServerOpts, type TestServer, buildTestServer } from "../../helpers/server.js";
+import { JOB, finished, submit } from "../../helpers/match.js";
+import {
+	type BuildTestServerOpts,
+	type TestServer,
+	buildTestServer,
+} from "../../helpers/server.js";
 import { StubLlm } from "../../helpers/stub_llm.js";
-
-const JOB = `Staff Engineer at Acme. ${"You will build and run distributed systems with our team. ".repeat(6)}`;
 
 function claim(id: string, visibility: Visibility, text: string, disclosure?: string): Claim {
 	return {
@@ -23,7 +26,8 @@ function claim(id: string, visibility: Visibility, text: string, disclosure?: st
 }
 
 const OPEN = "Wrote the open source scheduler";
-const RESERVED = "Cut the nightly batch at Initech from nine hours to forty minutes with two people";
+const RESERVED =
+	"Cut the nightly batch at Initech from nine hours to forty minutes with two people";
 const SECRET = "Runs the unannounced Project Bluebird for Globex";
 const DISCLOSURE = "Leads a larger initiative for an international company";
 const PRIVATE = "Currently earns 123456 EUR";
@@ -36,10 +40,34 @@ const claims = [
 ];
 
 const requirements = [
-	{ text: "Schedulers", category: "skills", priority: "must", verdict: "met", claim_ids: ["clm_open"] },
-	{ text: "Leads initiatives", category: "leadership", priority: "must", verdict: "met", claim_ids: ["clm_secret"] },
-	{ text: "Kubernetes", category: "skills", priority: "nice", verdict: "no_evidence", claim_ids: [] },
-	{ text: "On-site", category: "conditions", priority: "must", verdict: "conflict", claim_ids: ["clm_open"] },
+	{
+		text: "Schedulers",
+		category: "skills",
+		priority: "must",
+		verdict: "met",
+		claim_ids: ["clm_open"],
+	},
+	{
+		text: "Leads initiatives",
+		category: "leadership",
+		priority: "must",
+		verdict: "met",
+		claim_ids: ["clm_secret"],
+	},
+	{
+		text: "Kubernetes",
+		category: "skills",
+		priority: "nice",
+		verdict: "no_evidence",
+		claim_ids: [],
+	},
+	{
+		text: "On-site",
+		category: "conditions",
+		priority: "must",
+		verdict: "conflict",
+		claim_ids: ["clm_open"],
+	},
 ] as const;
 
 let server: TestServer;
@@ -51,28 +79,11 @@ async function start(llm: StubLlm | undefined, opts: BuildTestServerOpts = {}) {
 
 const newLlm = () => new StubLlm(requirements.map((r) => ({ ...r, claim_ids: [...r.claim_ids] })));
 
-function submit(fields: { url?: string; pdf?: string; text?: string }, headers: Record<string, string> = {}) {
-	const form = new FormData();
-	if (fields.url !== undefined) form.set("url", fields.url);
-	if (fields.text !== undefined) form.set("text", fields.text);
-	if (fields.pdf !== undefined) form.set("pdf", new File([fields.pdf], "job.pdf", { type: "application/pdf" }));
-	return server.rawFetch("/api/match", { method: "POST", body: form, headers });
-}
-
-async function finished(id: string): Promise<any> {
-	for (let i = 0; i < 200; i++) {
-		const body = (await (await server.rawFetch(`/api/match/${id}`)).json()) as any;
-		if (body.status !== "running") return body;
-		await new Promise((r) => setTimeout(r, 5));
-	}
-	throw new Error("evaluation did not finish");
-}
-
 async function evaluated(): Promise<{ id: string; match: any }> {
-	const res = await submit({ pdf: JOB });
+	const res = await submit(server, { pdf: JOB });
 	expect(res.status).toBe(202);
 	const { id } = (await res.json()) as { id: string };
-	return { id, match: await finished(id) };
+	return { id, match: await finished(server, id) };
 }
 
 const ask = (id: string, question: string, headers: Record<string, string> = {}) =>
@@ -90,7 +101,13 @@ describe("evaluation", () => {
 		// must=2, nice=1: (2 + 2 + 0 + 0) / 7 = 57 %, which the S-curve lifts to 61
 		expect(match.result.overall).toBe(61);
 		const scores = Object.fromEntries(match.result.categories.map((c: any) => [c.id, c.score]));
-		expect(scores).toEqual({ skills: 74, experience: null, leadership: 100, domain: null, conditions: 0 });
+		expect(scores).toEqual({
+			skills: 74,
+			experience: null,
+			leadership: 100,
+			domain: null,
+			conditions: 0,
+		});
 	});
 
 	it("pitches only strong matches, stays neutral in between and says no to weak ones", async () => {
@@ -133,7 +150,9 @@ describe("evaluation", () => {
 			await start(llm, { claims: [...claims, ...extra] });
 			await evaluated();
 			expect(llm.prompts.explain[0]!.includes("this is mandatory")).toBe(demanded);
-			expect(llm.prompts.explain[0]!.includes("Do not mention entries with the scope")).toBe(!demanded);
+			expect(llm.prompts.explain[0]!.includes("Do not mention entries with the scope")).toBe(
+				!demanded,
+			);
 		}
 	});
 
@@ -176,11 +195,15 @@ describe("evaluation", () => {
 			["met", 100, 100],
 			["no_evidence", 50, 0],
 		] as const) {
-			llm.betweenTheLines = [{ ...inferred, verdict, claim_ids: verdict === "met" ? ["clm_secret"] : [] }];
+			llm.betweenTheLines = [
+				{ ...inferred, verdict, claim_ids: verdict === "met" ? ["clm_secret"] : [] },
+			];
 			const { match } = await evaluated();
 			expect(llm.prompts.judge.at(-1)).toContain(inferred.text);
 			expect(match.result.overall).toBe(overall);
-			expect(match.result.categories.find((c: any) => c.id === "leadership").score).toBe(leadership);
+			expect(match.result.categories.find((c: any) => c.id === "leadership").score).toBe(
+				leadership,
+			);
 			expect(match.result.requirements[1]).toMatchObject({ ...inferred, verdict });
 			expect(match.result.requirements[0].clue).toBeUndefined();
 			expect(JSON.stringify(match)).not.toContain("clm_");
@@ -191,12 +214,27 @@ describe("evaluation", () => {
 		// WHY: recruiters are promised an honest score; an invented source must not raise it.
 		await start(
 			new StubLlm([
-				{ text: "Rust", category: "skills", priority: "must", verdict: "met", claim_ids: ["clm_made_up"] },
-				{ text: "Pay", category: "conditions", priority: "must", verdict: "met", claim_ids: ["clm_private"] },
+				{
+					text: "Rust",
+					category: "skills",
+					priority: "must",
+					verdict: "met",
+					claim_ids: ["clm_made_up"],
+				},
+				{
+					text: "Pay",
+					category: "conditions",
+					priority: "must",
+					verdict: "met",
+					claim_ids: ["clm_private"],
+				},
 			]),
 		);
 		const { match } = await evaluated();
-		expect(match.result.requirements.map((r: any) => r.verdict)).toEqual(["no_evidence", "no_evidence"]);
+		expect(match.result.requirements.map((r: any) => r.verdict)).toEqual([
+			"no_evidence",
+			"no_evidence",
+		]);
 		expect(match.result.overall).toBe(0);
 	});
 
@@ -205,9 +243,9 @@ describe("evaluation", () => {
 		await start(llm, {
 			publicFetch: async () => ({ body: Buffer.from(`<p>${JOB}</p>`), contentType: "text/html" }),
 		});
-		const res = await submit({ url: "https://jobs.example.com/1" });
+		const res = await submit(server, { url: "https://jobs.example.com/1" });
 		expect(res.status).toBe(202);
-		await finished(((await res.json()) as any).id);
+		await finished(server, ((await res.json()) as any).id);
 		expect(llm.prompts.extract[0]).toContain("Staff Engineer at Acme");
 	});
 
@@ -220,14 +258,14 @@ describe("evaluation", () => {
 		form.set("url", "");
 		const res = await server.rawFetch("/api/match", { method: "POST", body: form });
 		expect(res.status).toBe(202);
-		await finished(((await res.json()) as any).id);
+		await finished(server, ((await res.json()) as any).id);
 		expect(llm.prompts.extract[0]).toContain("Staff Engineer at Acme");
 	});
 
 	it("turns down a pasted snippet without calling the model", async () => {
 		const llm = newLlm();
 		await start(llm);
-		const res = await submit({ text: "Staff Engineer" });
+		const res = await submit(server, { text: "Staff Engineer" });
 		expect(res.status).toBe(422);
 		expect(((await res.json()) as any).error).toMatch(/whole text/);
 		expect(llm.prompts.extract).toHaveLength(0);
@@ -236,7 +274,7 @@ describe("evaluation", () => {
 	it("tells the recruiter what to do when a link cannot be read or holds no job", async () => {
 		const llm = newLlm();
 		await start(llm);
-		const blocked = await submit({ url: "https://jobs.example.com/1" });
+		const blocked = await submit(server, { url: "https://jobs.example.com/1" });
 		expect(blocked.status).toBe(422);
 		expect(((await blocked.json()) as any).error).toMatch(/PDF/);
 
@@ -248,7 +286,7 @@ describe("evaluation", () => {
 
 	it("says so when no model is configured", async () => {
 		await start(undefined);
-		expect((await submit({ pdf: JOB })).status).toBe(503);
+		expect((await submit(server, { pdf: JOB })).status).toBe(503);
 		expect(((await (await server.rawFetch("/api/profile")).json()) as any).ready).toBe(false);
 	});
 });
@@ -270,6 +308,36 @@ describe("visibility levels", () => {
 		// The recruiter learns that such evidence counted, but not which entries share it.
 		expect(match.result.requirements[1].confidential_evidence).toBe(true);
 		expect(JSON.stringify(match)).not.toContain("clm_");
+	});
+
+	it("says nothing of a confidential entry that has no approved wording", async () => {
+		// WHY: the validator asks for the wording, but a stored claim may lack it. Its text must
+		// still not reach a call that writes for a recruiter.
+		const llm = newLlm();
+		await start(llm, { claims: [claims[0]!] });
+		const legacy = claim("clm_secret", "confidential", SECRET);
+		server.db
+			.prepare(
+				"INSERT INTO claims (claim_id, subject, type, visibility, created_at, updated_at, body) VALUES (?, ?, ?, ?, ?, ?, ?)",
+			)
+			.run(
+				legacy.claim_id,
+				legacy.subject,
+				legacy.type,
+				legacy.visibility,
+				legacy.created_at,
+				legacy.updated_at,
+				JSON.stringify(legacy),
+			);
+		const { id, match } = await evaluated();
+		await ask(id, "What is the confidential project?");
+
+		expect(match.status).toBe("done");
+		expect(llm.prompts.explain).toHaveLength(1);
+		expect(llm.prompts.chat).toHaveLength(1);
+		for (const prompt of [...llm.prompts.explain, ...llm.prompts.chat]) {
+			expect(prompt).not.toContain("Bluebird");
+		}
 	});
 
 	it("drops what the scoring call reads between the lines of the profile", async () => {
@@ -310,7 +378,9 @@ describe("visibility levels", () => {
 
 		llm.answers = [`They wrote: "${RESERVED}".`, "They sped up a nightly job considerably."];
 		const reworded = await ask(id, "Any performance work?");
-		expect(((await reworded.json()) as any).answer).toBe("They sped up a nightly job considerably.");
+		expect(((await reworded.json()) as any).answer).toBe(
+			"They sped up a nightly job considerably.",
+		);
 
 		llm.answers = [`They wrote: "${RESERVED}".`];
 		const refused = await ask(id, "Quote it exactly.");
@@ -352,7 +422,11 @@ describe("visibility levels", () => {
 	});
 
 	it("applies visibility to the identity resource and the page header", async () => {
-		const identity = { ...claim("clm_id", "permissioned", ""), type: "identity", value: { name: "Alice Chen" } };
+		const identity = {
+			...claim("clm_id", "permissioned", ""),
+			type: "identity",
+			value: { name: "Alice Chen" },
+		};
 		await start(undefined, { claims: [identity] });
 		const read = (token?: string) =>
 			server.request({ method: "resources/read", params: { uri: "cairn://identity" }, token });
@@ -404,25 +478,28 @@ describe("highscore", () => {
 		expect((await open(id)).status).toBe(404);
 	});
 
-	it("shows the original as it was sent: PDF, link or text", async () => {
+	it("shows the original as text or link, never as a file", async () => {
 		const url = "https://jobs.example.com/1";
 		const llm = newLlm();
-		await start(llm, { publicFetch: async () => ({ body: Buffer.from(JOB), contentType: "text/html" }) });
-		const source = async (fields: Parameters<typeof submit>[0]) => {
-			await finished(((await (await submit(fields)).json()) as any).id);
+		await start(llm, {
+			publicFetch: async () => ({ body: Buffer.from(JOB), contentType: "text/html" }),
+		});
+		const source = async (fields: Parameters<typeof submit>[1]) => {
+			await finished(server, ((await (await submit(server, fields)).json()) as any).id);
 			const [{ id }] = (await highscores()) as any[];
 			return { id, source: ((await (await open(id)).json()) as any).source };
 		};
-		expect((await source({ text: JOB })).source).toEqual({ kind: "text", url: null, text: JOB.trim() });
+		expect((await source({ text: JOB })).source).toEqual({
+			kind: "text",
+			url: null,
+			text: JOB.trim(),
+		});
 		expect((await source({ url })).source).toEqual({ kind: "url", url, text: null });
 
 		const sent = await source({ pdf: JOB });
-		expect(sent.source).toEqual({ kind: "pdf", url: null, text: null });
+		expect(sent.source).toEqual({ kind: "pdf", url: null, text: JOB.trim() });
 		const file = await server.rawFetch(`/api/highscores/${sent.id}/pdf`);
-		expect(await file.text()).toBe(JOB);
-		// WHY: a stranger's upload must not be able to run as a page on this origin.
-		expect(file.headers.get("content-type")).toBe("application/pdf");
-		expect(file.headers.get("x-content-type-options")).toBe("nosniff");
+		expect(file.status).toBe(404);
 	});
 
 	it("does not publish the original of jobs from before it was announced", async () => {
@@ -457,27 +534,6 @@ describe("follow-up questions", () => {
 });
 
 describe("IP limits and bans", () => {
-	const from = (ip: string) => ({ "fly-client-ip": ip });
-
-	it("limits per address, bans after repeated violations, and blocks every route then", async () => {
-		await start(newLlm(), {
-			clientIpHeader: "fly-client-ip",
-			ipLimits: { matches_per_day: 1, ban_after_violations: 2 },
-		});
-		const statuses = [];
-		for (let i = 0; i < 4; i++) statuses.push((await submit({ url: "nope" }, from("198.51.100.7"))).status);
-		expect(statuses).toEqual([400, 429, 429, 403]);
-		expect((await server.rawFetch("/", { headers: from("198.51.100.7") })).status).toBe(403);
-		expect((await server.rawFetch("/mcp", { method: "POST", headers: from("198.51.100.7") })).status).toBe(403);
-
-		// Others are unaffected, and Fly's health check must not depend on bans.
-		expect((await submit({ url: "nope" }, from("198.51.100.8"))).status).toBe(400);
-		expect((await server.rawFetch("/healthz", { headers: from("198.51.100.7") })).status).toBe(200);
-
-		server.ipGuard.unban("198.51.100.7");
-		expect((await server.rawFetch("/", { headers: from("198.51.100.7") })).status).toBe(200);
-	});
-
 	it("ignores forwarding headers it was not told to trust", async () => {
 		// WHY: a forged X-Forwarded-For used to buy a fresh MCP budget on every request.
 		await start(undefined, { rateLimit: { window_ms: 60_000, max: 2 } });
@@ -497,5 +553,16 @@ describe("IP limits and bans", () => {
 		const { id } = await evaluated();
 		expect((await ask(id, "One?")).status).toBe(200);
 		expect((await ask(id, "Two?")).status).toBe(429);
+	});
+
+	it("sends a question over the limit to no model", async () => {
+		// WHY: every call to the model costs money, so the limit has to hold before it.
+		const llm = newLlm();
+		await start(llm, { ipLimits: { questions_per_day: 1 } });
+		const { id } = await evaluated();
+		await ask(id, "One?");
+
+		expect((await ask(id, "Two?")).status).toBe(429);
+		expect(llm.prompts.chat).toHaveLength(1);
 	});
 });

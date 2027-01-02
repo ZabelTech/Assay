@@ -76,7 +76,12 @@ export interface CustomEvidence {
 	[key: string]: unknown;
 }
 
-export type Evidence = UrlEvidence | DocumentEvidence | ImageEvidence | ScreenshotEvidence | CustomEvidence;
+export type Evidence =
+	| UrlEvidence
+	| DocumentEvidence
+	| ImageEvidence
+	| ScreenshotEvidence
+	| CustomEvidence;
 
 export interface Claim {
 	claim_id: string;
@@ -86,7 +91,7 @@ export interface Claim {
 	evidence?: Evidence[];
 	attestation: Attestation;
 	visibility: Visibility;
-	// Candidate-approved vague paraphrase. Required for `confidential`, meaningless otherwise.
+	// Candidate-approved vague paraphrase. Required for `confidential`, optional for `permissioned`.
 	disclosure?: string;
 	created_at: string;
 	updated_at: string;

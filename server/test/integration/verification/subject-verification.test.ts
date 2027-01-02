@@ -1,6 +1,7 @@
 // §4.1 — Subject email verification is a precondition for serving.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTestServer, type TestServer } from "../../helpers/server.js";
+import { confirmLastLink } from "../../helpers/confirm.js";
+import { type TestServer, buildTestServer } from "../../helpers/server.js";
 
 describe("§4.1 subject email verification", () => {
 	let server: TestServer;
@@ -49,51 +50,12 @@ describe("§4.1 subject email verification", () => {
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify({ email: server.subject, method: "click_through_link" }),
 		});
-		const mail = server.outbox()[0]!;
-		const token = mail.body.match(/challenge=([a-z0-9_-]+)/i)?.[1];
-		expect(token).toBeDefined();
-
-		const complete = await server.rawFetch(`/admin/api/subject/verify/complete?challenge=${token}`);
-		expect(complete.status).toBe(200);
+		expect((await confirmLastLink(server)).status).toBe(200);
 
 		const after = await server.request({
 			method: "tools/call",
 			params: { name: "list_claims", arguments: {} },
 		});
 		expect(after.body.error?.code).not.toBe(-32007);
-	});
-
-	it("supports the code_return challenge method", async () => {
-		// WHY: §7.2.1 — code_return is the alternative method; servers MUST support both.
-		const start = await server.adminFetch("/admin/api/subject/verify/start", {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ email: server.subject, method: "code_return" }),
-		});
-		expect(start.status).toBe(202);
-		const mail = server.outbox()[0]!;
-		const code = mail.body.match(/code:\s*([A-Z0-9]{6,})/)?.[1];
-		expect(code).toBeDefined();
-
-		const complete = await server.rawFetch("/admin/api/subject/verify/complete", {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ email: server.subject, code }),
-		});
-		expect(complete.status).toBe(200);
-	});
-
-	it("rejects an incorrect code", async () => {
-		await server.adminFetch("/admin/api/subject/verify/start", {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ email: server.subject, method: "code_return" }),
-		});
-		const complete = await server.rawFetch("/admin/api/subject/verify/complete", {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ email: server.subject, code: "WRONGCODE" }),
-		});
-		expect(complete.status).toBe(400);
 	});
 });

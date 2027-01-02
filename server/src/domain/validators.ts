@@ -1,13 +1,22 @@
 // Zod schemas mirroring the spec. Validation failures become -32008 malformed_input upstream.
 // Spec sections cited per schema.
 import { z } from "zod";
+import { parseEmail } from "./address.js";
 import type { Attestation, Career, Claim, Evidence } from "./types.js";
+import { wordRuns } from "./word_runs.js";
 
-// §4 — subject identifier MUST be an email.
-const emailZ = z
-	.string()
-	.min(3)
-	.refine((v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), { message: "must be an email address" });
+// §4 — subject identifier MUST be an email. Validates only: a stored subject keeps its spelling.
+const emailZ = z.string().refine(
+	(v) => {
+		try {
+			parseEmail(v);
+			return true;
+		} catch {
+			return false;
+		}
+	},
+	{ message: "must be an email address" },
+);
 
 // §5 — Cairn v0 context MUST be present.
 const CAIRN_V0_CONTEXT = "https://cairn.dev/schemas/v0";
@@ -20,27 +29,33 @@ const sha256Z = z.string().regex(/^sha256:[0-9a-f]{64}$/);
 // created_at/updated_at, attestation verified_at/derived_at, evidence
 // uploaded_at). Partial-date fields (employment.start_date, project.started_at,
 // etc.) stay as plain strings — the spec lets them be year- or year-month-only.
-const isoDatetimeZ = z.string().datetime({ offset: true });
+const isoDatetimeZ = z.iso.datetime({ offset: true });
+
+// Claim timestamps are compared as text in storage. Use one UTC format.
+const toUtc = (input: string): string => new Date(input).toISOString();
+const utcDatetimeZ = isoDatetimeZ.transform(toUtc);
+const sinceZ = z.union([z.iso.date(), isoDatetimeZ]).transform(toUtc);
+
+export function parseSince(input: unknown): string {
+	return sinceZ.parse(input);
+}
+
+const httpUrlZ = z.url().refine((url) => /^https?:\/\//i.test(url), "URLs must be http(s)");
 
 const urlEvidenceZ = z.object({
 	type: z.literal("url"),
-	url: z
-		.string()
-		.url()
-		.refine((u) => /^https?:\/\//.test(u), { message: "url evidence must be http(s)" }),
+	url: httpUrlZ,
 	label: z.string().optional(),
 });
 
 const documentEvidenceZ = z.object({
 	type: z.literal("document"),
-	document_url: z.string().url(),
+	document_url: httpUrlZ,
 	content_hash: sha256Z,
 	media_type: z.string().min(1),
 	label: z.string().optional(),
 	uploaded_at: isoDatetimeZ,
-	extracted: z
-		.object({ method: z.string(), fields: z.record(z.string(), z.unknown()) })
-		.optional(),
+	extracted: z.object({ method: z.string(), fields: z.record(z.string(), z.unknown()) }).optional(),
 	redactions: z.array(z.string()).optional(),
 });
 
@@ -54,7 +69,7 @@ const imageCaptureZ = z
 
 const imageEvidenceZ = z.object({
 	type: z.literal("image"),
-	image_url: z.string().url(),
+	image_url: httpUrlZ,
 	content_hash: sha256Z,
 	media_type: z.string().min(1),
 	label: z.string().optional(),
@@ -64,7 +79,7 @@ const imageEvidenceZ = z.object({
 
 const screenshotEvidenceZ = z.object({
 	type: z.literal("screenshot"),
-	image_url: z.string().url(),
+	image_url: httpUrlZ,
 	content_hash: sha256Z,
 	media_type: z.string().min(1),
 	label: z.string().optional(),
@@ -77,9 +92,7 @@ const screenshotEvidenceZ = z.object({
 });
 
 // §8.1 — custom evidence via x: namespace.
-const customEvidenceZ = z
-	.object({ type: z.string().startsWith("x:") })
-	.passthrough();
+const customEvidenceZ = z.object({ type: z.string().startsWith("x:") }).passthrough();
 
 const evidenceZ: z.ZodType<Evidence> = z.union([
 	urlEvidenceZ,
@@ -175,7 +188,7 @@ const projectValueZ = z.object({
 const publicationValueZ = z.object({
 	title: z.string().min(1),
 	venue: z.string().optional(),
-	url: z.string().optional(),
+	url: httpUrlZ.optional(),
 	year: z.number().optional(),
 });
 
@@ -240,11 +253,9 @@ const narrativeValueZ = z.object({
 	scope: z.string().optional(),
 });
 
-// Exported as part of #15: ImportPipeline.validateOrFallback() uses this to
-// per-type-validate drafts before persisting and to fall back to a
-// `narrative` wrapper when the value text doesn't fit a structured type.
+// Returns the schema of the `value` of one claim type, or undefined for a type it does not know.
 export function getValueValidator(type: string): z.ZodTypeAny | undefined {
-	return KNOWN_TYPE_VALUE[type];
+	return Object.hasOwn(KNOWN_TYPE_VALUE, type) ? KNOWN_TYPE_VALUE[type] : undefined;
 }
 
 const KNOWN_TYPE_VALUE: Record<string, z.ZodTypeAny> = {
@@ -263,22 +274,44 @@ const KNOWN_TYPE_VALUE: Record<string, z.ZodTypeAny> = {
 };
 
 const visibilityZ = z.enum(["public", "permissioned", "confidential", "private"]);
+const DISCLOSURE_QUOTE_WORDS = 5;
 
-const claimEnvelopeZ = z.object({
-	claim_id: z.string().min(1),
-	subject: emailZ,
-	type: z.string().min(1),
-	value: z.record(z.string(), z.unknown()),
-	evidence: z.array(evidenceZ).optional(),
-	attestation: attestationZ,
-	visibility: visibilityZ,
-	disclosure: z.string().trim().min(1).optional(),
-	created_at: isoDatetimeZ,
-	updated_at: isoDatetimeZ,
-}).refine((c) => c.visibility !== "confidential" || c.disclosure !== undefined, {
-	message: "confidential claims need a disclosure: the vague wording that may be shared instead",
-	path: ["disclosure"],
-});
+const claimEnvelopeZ = z
+	.object({
+		claim_id: z.string().min(1),
+		subject: emailZ,
+		type: z.string().min(1),
+		value: z.record(z.string(), z.unknown()),
+		evidence: z.array(evidenceZ).optional(),
+		attestation: attestationZ,
+		visibility: visibilityZ,
+		disclosure: z.string().trim().min(1).optional(),
+		created_at: utcDatetimeZ,
+		updated_at: utcDatetimeZ,
+	})
+	.refine((c) => c.visibility !== "confidential" || c.disclosure !== undefined, {
+		message: "confidential claims need a disclosure: the vague wording that may be shared instead",
+		path: ["disclosure"],
+	})
+	.superRefine((claim, ctx) => {
+		if (claim.visibility !== "confidential" && claim.visibility !== "permissioned") return;
+		if (claim.disclosure === undefined) return;
+		const secret = wordRuns(claim.value, DISCLOSURE_QUOTE_WORDS);
+		const quoted = [...wordRuns(claim.disclosure, DISCLOSURE_QUOTE_WORDS)].find((run) =>
+			secret.has(run),
+		);
+		if (quoted) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["disclosure"],
+				message: `disclosure repeats the confidential text: "${quoted}"`,
+			});
+		}
+	})
+	.refine((claim) => claim.type !== "endorsement" || claim.attestation.level === "email_attested", {
+		message: "an endorsement must be email_attested",
+		path: ["attestation", "level"],
+	});
 
 export function parseAttestation(input: unknown): Attestation {
 	return attestationZ.parse(input);
@@ -291,13 +324,21 @@ export function parseEvidence(input: unknown): Evidence {
 export function parseClaim(input: unknown): Claim {
 	const envelope = claimEnvelopeZ.parse(input);
 	// Per-type value validation. Unknown types must be x:-namespaced (§6.3).
-	if (envelope.type in KNOWN_TYPE_VALUE) {
-		KNOWN_TYPE_VALUE[envelope.type]!.parse(envelope.value);
+	const schema = getValueValidator(envelope.type);
+	if (schema) {
+		const result = schema.safeParse(envelope.value);
+		if (!result.success) {
+			throw new z.ZodRealError(
+				result.error.issues.map((issue) => ({ ...issue, path: ["value", ...issue.path] })),
+			);
+		}
 	} else if (!envelope.type.startsWith("x:")) {
-		throw new z.ZodError([
+		// What parse() itself throws. A hand-built z.ZodError is not an instance of Error.
+		throw new z.ZodRealError([
 			{
 				code: "custom",
 				path: ["type"],
+				input: envelope.type,
 				message: `unknown claim type "${envelope.type}" — custom types must use x: prefix`,
 			},
 		]);
@@ -307,9 +348,9 @@ export function parseClaim(input: unknown): Claim {
 
 const careerZ = z
 	.object({
-		"@context": z
-			.array(z.string())
-			.refine((ctx) => ctx.includes(CAIRN_V0_CONTEXT), { message: "@context must include Cairn v0" }),
+		"@context": z.array(z.string()).refine((ctx) => ctx.includes(CAIRN_V0_CONTEXT), {
+			message: "@context must include Cairn v0",
+		}),
 		schema_version: z.literal("cairn/0.1"),
 		subject: emailZ,
 		updated_at: z.string().min(1),
@@ -321,21 +362,4 @@ export function parseCareer(input: unknown): Career {
 	const parsed = careerZ.parse(input);
 	const claims = parsed.claims.map(parseClaim);
 	return { ...parsed, claims } as Career;
-}
-
-// #7 handle validator (hosted deployments). RFC 1035 DNS label rules:
-// - 1..63 chars
-// - LDH set: ASCII letters, digits, hyphen
-// - No leading or trailing hyphen
-// Letters are lowercase by convention; we lowercase before validating so users can paste
-// mixed-case input.
-const DNS_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
-
-export function parseDnsLabel(input: unknown): string {
-	if (typeof input !== "string") throw new Error("handle must be a string");
-	const lower = input.toLowerCase();
-	if (!DNS_LABEL.test(lower)) {
-		throw new Error("handle must match RFC 1035 DNS label rules (a-z, 0-9, -; 1..63 chars; no leading/trailing hyphen)");
-	}
-	return lower;
 }
