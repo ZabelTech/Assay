@@ -173,6 +173,7 @@ describe("the endorsement link", () => {
 		server = await buildTestServer();
 		const res = await solicit(server);
 		const { solicitation_id } = (await res.json()) as { solicitation_id: string };
+		const firstMail = server.outbox()[0]?.body ?? "";
 		expect((await post(server, `/admin/api/endorsement/${solicitation_id}/resolicit`)).status).toBe(
 			202,
 		);
@@ -186,6 +187,12 @@ describe("the endorsement link", () => {
 			// WHY: the candidate can make the claim public alone, so the endorser must know it before the button.
 			expect(mail.body, `mail ${i + 1} says who may see it`).toContain(audience(server.subject));
 		}
+		const reminderLink = lastLink(server);
+		const form = await readForm(reminderLink, await open(server, reminderLink));
+		expect((await submit(server, form)).status).toBe(200);
+		const hash = attestationOf(endorsements(server)[0]).verification.payload_hash;
+		expect(firstMail.split("\n")).toContain(hash);
+		expect(mails[1]?.body.split("\n")).toContain(hash);
 	});
 
 	it("the endorser ticks the box to publish the local part; the default leaves it out", async () => {
@@ -629,6 +636,11 @@ describe("the endorsement link", () => {
 		});
 		expect(sent.status).toBe(202);
 		const body = server.outbox()[0]?.body ?? "";
+		const solicitationId = ((await sent.json()) as { solicitation_id: string }).solicitation_id;
+		expect((await post(server, `/admin/api/endorsement/${solicitationId}/resolicit`)).status).toBe(
+			202,
+		);
+		const reminderBody = server.outbox()[1]?.body ?? "";
 		const link = lastLink(server);
 		const form = await readForm(link, await open(server, link));
 		expect(body).toContain("x:score: null");
@@ -637,6 +649,9 @@ describe("the endorsement link", () => {
 
 		expect((await submit(server, form)).status).toBe(200);
 		const [claim] = endorsements(server);
+		const hash = attestationOf(claim).verification.payload_hash;
+		expect(body.split("\n")).toContain(hash);
+		expect(reminderBody.split("\n")).toContain(hash);
 		const text = '{"endorser_name":"Bob","summary":"Exact.","x:score":null}';
 		expect(serialise(claim?.value)).toBe(text);
 		expect(attestationOf(claim).verification.payload_hash).toBe(`sha256:${sha256(text)}`);

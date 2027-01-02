@@ -22,11 +22,11 @@ Talk to the candidate in their language. Write entries in English unless they pr
 
 ```bash
 mkdir -p data
-export DB_PATH=data/cairn.db SUBJECT=<the candidate's email>
+export DB_PATH=data/cairn.db SUBJECT='you@example.com'
 npm run -s cli -- claim list
 ```
 
-`claim list` prints one JSON claim per line. Use it to avoid duplicates and to spot entries that need an
+Replace `you@example.com` with the candidate's address. `claim list` prints one JSON claim per line. Use it to avoid duplicates and to spot entries that need an
 update. If `data/worklist.json` exists, an earlier session stopped midway: continue with its `pending` items.
 
 In a cloud session `data/` disappears with the container. Say so at the start, and before the session ends
@@ -62,7 +62,7 @@ Write `data/worklist.json`, an array of
 One entry per fact a recruiter could ask about. Prefer several small entries to one large one, because
 visibility is set per entry: a job title can be open while the project behind it is confidential.
 
-Types and their fields (required ones in bold):
+Standard types and their fields (§6.2). Required fields are in bold.
 
 | type | value |
 |---|---|
@@ -93,31 +93,35 @@ nothing else. Ask two things:
 | Say to the candidate | Stored as | Meaning |
 |---|---|---|
 | Visible | `public` | The agent shares it freely with recruiters. Also readable by anyone over MCP, unless the server sets `MCP_PUBLIC=false`. |
-| Permissioned | `permissioned` | The agent uses it, but only paraphrases it with reserve. |
-| Confidential | `confidential` | Counts towards the score. Recruiters only ever get a vague wording. |
+| Permissioned | `permissioned` | Counts towards the score. The recruiter page can use only the wording approved in `disclosure` if one is set. A reader token gives full access over MCP. |
+| Confidential | `confidential` | Counts towards the score. The recruiter page can use only the approved wording in `disclosure`. MCP readers have no access. |
+| Private | `private` | Kept for the candidate. Excluded from recruiter scoring and MCP. |
 
 Suggest *Visible* only for what is already published. Suggest *Confidential* for internals of employers and
 clients, and for anything a source marks as confidential. If the candidate wants such an entry visible, point
 out the marking once, then do as they say.
 
-**For a confidential entry, agree on the vague wording as well** and save it as `disclosure`. It is the only
-part recruiters can get, word for word. It must not name or hint at the client, product, figures or
-distinctive details. Test it: could a former colleague tell what is meant? Then it is still too precise. Show
-both texts side by side and ask for a yes. If even confirming a name would do harm, leave the name out of the
-entry itself: scoring rarely needs it, and a made-up job description could be used to test guesses. The CLI
-rejects a disclosure that repeats the entry, but only if five words in a row match, so do not rely on it.
+**Agree on the wording for a confidential entry** and save it as `disclosure`. You can also agree on
+wording for a permissioned entry. The recruiter page can use only that approved wording. Without
+a disclosure, a permissioned entry still counts towards the score and the page omits its text.
+Keep the disclosure free of names and hints about the client, product, figures, or distinctive
+details. If a former colleague could tell what it describes, make the wording less specific.
+Show both texts side by side and ask for a yes. If even confirming a name would do harm, leave
+the name out of the entry itself. Scoring rarely needs it, and a made-up job description could
+be used to test guesses. The server rejects a disclosure if 5 words in a row match the entry.
+Check the wording with the candidate even when the server accepts it.
 
 After "needs changes", show the new version and ask again. Then save at once and mark the item `added` or
 `rejected` in the worklist:
 
 ```bash
-npm run -s cli -- claim add - <<'JSON'
+DB_PATH=data/cairn.db npm run -s cli -- claim add - <<'JSON'
 { "type": "project", "visibility": "public", "value": { "name": "…", "summary": "…" } }
 JSON
 ```
 
 `claim update <id> -` takes the changed fields only (`value` is replaced as a whole), and
-`claim remove <id>` deletes.
+`claim remove <id>` deletes. The CLI names unexpected top-level keys and refuses the write.
 
 If the candidate wants to stop, stop. The worklist keeps the place.
 
@@ -139,6 +143,8 @@ answer worth keeping becomes an entry and goes through step 4.
 ## 6. Finish
 
 Report how many entries were added per visibility level, what was left out, and what is still pending. List
-all confidential entries with their disclosures for a last look. Offer to publish to the server; the commands
-are in README.md under "Deploying to Fly.io". Publishing puts visible entries on the open internet, so ask
-first.
+confidential and permissioned entries with their disclosures for a last look. Offer to publish by
+following [Deploying to Fly.io](../../../README.md#deploying-to-flyio). That flow uses `claim export`
+and `claim import`, which transfer the full list of claims. Publishing puts visible entries on the open
+internet, so ask first. Offer to delete `data/worklist.json` at the end, especially if it contains
+rejected or confidential drafts. Delete it only with the candidate’s approval.

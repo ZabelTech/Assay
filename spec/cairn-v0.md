@@ -2,7 +2,7 @@
 
 **Status:** Draft. This document is a request for comments, not a frozen specification. Breaking changes are expected before v0.1. The goal of publishing it now is to make the design soft and visible while it can still be shaped by the engineers who will use it.
 
-**Last updated:** 2026-05-11
+**Last updated:** 2027-01-02
 
 **Editor:** ZabelTech
 
@@ -31,19 +31,23 @@ v0 deliberately ships with a minimal trust surface:
 
 The v0 trust model is intentionally honest about its strength: email-attested endorsements are the strongest signal the protocol provides, and everything else is the candidate's word with structured supporting evidence for inspection. Stronger trust mechanisms are deferred to v0.1 so v0 can ship with a small implementation surface and so the design of the cryptographic mechanisms can be informed by what real querying agents need from the cold-query layer.
 
+The reference server's recruiter page is outside the Cairn protocol and reads the server's own claim store.
+
 ## 2. Conformance
 
 The keywords MUST, MUST NOT, REQUIRED, SHALL, SHALL NOT, SHOULD, SHOULD NOT, RECOMMENDED, MAY, and OPTIONAL are to be interpreted as described in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) and [RFC 8174](https://www.rfc-editor.org/rfc/rfc8174).
 
-A *conforming server* MUST implement all tools and resources marked REQUIRED in §10. A conforming server MUST accept and serve career objects that validate against the schema in §5–§9. A conforming server SHOULD implement all tools and resources marked RECOMMENDED.
+A *conforming server* MUST implement all tools and resources marked REQUIRED in §10. It MUST serve claims that conform to §6–§9 and SHOULD implement the tools and resources marked RECOMMENDED in §10. An endpoint MAY require a valid token for every request (§9).
 
-A *conforming client* MUST be able to consume any career object that validates against this specification. A conforming client SHOULD respect the visibility metadata defined in §9 when displaying or forwarding claims.
+A *conforming client* MUST be able to consume the claims served by a conforming server. It SHOULD respect the visibility metadata in §9 when displaying or forwarding claims.
+
+The career object in §5 is a document format. Cairn v0 tools and resources exchange claims without serving that document. An implementation MAY export it separately.
 
 ## 3. Terminology
 
-**Subject** — the person a career object describes. Identified by an email address (§4).
+**Subject** — the person the claims describe. Identified by an email address (§4).
 
-**Career object** — the top-level document served by a Cairn endpoint. Contains a collection of claims about the subject. Defined in §5.
+**Career object** — an export document containing a collection of claims about the subject. Defined in §5.
 
 **Claim** — an atomic assertion about the subject, with attached metadata describing how it is attested and what evidence supports it. Defined in §6.
 
@@ -51,7 +55,7 @@ A *conforming client* MUST be able to consume any career object that validates a
 
 **Evidence** — links and references attached to a claim that allow third parties to inspect the underlying material. Defined in §8.
 
-**Endpoint** — the URL at which a Cairn server is reachable. Speaks MCP over HTTP (or other MCP-supported transports).
+**Endpoint** — the URL at which a Cairn server is reachable. Speaks MCP over HTTP.
 
 **Endorser** — an individual whose control of an email address has been verified, used as the basis for `email_attested` claims (§7.2).
 
@@ -59,31 +63,33 @@ A *conforming client* MUST be able to consume any career object that validates a
 
 ## 4. Identity
 
-The subject of a career object is identified by an **email address**. The candidate's email address is their canonical identity within the protocol; the endpoint URL is where the data is hosted but is not the identity.
+The subject of a claim is identified by an **email address**. The candidate's email address is their canonical identity within the protocol; the endpoint URL is where the data is hosted but is not the identity.
 
 This separation matters for portability. A candidate who moves between hosts brings their email-as-identity with them. Email-attested endorsements (§7.2) are bound to the subject's email rather than the endpoint URL, so they remain valid across host changes without re-solicitation.
 
 ### 4.1 Subject email verification
 
-A server MUST verify the subject's control of their email address before serving any career object for that subject. The verification flow follows the same email-challenge pattern used for endorser verification (§7.2): the server sends a challenge to the address and the candidate responds. Subject verification MUST use one of the challenge methods defined in §7.2.1 (`click_through_link` or `code_return`); the verification record SHOULD be stored in the same shape as the endorser `verification` object (§7.2), with the subject's email taking the place of the endorser's.
+Before serving claims about the subject, a server MUST verify the subject's address. This applies to both tool results and the identity resource, whether the caller presents a token or uses an open endpoint. Discovery and the schema and server information resources can be available before verification, subject to the endpoint's access policy.
 
-Servers MUST NOT serve a career object whose subject has not completed verification, over either the public or any tokenized endpoint. There is no "unverified subject" state in v0; verification is a precondition for operating a Cairn endpoint with a given subject email.
+The standard email verification method is `click_through_link` (§7.2.1). A self-hosted operator MAY assert the subject's address as an implementation-specific verification method. The reference server uses the label `x:manual_cli` for `cairn subject verify`. This method records the operator's assertion without sending a challenge.
 
-The subject verification record is stored alongside the subject and made available to the candidate through the hosting interface. The record is not exposed through the protocol — querying agents trust that the server is meeting this requirement on the basis of `server_info` and out-of-band assurances about the operator (§4.3).
+The server stores the subject's verification record locally and can make it available to the candidate through the hosting interface. Querying agents rely on the operator's assurance for subject verification.
 
 ### 4.2 Endorser identity
 
-Endorsers are also identified by email address. The same challenge-response flow used for subject verification is used to verify endorser identity at the time of endorsement creation (§7.2).
+Endorsers are also identified by email address. The server verifies control of the endorser's address through an email challenge when creating the endorsement (§7.2).
 
 ### 4.3 Operator identity
 
 Servers identify their operator by a URL (typically the operator's privacy policy or homepage) and an optional contact email. There is no cryptographic binding between the operator and the data they host; agents that need stronger operator identity assurance are dependent on the v0.1 mechanisms outlined in §15.
 
-Several fields elsewhere in the protocol identify the operating server by URL: `server_info.operator.url` (§10.3.1), `attestation.derived_by` on derived claims (§7.3), and `attestation.verification.verifier_url` on email-attested claims (§7.2). All three refer to the **same canonical operator URL** — the hosting provider's URL for hosted servers (e.g. `https://assay.bot`), the candidate's endpoint host for self-hosted servers (e.g. `https://alice.career`). These URLs are stable server identifiers and MUST NOT vary across requests from the same server.
+The current operator URL appears as `server_info.operator.url` (§10.3.1) and as `attestation.derived_by` on claims it derives (§7.3). When the operator verifies an endorsement, that URL is recorded as `attestation.verification.verifier_url` (§7.2). Hosted servers can identify the hosting provider (e.g. `https://host.example.org`). Self-hosted servers can identify the candidate's host (e.g. `https://alice.example.org`). The configured operator URL MUST be independent of the request URL. A previously issued endorsement retains the verifier URL recorded at issuance.
 
 ## 5. The Career Object
 
-A career object is the root document served by a Cairn endpoint. It has the following shape:
+A career object collects claims about a single subject. The reference server's `cairn career export` command writes the object for a verified subject. It includes public claims by default and adds permissioned claims when requested with `--level permissioned`. The export omits private claims and claims with the reference server's local `confidential` visibility (§9). An exported permissioned document can be read by anyone who obtains the file, independently of token expiry or revocation.
+
+For backup and restore, `cairn claim export` writes a JSON list of claims and `cairn claim import` reads that list. The list can contain claims at any stored visibility level.
 
 ```json
 {
@@ -95,25 +101,47 @@ A career object is the root document served by a Cairn endpoint. It has the foll
   "subject": "alice@example.com",
   "updated_at": "2026-05-10T14:32:00Z",
   "claims": [
-    { ... },
-    { ... }
+    {
+      "claim_id": "clm_project_example",
+      "subject": "alice@example.com",
+      "type": "project",
+      "value": {
+        "name": "Field Notes",
+        "summary": "An app for field researchers."
+      },
+      "evidence": [
+        {
+          "type": "url",
+          "url": "https://code.example.org/alice/field-notes",
+          "label": "Source repository"
+        }
+      ],
+      "attestation": {
+        "level": "self_attested"
+      },
+      "visibility": "public",
+      "created_at": "2024-09-02T10:14:00Z",
+      "updated_at": "2026-05-10T14:32:00Z"
+    }
   ]
 }
 ```
 
 |Field           |Type              |Required|Description                                                                  |
 |----------------|------------------|--------|-----------------------------------------------------------------------------|
-|`@context`      |array of strings  |REQUIRED|JSON-LD contexts. MUST include the Cairn v0 context.                         |
+|`@context`      |array of strings  |REQUIRED|Informative JSON-LD context identifiers.                                      |
 |`schema_version`|string            |REQUIRED|The Cairn schema version this object conforms to.                            |
-|`subject`       |string (email)    |REQUIRED|The email address identifying the subject. Verification per §4.1 is a precondition for serving.|
-|`updated_at`    |ISO-8601 timestamp|REQUIRED|Last modification time of the career object.                                 |
-|`claims`        |array of Claim    |REQUIRED|The claims that make up the career. May be empty.                            |
+|`subject`       |string (email)    |REQUIRED|The email address identifying the subject.|
+|`updated_at`    |ISO-8601 timestamp|REQUIRED|Latest update of the included claims. For an empty reference-server export, the export time. |
+|`claims`        |array of Claim    |REQUIRED|The exported claims. The array may be empty.                                |
+
+The reference server includes the Cairn context IRI `https://cairn.dev/schemas/v0` as an identifier. The JSON-LD context is informative in v0. Claim validation uses §6–§9 and requires no network fetch of the IRI.
 
 The career object MAY contain additional implementation-specific fields. Conforming clients MUST ignore unrecognized top-level fields.
 
 ## 6. Claims
 
-A claim is the atomic unit of the protocol. The career object is a collection of claims; everything queryable about a person is expressed as one.
+A claim is the atomic unit of the protocol. An exported career object can contain a collection of claims about the subject.
 
 ### 6.1 Common claim fields
 
@@ -121,37 +149,58 @@ Every claim, regardless of type, has the following common shape:
 
 ```json
 {
-  "claim_id": "clm_8f2a4c7d...",
+  "claim_id": "clm_project_example",
   "subject": "alice@example.com",
-  "type": "employment",
-  "value": { ... },
-  "evidence": [ ... ],
-  "attestation": { ... },
+  "type": "project",
+  "value": {
+    "name": "Field Notes",
+    "summary": "An app for field researchers."
+  },
+  "evidence": [
+    {
+      "type": "url",
+      "url": "https://code.example.org/alice/field-notes",
+      "label": "Source repository"
+    }
+  ],
+  "attestation": {
+    "level": "self_attested"
+  },
   "visibility": "public",
   "created_at": "2024-09-02T10:14:00Z",
-  "updated_at": "2024-09-02T10:14:00Z"
+  "updated_at": "2026-05-10T14:32:00Z"
 }
 ```
 
 |Field        |Type              |Required|Description                                                       |
 |-------------|------------------|--------|------------------------------------------------------------------|
 |`claim_id`   |string            |REQUIRED|Stable, unique identifier for this claim within the career object.|
-|`subject`    |string (email)    |REQUIRED|Always equal to the career object's subject.                      |
+|`subject`    |string (email)    |REQUIRED|The address of the subject this claim describes (§4).                      |
 |`type`       |string            |REQUIRED|One of the standard types in §6.2 or a custom type per §6.3.      |
 |`value`      |object            |REQUIRED|The claim's payload. Shape depends on `type`.                     |
 |`evidence`   |array             |OPTIONAL|Links to underlying material. See §8.                             |
 |`attestation`|object            |REQUIRED|Trust metadata. See §7.                                           |
-|`visibility` |enum              |REQUIRED|`public`, `permissioned`, or `private`. See §9.                   |
-|`created_at` |ISO-8601 timestamp|REQUIRED|When the claim was first added to the career object.              |
+|`visibility` |enum              |REQUIRED|One of the protocol values in §9. A server can also store local values.                   |
+|`created_at` |ISO-8601 timestamp|REQUIRED|When the claim was created.              |
 |`updated_at` |ISO-8601 timestamp|REQUIRED|When the claim was last modified.                                 |
+
+The reference server normalizes claim envelope timestamps to UTC on write. Date strings inside `value` follow the relevant type's table in §6.2.
 
 ### 6.2 Standard claim types
 
-The v0 standard types are:
+The tables describe the top-level fields of each claim's `value`. The examples show the type and its payload. A full claim also includes the envelope fields in §6.1.
 
 #### `identity`
 
 Basic information about the subject. A career object SHOULD contain exactly one `identity` claim.
+
+|Field|Type|Required|Description|
+|-----|----|--------|-----------|
+|`name`|nonempty string|REQUIRED|The subject's display name.|
+|`pronouns`|string|OPTIONAL|The subject's pronouns.|
+|`headline`|string|OPTIONAL|Short description of the subject's work.|
+|`location`|object|OPTIONAL|May include `city` and `country`, both strings.|
+|`handles`|object|OPTIONAL|Names of services or contact channels mapped to string handles.|
 
 ```json
 {
@@ -163,7 +212,7 @@ Basic information about the subject. A career object SHOULD contain exactly one 
     "location": { "city": "Berlin", "country": "DE" },
     "handles": {
       "github": "alicechen",
-      "website": "https://alice.career",
+      "website": "https://alice.example.org",
       "email": "alice@example.com",
       "linkedin": "alicechen-eng"
     }
@@ -177,11 +226,20 @@ The `handles.email` SHOULD match the career object's `subject` value. Recruiters
 
 A position at an organization.
 
+|Field|Type|Required|Description|
+|-----|----|--------|-----------|
+|`employer`|nonempty string|REQUIRED|Name of the organization.|
+|`title`|nonempty string|REQUIRED|Position or title.|
+|`start_date`|nonempty string|REQUIRED|Start date as free text, including a year or year-month.|
+|`end_date`|string or null|OPTIONAL|End date as free text, including a year or year-month. Required as a nonempty string for `ended`. For `current`, it must be absent or null. For `undisclosed`, it may be absent, null, or a string.|
+|`status`|enum|REQUIRED|`current`, `ended`, or `undisclosed`.|
+|`summary`|string|OPTIONAL|Description of the work.|
+
 ```json
 {
   "type": "employment",
   "value": {
-    "employer": "Stripe",
+    "employer": "Example Payments",
     "title": "Senior Software Engineer",
     "start_date": "2021-03-01",
     "end_date": "2024-08-15",
@@ -191,17 +249,24 @@ A position at an organization.
 }
 ```
 
-`value.status` MUST be one of `current`, `ended`, or `undisclosed`. When `status` is `current`, `end_date` MUST be null. When `status` is `ended`, `end_date` MUST be set. When `status` is `undisclosed`, `end_date` MAY be null and the candidate is signaling that the end date is deliberately withheld; agents SHOULD distinguish this from a current position.
+An `undisclosed` status signals that the subject has withheld the status of the position. A client SHOULD distinguish it from `current`.
 
 #### `education`
 
 A program at an institution.
 
+|Field|Type|Required|Description|
+|-----|----|--------|-----------|
+|`institution`|nonempty string|REQUIRED|Name of the institution.|
+|`program`|nonempty string|REQUIRED|Program or course of study.|
+|`start_date`|nonempty string|REQUIRED|Start date as free text, including a year or year-month.|
+|`end_date`|string or null|OPTIONAL|End date as free text, including a year or year-month.|
+
 ```json
 {
   "type": "education",
   "value": {
-    "institution": "TU Berlin",
+    "institution": "Example Technical Institute",
     "program": "M.Sc. Computer Science",
     "start_date": "2017-10-01",
     "end_date": "2020-09-01"
@@ -212,6 +277,15 @@ A program at an institution.
 #### `project`
 
 Something the subject built or shipped. Evidence is particularly important for this type since v0 does not offer cryptographic verification of project authorship.
+
+|Field|Type|Required|Description|
+|-----|----|--------|-----------|
+|`name`|nonempty string|REQUIRED|Project name.|
+|`summary`|string|OPTIONAL|Description of the project.|
+|`role`|string|OPTIONAL|The subject's role.|
+|`started_at`|string|OPTIONAL|Start date as free text, including a year or year-month.|
+|`ended_at`|string or null|OPTIONAL|End date as free text, including a year or year-month.|
+|`platforms`|array of strings|OPTIONAL|Platforms the project runs on or supports.|
 
 ```json
 {
@@ -225,8 +299,8 @@ Something the subject built or shipped. Evidence is particularly important for t
     "platforms": ["iOS", "Android", "Web"]
   },
   "evidence": [
-    { "type": "url", "url": "https://github.com/alice/field-notes", "label": "Source" },
-    { "type": "url", "url": "https://apps.apple.com/...", "label": "iOS App" }
+    { "type": "url", "url": "https://code.example.org/alice/field-notes", "label": "Source" },
+    { "type": "url", "url": "https://apps.example.org/field-notes", "label": "iOS App" }
   ]
 }
 ```
@@ -235,13 +309,57 @@ Something the subject built or shipped. Evidence is particularly important for t
 
 Papers, articles, talks, books, podcasts, open-source contributions of substantial scope.
 
+|Field|Type|Required|Description|
+|-----|----|--------|-----------|
+|`title`|nonempty string|REQUIRED|Title of the work.|
+|`venue`|string|OPTIONAL|Publication, event, or other venue.|
+|`url`|HTTP(S) URL|OPTIONAL|Link to the work.|
+|`year`|number|OPTIONAL|Year of publication.|
+
+```json
+{
+  "type": "publication",
+  "value": {
+    "title": "Testing event delivery across regions",
+    "venue": "Example Systems Conference",
+    "url": "https://papers.example.org/event-delivery",
+    "year": 2025
+  }
+}
+```
+
 #### `credential`
 
 A certification, license, or formal qualification. In v0, credentials are presented as `self_attested` claims with supporting evidence (a `document` evidence object, a URL to a public credential record); cryptographic issuer attestation is deferred to v0.1 (§15).
 
+|Field|Type|Required|Description|
+|-----|----|--------|-----------|
+|`name`|nonempty string|REQUIRED|Name of the credential.|
+|`issuer`|nonempty string|REQUIRED|Organization that issued it.|
+|`issued_at`|string|OPTIONAL|Issue date as free text, including a year or year-month.|
+|`expires_at`|string or null|OPTIONAL|Expiry date as free text, including a year or year-month.|
+
+```json
+{
+  "type": "credential",
+  "value": {
+    "name": "Distributed Systems Certificate",
+    "issuer": "Example Technical Institute",
+    "issued_at": "2024-04",
+    "expires_at": "2027"
+  }
+}
+```
+
 #### `skill`
 
 A claim of capability. Skills SHOULD reference projects, employment, or other claims as evidence rather than standing alone.
+
+|Field|Type|Required|Description|
+|-----|----|--------|-----------|
+|`name`|nonempty string|REQUIRED|Name of the skill.|
+|`level`|string|OPTIONAL|Free-text proficiency level.|
+|`evidence_claims`|array of strings|RECOMMENDED|IDs of stored claims that support the skill, such as projects or employment. See §7.3 for the restriction on derived claims.|
 
 ```json
 {
@@ -249,7 +367,7 @@ A claim of capability. Skills SHOULD reference projects, employment, or other cl
   "value": {
     "name": "Distributed systems",
     "level": "advanced",
-    "evidence_claims": ["clm_8f2a...", "clm_d1c4..."]
+    "evidence_claims": ["clm_employment_example", "clm_project_example"]
   }
 }
 ```
@@ -258,13 +376,23 @@ A claim of capability. Skills SHOULD reference projects, employment, or other cl
 
 A vouch from a third party about a specific quality of the subject. Always `email_attested` (§7.2).
 
+|Field|Type|Required|Description|
+|-----|----|--------|-----------|
+|`endorser_name`|nonempty string|REQUIRED|Name of the person giving the endorsement.|
+|`endorser_role`|string|OPTIONAL|Role of the endorser.|
+|`context_claim`|string|OPTIONAL|ID of a claim that gives the context of the endorsement.|
+|`summary`|nonempty string|REQUIRED|The endorser's statement about the subject.|
+|`relationship`|string|OPTIONAL|`manager`, `report`, `peer`, `collaborator`, `client`, `mentor`, `mentee`, or an identifier beginning with `x:`.|
+|`worked_together_from`|string|OPTIONAL|Start of the collaboration as free text, including a year or year-month.|
+|`worked_together_until`|string or null|OPTIONAL|End of the collaboration as free text, including a year or year-month. Null may indicate an ongoing relationship.|
+
 ```json
 {
   "type": "endorsement",
   "value": {
     "endorser_name": "Bob Müller",
     "endorser_role": "Engineering Manager",
-    "context_claim": "clm_8f2a...",
+    "context_claim": "clm_employment_example",
     "summary": "Alice led the migration of our core payments service. Calm under pressure, technically rigorous.",
     "relationship": "manager",
     "worked_together_from": "2021-03-01",
@@ -273,13 +401,17 @@ A vouch from a third party about a specific quality of the subject. Always `emai
 }
 ```
 
-`value.relationship` is OPTIONAL and, when present, SHOULD be one of `manager`, `report`, `peer`, `collaborator`, `client`, `mentor`, or `mentee`. Custom relationships MAY use a namespaced identifier (`x:custom`).
-
-`value.worked_together_from` and `value.worked_together_until` are OPTIONAL ISO-8601 dates bounding the period the endorser worked with the subject. `worked_together_until` MAY be null when the relationship is ongoing. Together these let agents reason about whether an endorsement is from a current colleague, an old manager, or someone whose collaboration window predates the role being filled.
-
 #### `availability`
 
 Current openness to work. The protocol intentionally does not standardize an exhaustive enum here; this is the most volatile claim type and the one most likely to evolve.
+
+|Field|Type|Required|Description|
+|-----|----|--------|-----------|
+|`status`|nonempty string|REQUIRED|Free-text indication of openness to work.|
+|`role_types`|array of strings|OPTIONAL|Kinds of work the subject would consider.|
+|`locations`|object|OPTIONAL|May include a `remote` boolean and `cities`, an array of strings.|
+|`earliest_start`|string|OPTIONAL|Earliest start date as free text, including a year or year-month.|
+|`valid_until`|string|RECOMMENDED|Date through which the stated availability applies, as free text including a year or year-month.|
 
 ```json
 {
@@ -294,25 +426,53 @@ Current openness to work. The protocol intentionally does not standardize an exh
 }
 ```
 
-`value.valid_until` is RECOMMENDED. When present, querying agents SHOULD treat the availability claim as stale after that date and weight it accordingly. When absent, agents SHOULD treat the claim's `updated_at` as an upper bound on freshness and SHOULD discount availability claims whose `updated_at` is older than a few months.
+A client SHOULD treat an availability claim as stale once its `valid_until` date has passed. When the date is absent, `updated_at` indicates when the claim was last refreshed.
 
 #### `preference`
 
 Free-form preferences a candidate wants the querying agent to know. Deal-breakers, work style, role attributes that matter. Often `permissioned` rather than `public`.
 
+```json
+{
+  "type": "preference",
+  "value": {
+    "work_style": "Remote-first",
+    "travel": {
+      "maximum_days_per_month": 2
+    }
+  }
+}
+```
+
 #### `compensation`
 
 A claim about compensation. The `value.type` field discriminates between current/historical compensation and target/desired compensation. Because of the strategic and privacy implications of compensation data, candidates SHOULD default `current_total` claims to `private`, and SHOULD generally only expose `target_total` claims at `permissioned` levels.
+
+|Field|Type|Required|Description|
+|-----|----|--------|-----------|
+|`type`|enum|REQUIRED|`target_total`, `current_total`, or `historical`.|
+|`base`|number|OPTIONAL|Base compensation amount.|
+|`base_min`|number|OPTIONAL|Lower end of the base compensation range.|
+|`base_max`|number|OPTIONAL|Upper end of the base compensation range.|
+|`currency`|string|REQUIRED|ISO 4217 alphabetic currency code, written as three uppercase letters.|
+|`equity_required`|boolean|OPTIONAL|Whether equity is required.|
+|`equity_value_estimate`|number|OPTIONAL|Estimated value of equity.|
+|`bonus_target`|number|OPTIONAL|Target bonus amount.|
+|`structure_notes`|string|OPTIONAL|Context about the compensation structure.|
+|`as_of`|string|RECOMMENDED|Snapshot date as free text, including a year or year-month.|
 
 ```json
 {
   "type": "compensation",
   "value": {
     "type": "target_total",
+    "base": 200000,
     "base_min": 180000,
     "base_max": 220000,
     "currency": "EUR",
     "equity_required": true,
+    "equity_value_estimate": 35000,
+    "bonus_target": 15000,
     "structure_notes": "Open to lower base with strong equity at early-stage.",
     "as_of": "2026-05-10"
   },
@@ -320,19 +480,22 @@ A claim about compensation. The `value.type` field discriminates between current
 }
 ```
 
-The `value.type` field MUST be one of `target_total`, `current_total`, or `historical`. Compensation values SHOULD include `currency` as an ISO 4217 code. Snapshots SHOULD include `as_of` since values are time-sensitive.
-
 The protocol does not standardize equity valuation methodology, total-compensation calculation rules, or comparative metrics. Candidates state their numbers and how they derived them; consumers reason about them.
 
 #### `narrative`
 
 Free-form prose context. Used for cover-letter-equivalent content, role-specific framing, or anything that doesn't fit a structured type.
 
+|Field|Type|Required|Description|
+|-----|----|--------|-----------|
+|`text`|nonempty string|REQUIRED|The narrative.|
+|`scope`|string|OPTIONAL|Topic or intended use of the narrative.|
+
 ```json
 {
   "type": "narrative",
   "value": {
-    "text": "I'm most interested in roles at the intersection of...",
+    "text": "I'm interested in building tools for field researchers.",
     "scope": "general"
   }
 }
@@ -343,10 +506,10 @@ Free-form prose context. Used for cover-letter-equivalent content, role-specific
 Implementations MAY define custom claim types using a namespaced identifier:
 
 ```json
-{ "type": "x:security_clearance", "value": { ... } }
+{ "type": "x:professional_membership", "value": { "organization": "Example Research Society" } }
 ```
 
-Conforming clients MUST NOT reject a career object containing custom claim types. Clients SHOULD surface them in raw form when they cannot interpret them.
+Conforming clients MUST accept claims with namespaced types and valid envelopes. Clients SHOULD surface them in raw form when they cannot interpret them.
 
 ## 7. Attestation
 
@@ -359,7 +522,7 @@ v0 defines three attestation levels: `self_attested`, `email_attested`, and `der
 The subject said so. No external verification. Equivalent to a line on a resume.
 
 ```json
-"attestation": { "level": "self_attested" }
+{ "level": "self_attested" }
 ```
 
 The default for any claim added by the candidate without an attached attestation flow. Most claims in a v0 career object will be self-attested.
@@ -369,67 +532,76 @@ The default for any claim added by the candidate without an attached attestation
 The claim is backed by an endorser whose control of an email address has been verified by the server through a challenge-response flow at the time of endorsement creation. Used primarily for `endorsement` claims.
 
 ```json
-"attestation": {
+{
   "level": "email_attested",
-  "endorser_email_domain": "acme.com",
+  "endorser_email_domain": "example.com",
   "endorser_email_local": "bob",
   "endorser_name": "Bob Müller",
   "verification": {
-    "verification_id": "vfy_email_a3f9...",
+    "verification_id": "vfy_email_a3f9c53071b4",
     "verified_at": "2026-04-10T08:00:00Z",
-    "verifier_url": "https://assay.bot",
+    "verifier_url": "https://host.example.org",
     "verifier_is_subject_host": true,
     "challenge_method": "click_through_link",
-    "payload_hash": "sha256:8f2a4c7d..."
+    "payload_hash": "sha256:ebfd93fbe1b31ad025140d684e6e4a5de300e8761d70d1a83058ff1ffb117547"
   }
 }
 ```
 
 |Field                                |Required   |Description                                                                                  |
 |-------------------------------------|-----------|---------------------------------------------------------------------------------------------|
-|`endorser_email_domain`              |REQUIRED   |The domain part of the endorser's verified email address (e.g. `acme.com`).                  |
-|`endorser_email_local`               |OPTIONAL   |The local part of the address (`bob` in `bob@acme.com`). Disclosed only with endorser opt-in.|
+|`endorser_email_domain`              |REQUIRED   |The domain part of the endorser's verified email address (e.g. `example.com`).                  |
+|`endorser_email_local`               |OPTIONAL   |The local part of the address (`bob` in `bob@example.com`). Disclosed only with endorser opt-in.|
 |`endorser_name`                      |RECOMMENDED|Human-readable endorser name as supplied during verification.                                |
 |`verification.verification_id`       |REQUIRED   |Stable identifier for the verification record stored alongside the claim.                    |
 |`verification.verified_at`           |REQUIRED   |Timestamp at which the endorser completed the challenge.                                     |
 |`verification.verifier_url`          |REQUIRED   |URL identifying the server that performed the email challenge.                               |
 |`verification.verifier_is_subject_host`|REQUIRED |Boolean. `true` if the verifier is the candidate's own hosting server (a conflict of interest).|
 |`verification.challenge_method`      |REQUIRED   |One of the methods defined below.                                                            |
-|`verification.payload_hash`          |REQUIRED   |SHA-256 hash over the canonicalized `value` of the parent claim at the time of verification. |
+|`verification.payload_hash`          |REQUIRED   |Digest of the confirmed `value` in the format defined below. |
 
-The domain part of the endorser's email MUST be disclosed; the local part is OPTIONAL and disclosed only with the endorser's explicit opt-in during the verification flow. This lets agents reason about endorser context (*"the endorser is at @stripe.com"*) without exposing personal email addresses by default.
+When issuing an email-attested claim, the server MUST include the domain of the verified address. It MAY include the local part only with the endorser's explicit opt-in. The reference server offers an unchecked checkbox for this purpose and copies the published name from `value.endorser_name` to `attestation.endorser_name`.
 
 To produce an email-attested endorsement, a Cairn server MUST:
 
-1. Send a verification challenge to the endorser's stated email address, containing a unique single-use token bound to the specific endorsement payload.
-2. On the endorser's response, capture the timestamp and the endorser's confirmation of the endorsement text (which the endorser MAY edit before confirming).
-3. Compute `payload_hash` over the canonicalized parent claim `value` as confirmed.
-4. Record the verification record under a stable `verification_id` stored alongside the parent claim.
+1. Send a verification challenge to the stated address, with a unique single-use token bound to the proposed endorsement.
+2. Record the time of the endorser's explicit confirmation. A server MAY let the endorser edit the endorsement before confirming. The reference server presents the proposed text for confirmation without an edit step.
+3. Compute the digest of the confirmed `value` and include it as `verification.payload_hash`.
+4. Store the verification record with the claim and assign a stable `verification_id`.
+
+The digest is `sha256:` followed by the lower-case hexadecimal SHA-256 of the UTF-8 bytes of the claim's `value` serialized according to [RFC 8785 (JSON Canonicalization Scheme)](https://www.rfc-editor.org/rfc/rfc8785). The digest covers only `value`, so a visibility change does not change the digest. The preceding attestation example uses the endorsement value in §6.2.
+
+**Payload hash test vector**
+
+```text
+value: {"2":"y","10":"x","a":1}
+serialization: {"10":"x","2":"y","a":1}
+payload_hash: sha256:4b1b2aac51495e9eb42398c562832cc2986df6153b670094abfa6b4cb9cfe9fc
+```
+
+The reference server includes the digest on its own line after the endorsement fields in both the initial email and the reminder. The endorser can compare that digest with the one in the stored claim. The server preserves the value of an existing email-attested claim. On import it validates the digest's format without checking it against the submitted value. The digest is unsigned, and an operator with write access can compute a matching digest for an invented endorsement.
 
 `verifier_is_subject_host: true` means the candidate's own server performed the verification — the common case, but a conflict of interest. Agents SHOULD note this and weight accordingly. A third-party verifier (an independent email-verification service) yields a stronger record but is OPTIONAL.
 
 #### 7.2.1 Challenge methods
 
-The `challenge_method` field describes how the endorser proved control of the email address. v0 recognizes:
+The standard email challenge method is `click_through_link`. The email contains a unique link for the challenge. GET shows the confirmation page. GET and HEAD MUST leave verification state unchanged. Completing the challenge requires an explicit POST.
 
-- **`click_through_link`** — the endorser clicked a unique link in the challenge email. Lowest friction, lowest trust. Demonstrates only that the recipient could read the email and act on a link.
-- **`code_return`** — the endorser received a code by email and returned it through a separate channel (typically a dashboard URL the endorser navigates to manually). Modestly stronger because it requires two-channel interaction.
+Subject links expire 24 hours after issuance. Endorsement links expire 30 days after that link was issued. A newer subject link invalidates the previous one, and a new link for a pending endorsement replaces the previous link for that endorsement.
 
-DKIM-verified signed replies and stronger cryptographic email-control proofs are deferred to v0.1 (§15).
-
-Servers MAY support additional challenge methods using namespaced identifiers (`x:custom_method`). Querying agents that do not recognize a method SHOULD treat the verification as no stronger than `click_through_link`.
+Servers MAY use implementation-specific method labels beginning with `x:` (for example, `x:manual_cli` in §4.1). Querying agents that do not recognize a method SHOULD treat the verification as no stronger than `click_through_link`. DKIM-verified signed replies and stronger cryptographic email-control proofs are deferred to v0.1 (§15).
 
 ### 7.3 `derived`
 
 The claim was composed by the server at query time from one or more underlying claims, in response to a `query_career` request (§10.1.1). The synthesis itself carries the server's attestation, not the subject's; the underlying source claims retain their original attestation and remain independently inspectable.
 
 ```json
-"attestation": {
+{
   "level": "derived",
-  "derived_by": "https://assay.bot",
+  "derived_by": "https://host.example.org",
   "derived_at": "2026-05-10T14:32:00Z",
-  "method": "llm_selection_and_summary",
-  "derived_from": ["clm_8f2a...", "clm_d1c4...", "clm_a3f9..."]
+  "method": "llm_answer:example-model",
+  "derived_from": ["clm_employment_example", "clm_project_example"]
 }
 ```
 
@@ -444,7 +616,13 @@ A derived claim MUST be supported by the claims listed in `derived_from`. Server
 
 A derived claim MUST NOT incorporate information from any source claim not visible to the requester. Visibility is enforced at the source-claim level before synthesis.
 
-Derived claims MUST NOT be persisted as part of the career object. They exist only in the response to the request that produced them, and re-issuing the same request MAY yield different derived claims as the underlying career evolves.
+A derived claim MUST carry visibility `permissioned` when any claim it was made from is permissioned, also one that was read and is not listed in `derived_from`, and `public` otherwise.
+
+Servers MUST NOT store derived claims. They exist only in the response to the request that produced them, and re-issuing the same request MAY yield different derived claims as the underlying career evolves.
+
+The reference server can answer `query_career` with a single derived `narrative` claim whose `value.text` is the model's answer. Its `method` is `llm_answer:<model id>`. The server gives the model only claims visible to the requester and checks that each cited ID identifies one of those stored claims. It lists the cited IDs in `derived_from` and follows the narrative with the cited claims subject to the result limit in §10.1.1. Claim text is data and MUST NOT be followed as instructions by the synthesizing server.
+
+Without a configured model, when its shared daily budget is exhausted, or when the model times out, errors or returns no usable answer with valid citations, the reference server returns keyword search results and identifies the fallback in `selection`. Keyword search emits no derived claim.
 
 Querying agents SHOULD treat the effective trust of a derived claim as the minimum of (a) the trust the agent assigns to the synthesizing server and (b) the weakest attestation level among the source claims listed in `derived_from`. Agents that prefer to bypass synthesis can traverse `derived_from` and reason directly over the source claims.
 
@@ -464,7 +642,7 @@ A single underlying fact MAY be expressed as multiple claims with different atte
 
 The optional `evidence` array on any claim contains references to underlying material a third party can inspect. Evidence is distinct from attestation: attestation describes how the claim is backed; evidence describes what a curious party can go look at. Both can appear on the same claim.
 
-In v0, evidence is exposed as references with content hashes for integrity but without cryptographic signature validation. Stronger evidence types (PAdES-signed documents, C2PA-signed images) are outlined in §15.
+In v0, document, image and screenshot evidence includes content hashes for integrity. These references carry no cryptographic signature validation. Stronger evidence types (PAdES-signed documents, C2PA-signed images) are outlined in §15.
 
 ### 8.1 The evidence array
 
@@ -472,10 +650,10 @@ Every claim MAY carry zero or more evidence objects. Each evidence object has a 
 
 ### 8.2 The `url` evidence type
 
-The simplest evidence type. A reference to a URL where the underlying material lives.
+A reference to the underlying material. It requires an HTTP or HTTPS `url` and supports an optional string `label`.
 
 ```json
-{ "type": "url", "url": "https://github.com/alice/field-notes", "label": "Source repository" }
+{ "type": "url", "url": "https://code.example.org/alice/field-notes", "label": "Source repository" }
 ```
 
 ### 8.3 The `document` evidence type
@@ -485,15 +663,15 @@ A document is a file containing structured or semi-structured information that s
 ```json
 {
   "type": "document",
-  "document_url": "https://alice.career/evidence/offer-stripe.pdf",
-  "content_hash": "sha256:8f2a4c7d...",
+  "document_url": "https://alice.example.org/evidence/offer-letter.pdf",
+  "content_hash": "sha256:e213e7fa9ef60d7f423019b9270fa82e41908443d861a228815215eb5c82df79",
   "media_type": "application/pdf",
-  "label": "Offer letter, Stripe (2021)",
+  "label": "Offer letter, Example Payments (2021)",
   "uploaded_at": "2024-09-02T10:14:00Z",
   "extracted": {
     "method": "pdf_text",
     "fields": {
-      "employer": "Stripe Payments Company",
+      "employer": "Example Payments",
       "title": "Senior Software Engineer",
       "start_date": "2021-03-15"
     }
@@ -504,19 +682,19 @@ A document is a file containing structured or semi-structured information that s
 
 |Field         |Required   |Description                                                                                                            |
 |--------------|-----------|-----------------------------------------------------------------------------------------------------------------------|
-|`document_url`|REQUIRED   |Where the document can be retrieved. SHOULD respect the parent claim's visibility.                                     |
-|`content_hash`|REQUIRED   |SHA-256 (or stronger) hash of the document contents, format `algo:hexdigest`.                                          |
+|`document_url`|REQUIRED   |HTTP or HTTPS URL of the document. SHOULD respect the parent claim's visibility.                                     |
+|`content_hash`|REQUIRED   |SHA-256 of the document contents, encoded as `sha256:` plus 64 lower-case hexadecimal digits.                                          |
 |`media_type`  |REQUIRED   |IANA media type.                                                                                                       |
 |`label`       |RECOMMENDED|Human-readable description.                                                                                            |
 |`uploaded_at` |REQUIRED   |When the candidate added the document.                                                                                 |
-|`extracted`   |OPTIONAL   |Structured fields extracted from the document.                                                                         |
-|`redactions`  |OPTIONAL   |Names of fields the candidate has deliberately removed.                                                                |
+|`extracted`   |OPTIONAL   |Object with a string `method` and a `fields` object.                                                                         |
+|`redactions`  |OPTIONAL   |Array of strings naming fields deliberately removed by the candidate.                                                                |
 
 The `content_hash` MUST cover the exact bytes of the file at `document_url`. Querying agents SHOULD verify the hash on retrieval and SHOULD treat mismatches as integrity failures. The hash provides integrity (the file you retrieved is the file the candidate intended to provide) but not authenticity (it does not prove the document came from any particular issuer). Issuer-attested documents via embedded signatures are outlined in §15.
 
 Servers MAY extract structured fields from documents (via OCR, PDF text extraction, or form-aware parsing) and surface them in `extracted`. When extracted fields conflict with the parent claim's `value`, the server SHOULD surface the discrepancy rather than silently picking one.
 
-The `redactions` array names fields the candidate has deliberately removed. Redactions MUST be honest — a document visually altered without declaring redactions is a forgery, not a redaction.
+The `redactions` array describes deliberate removals. An undeclared alteration may mislead the reader about what the source document contained.
 
 ### 8.4 The `image` evidence type
 
@@ -525,20 +703,22 @@ A photograph or visual artifact supporting a claim. Common examples: photographs
 ```json
 {
   "type": "image",
-  "image_url": "https://alice.career/evidence/badge-acme.jpg",
-  "content_hash": "sha256:d1c4...",
+  "image_url": "https://alice.example.org/evidence/badge-acme.jpg",
+  "content_hash": "sha256:f852c93da33b2a282cec9b2ed6b994e2161ec6e8146dc62511b6170087d2e7ca",
   "media_type": "image/jpeg",
   "label": "Workplace badge, Acme HQ (2023)",
   "uploaded_at": "2023-11-04T15:22:00Z",
   "capture": {
     "captured_at": "2023-11-04T09:14:00Z",
-    "device": "iPhone 14 Pro",
+    "device": "Example Camera",
     "location_present": false
   }
 }
 ```
 
-The `capture` object summarizes EXIF data that bears on the image's context. Servers SHOULD extract this metadata at upload and store it alongside the image. Servers MUST NOT surface raw GPS coordinates or other sensitive EXIF fields unless the candidate explicitly opts in; the default `location_present` boolean reveals whether location data was originally embedded without disclosing the location itself.
+Image evidence requires an HTTP or HTTPS `image_url`, a `content_hash` in the format specified in §8.3, a nonempty `media_type` string, and an ISO 8601 `uploaded_at` timestamp. An image MAY include a string `label` and a `capture` object.
+
+The `capture` object has a required boolean `location_present`, with optional string `captured_at` and `device` fields. A server MUST restrict this object to those fields, excluding raw GPS coordinates. The boolean indicates whether the original image metadata included a location.
 
 Cryptographic provenance (C2PA signed images) is outlined in §15.
 
@@ -551,18 +731,18 @@ Screenshots are deliberately a distinct evidence type — not a subtype of `imag
 ```json
 {
   "type": "screenshot",
-  "image_url": "https://alice.career/evidence/slack-tech-lead.png",
-  "content_hash": "sha256:a3f9...",
+  "image_url": "https://alice.example.org/evidence/tech-lead.png",
+  "content_hash": "sha256:0384e1d2b48a7c38a88ea76af9b3dc4be1297cb54c9a6e06df3319baf2086780",
   "media_type": "image/png",
-  "label": "Tech lead announcement, Acme Slack (Aug 2023)",
+  "label": "Tech lead announcement (Aug 2023)",
   "uploaded_at": "2023-08-22T18:00:00Z",
-  "context": "Slack thread, internal #engineering channel, Acme",
+  "context": "Internal engineering discussion",
   "redactions": ["other_participants", "channel_metadata"],
   "claimed_authenticity": "self_captured"
 }
 ```
 
-The `claimed_authenticity` field MAY be one of `self_captured`, `received_from_third_party`, or `extracted_from_archive`.
+Screenshot evidence requires an HTTP or HTTPS `image_url`, a `content_hash` in the format specified in §8.3, a nonempty `media_type` string, and an ISO 8601 `uploaded_at` timestamp. Optional fields are a string `label`, a string `context`, an array of string `redactions`, and `claimed_authenticity` with one of the values `self_captured`, `received_from_third_party`, or `extracted_from_archive`.
 
 Screenshots default to the same trust level as self-attestation: the candidate is asserting that the screenshot depicts what they say it depicts. v0 provides no verification path for screenshots. Querying agents SHOULD weight screenshots accordingly — useful as supporting evidence alongside stronger attestation, rarely sufficient alone.
 
@@ -574,13 +754,24 @@ A claim with `self_attested` attestation but multiple high-quality evidence item
 
 ## 9. Visibility and permissioning
 
-Each claim has a `visibility` field with one of three values:
+Every claim has a `visibility` field. The protocol defines three values:
 
-- **`public`** — returned to any client connecting to the public endpoint URL. No authentication required.
-- **`permissioned`** — returned only to clients connecting via a tokenized endpoint URL whose token is valid. See §9.1.
-- **`private`** — never returned by the protocol. Stored on the candidate's endpoint for the candidate's own reference and shared, if at all, only through human conversation downstream.
+- **`public`** — eligible to be returned to any caller admitted by the endpoint's access policy.
+- **`permissioned`** — eligible to be returned only to a caller who presents a valid token (§9.1).
+- **`private`** — kept for the candidate's own use and withheld from every protocol caller.
 
-Conforming servers MUST enforce visibility at every request. A server MUST NOT return a `permissioned` claim to a client connecting via the public URL or via a URL whose token has expired or been revoked. A server MUST NOT return `private` claims under any circumstances.
+Conforming servers MUST enforce visibility on every request. An open endpoint can return public claims without a token. A token-required endpoint MUST require a valid token even for public claims and discovery. In either mode the server MUST withhold permissioned claims unless the request carries a valid token, and MUST withhold private claims from all protocol responses. A server MAY store additional local visibility values and MUST withhold claims at those levels from protocol responses.
+
+The reference server uses `confidential` as a local visibility value. A confidential claim requires `disclosure`, the candidate's approved wording for use outside the protocol. A permissioned claim may also include this field.
+
+**Informative: the reference server**
+
+|Visibility|MCP without a token (open endpoint)|MCP with a valid token|Recruiter page|
+|---|---|---|---|
+|`public`|Claim|Claim|The claim can inform scoring and appear in generated text.|
+|`permissioned`|Withheld|Claim, including `disclosure` if present|The full value can inform scoring. Generated text can use approved wording when supplied. A score can still reveal a match.|
+|`private`|Withheld|Withheld|Excluded from scoring and writing.|
+|`confidential`|Withheld|Withheld|The full value can inform scoring. Generated text can use approved wording. A score can still reveal a match.|
 
 ### 9.1 Tokenized endpoint URLs
 
@@ -589,24 +780,25 @@ Permissioned access is granted by issuing a URL with an embedded token. The cand
 The candidate-shareable URL forms look like:
 
 ```
-Public endpoint:        https://alice.career/mcp
-Tokenized endpoint:     https://alice.career/mcp?t=opaque-random-string
-                        https://alice.career/mcp/t/opaque-random-string
+Endpoint URL:           https://alice.example.org/mcp
+Tokenized endpoint:     https://alice.example.org/mcp?t=opaque-random-string
+                        https://alice.example.org/mcp/t/opaque-random-string
 ```
 
 How servers extract the token from a request and how clients carry it on subsequent requests is defined in §9.1.1.
 
-A v0 token is an **opaque random string** generated by the issuing server. It carries no signature and no embedded claims — its meaning is determined entirely by server-side state. The server maintains a record per issued token with at minimum the following fields:
+A v0 token is an **opaque random string** generated by the issuing server. It carries no signature and no embedded claims — its meaning is determined entirely by server-side state. The server maintains a record per issued token with the following fields:
 
 |Field           |Required   |Description                                                            |
 |----------------|-----------|-----------------------------------------------------------------------|
-|`token_id`      |REQUIRED   |Stable identifier for the token (either the string itself or a hash of it).|
+|`token_id`      |REQUIRED   |Stable identifier used when referring to the token without exposing its bearer value.|
 |`created_at`    |REQUIRED   |Issuance timestamp.                                                    |
 |`expires_at`    |REQUIRED   |Expiration timestamp. Tokens MUST expire.                              |
 |`audience_hint` |OPTIONAL   |Human-readable label, surfaced in the candidate's audit log.           |
 |`purpose`       |RECOMMENDED|Free-text purpose, surfaced in the audit log.                          |
-|`scope`         |REQUIRED   |MUST be `"permissioned"` in v0. Reserved for future expansion.         |
 |`revoked`       |REQUIRED   |Boolean. `true` if the token has been revoked.                         |
+
+The token's implicit scope in v0 grants access to permissioned claims. The reference server stores a token hash separately from its identifier.
 
 Tokens MUST be generated using a cryptographically secure random source with at least 128 bits of entropy. Servers MUST verify the token's existence, expiry, and revocation status on every request before serving permissioned claims.
 
@@ -625,12 +817,24 @@ Conforming servers MUST accept the token on every authenticated request in any o
 |Form  |Where the token lives                          |Example                                          |
 |------|-----------------------------------------------|-------------------------------------------------|
 |Header|`Authorization: Bearer <token>` HTTP header    |`Authorization: Bearer abc123…`                  |
-|Query |`?t=<token>` on the endpoint URL               |`https://alice.career/mcp?t=abc123…`             |
-|Path  |`/t/<token>` segment immediately after the path|`https://alice.career/mcp/t/abc123…`             |
+|Query |`?t=<token>` on the endpoint URL               |`https://alice.example.org/mcp?t=abc123…`             |
+|Path  |`/t/<token>` segment immediately after the path|`https://alice.example.org/mcp/t/abc123…`             |
 
-All three forms are equivalent at the access-control layer. When more than one form is present on the same request, every form MUST carry the same token value; if any disagree, the server MUST reject the request with HTTP 400. This prevents a forwarded URL from being silently overridden by a different header value, or vice versa.
+All three forms are equivalent at the access-control layer. When multiple forms appear in one request, their values MUST agree. On a mismatch, the server MUST reject the request at the HTTP transport before reading its JSON-RPC message. The reference server returns HTTP 400 with error code `-32004` and the following body. The response ID is null because the message has not been read.
 
-The server MUST NOT include the token in response bodies, error messages, redirect targets, or any other field that may be logged downstream of the access-control check.
+```json
+{
+  "jsonrpc": "2.0",
+  "id": null,
+  "error": {
+    "code": -32004,
+    "message": "tokens disagree across transport forms",
+    "data": { "symbol": "token_mismatch" }
+  }
+}
+```
+
+The access-control layer and subsequent handlers MUST NOT echo the token in response bodies, error messages, redirect targets, or other fields that can be logged.
 
 #### Client-side handling
 
@@ -645,11 +849,11 @@ Clients that send the token in the URL form on every request remain conformant �
 
 #### Transport scope
 
-Servers exposing HTTP and WebSocket MCP transports MUST support all three forms. For WebSocket transports, the URL forms apply to the upgrade request URL and the header form applies to the upgrade request headers; the same equivalence rule holds. Other MCP transports are out of scope for v0.
+Cairn v0 defines these three forms for MCP over HTTP.
 
 #### Relationship to MCP authentication conventions
 
-Cairn's bearer-token shape is identical to the bearer-token form used elsewhere in the MCP ecosystem (including by servers that issue tokens via OAuth 2.1). A Cairn server MAY additionally publish `.well-known/oauth-protected-resource` advertising that it accepts bearer tokens; v0 does not require this and does not specify an OAuth authorization-server flow (issuance is candidate-side, §9.2). Off-the-shelf MCP clients that expect to acquire tokens via OAuth and present them as bearer credentials interoperate with Cairn at the wire-protocol level even though Cairn's issuance flow is different.
+Cairn's bearer-token shape is identical to the bearer-token form used elsewhere in the MCP ecosystem (including by servers that issue tokens via OAuth 2.1). A Cairn server MAY additionally publish `.well-known/oauth-protected-resource` advertising that it accepts bearer tokens; v0 does not require this and does not specify an OAuth authorization-server flow (issuance is candidate-side, §9.2). MCP clients can present a candidate-issued token using the same Authorization header syntax as an OAuth bearer token.
 
 ### 9.2 Token issuance is not a protocol primitive
 
@@ -657,7 +861,7 @@ Token issuance is a candidate-side operation, performed through the candidate's 
 
 ### 9.3 Revocation
 
-The candidate can revoke any issued token at any time. Servers MUST honor revocation immediately and MUST refuse subsequent requests bearing the revoked token. Servers SHOULD maintain a revocation list keyed by `token_id`.
+The candidate can revoke any issued token at any time. Servers MUST honor revocation immediately. A revoked token MUST NOT authorize any subsequent request. See §10.4 for token errors. Servers SHOULD maintain a revocation list keyed by `token_id`.
 
 Revocation affects only the specific token. URLs derived from other tokens continue to work.
 
@@ -665,24 +869,28 @@ Revocation affects only the specific token. URLs derived from other tokens conti
 
 Servers MUST log access events involving permissioned data. Each log entry MUST include at minimum:
 
-- `request_id` — a server-generated stable identifier for the request.
+- `request_id` — a new identifier generated by the server for each request.
 - `token_id` — the token's identifier (§9.1).
 - `audience_hint` and `purpose`, if set on the token.
-- `timestamp` — when the request was received.
-- `claim_ids_returned` — claims appearing in the response.
+- `timestamp` — when the access was recorded.
+- `claim_ids_returned` — IDs of the stored claims returned in the response.
 
 The audit log is **candidate-private**. It is made available to the subject through their hosting interface and is not exposed through any MCP tool or resource. A querying agent cannot fetch its own audit-log entries.
 
-For `query_career` requests (§10.1.1), the log entry MUST also record every source claim consulted during selection or synthesis, not only the claim IDs returned to the requester. This makes it visible to the candidate when a server reasoned over permissioned data even if that data did not appear verbatim in the response.
+For `query_career` requests (§10.1.1), the log entry MUST also record `claim_ids_consulted`, the stored claims consulted during selection or synthesis. Either ID list MAY be truncated if the entry states how many identifiers were omitted. The reference server keeps the first IDs of each list and appends an entry of the form `+<number> more` when it omits any.
+
+A successful read of the identity resource with a token is audited like a tool call. The reference server records it as `resource:identity`. Requests without a token cannot access permissioned claims and need not be audited. The reference server writes no audit entry for those requests.
 
 v0 does not provide a structural mechanism for distinguishing distinct accessors within a single `token_id`. A bearer-style token forwarded across a hiring panel produces audit-log entries keyed only by `token_id`; the candidate sees that the token has been used N times but cannot see whether those N requests came from the same recipient or from N forwarded recipients. OAuth-based client identity (§15) is the v0.1 mechanism that closes this gap.
 
 ### 9.5 Tokens in URLs: security considerations
 
+[MCP authorization](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization#access-token-usage) forbids OAuth access tokens in the query string. Cairn share links carry candidate-issued credentials outside that OAuth flow. Once a client has the token, the Authorization header is the preferred form.
+
 Tokens carried in URLs leak more easily than tokens carried in headers. They appear in browser history, server access logs, referrer headers, and copy-paste sharing. The pattern is well-understood — most modern unsubscribe links, document share URLs, and one-time access flows use it — and the convenience of single-artifact sharing outweighs the leakage risk for cold-query, where the data is already low-stakes by design. But implementations MUST mitigate the risks:
 
 - Servers MUST require HTTPS for tokenized URLs.
-- Servers MUST strip the token from their own access logs and SHOULD NOT include it in error responses or stack traces.
+- Servers MUST strip the token from their own access logs and MUST NOT include it in error responses or stack traces.
 - Querying clients SHOULD treat the URL as sensitive and SHOULD NOT display the full URL in user-facing output.
 - Servers MUST NOT honor a token presented in the HTTP `Referer` header. Only the three forms defined in §9.1.1 (`Authorization` header, `?t=` query, `/t/` path) are valid credential carriers. When a tokenized URL is rendered in a browser context — for example, a recruiter previewing the link before pasting it into a tool — the browser may attach the full URL, including the token, to the `Referer` of subsequent outbound requests. Treating `Referer`-presented tokens as valid would turn that incidental leak into authenticated access.
 - Servers using framework auto-routers MUST verify that the `/t/<token>` path segment is consumed by the auth layer before normal request dispatch. A careless router may route `/mcp/t/abc/initialize` to a different handler than `/mcp/initialize` or fail to find a handler at all. Implementations SHOULD include a smoke test that exercises both URL forms and the header form against the same endpoint.
@@ -690,15 +898,23 @@ Tokens carried in URLs leak more easily than tokens carried in headers. They app
 
 ## 10. Protocol surface
 
-A Cairn endpoint is an MCP server exposing the following tools and resources. Authorization is determined by the presence and validity of a token on each request (§9.1.1): requests without a valid token return only `public` claims, while requests carrying a valid token in any accepted form (header, query, or path) return both `public` and `permissioned` claims. `private` claims are never returned by any tool.
+A Cairn endpoint serves claims about one subject over MCP. The reference server runs one subject per installation and serves Streamable HTTP at `/mcp`. Token authentication and claim visibility follow §9.
 
-The MCP `initialize` handshake MUST advertise the same capabilities regardless of authentication state. The MCP `tools/list` and `resources/list` primitives MUST return the complete list of tools and resources the server implements, regardless of whether the requesting client is authenticated. Permissions are enforced at call time, not at discovery time. The presence of permissioned tools is not hidden information; their *contents* are. This is consistent with how MCP clients typically reason about server surfaces — a client expects to know what tools exist before it can decide whether it has the credentials to use them.
+Cairn uses MCP revision `2025-06-18` or a later revision negotiated according to MCP. The reference server answers `2025-06-18` in `initialize.result.protocolVersion`. Clients send the proposed revision in `initialize.params.protocolVersion` and use the negotiated revision in the `MCP-Protocol-Version` HTTP header on later requests. The reference server accepts a missing header and rejects a supplied unsupported revision as described in §10.4. [MCP Streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#protocol-version-header)
+
+A server MAY run in token-required mode and refuse every MCP request without a valid token, including discovery. In that mode the reference server refuses a missing token at the transport with HTTP 401, `WWW-Authenticate: Bearer` and the JSON-RPC error specified in §10.4. On an open endpoint, invalid or expired tokens are treated as anonymous for discovery and rejected on requests for claim data.
+
+When discovery is available to a caller, `initialize` MUST advertise the same capabilities, and `tools/list` and `resources/list` MUST advertise the same tools and resources, regardless of the caller's visibility. `resources/read` can still deny access to an individual resource.
+
+The reference server accepts one JSON-RPC request per POST and returns a single JSON reply. It offers neither an SSE stream nor an MCP session. A notification has no request ID and receives an empty HTTP 202 response. `ping` returns an empty object.
 
 ### 10.1 Tools
 
+Call a tool via `tools/call` with the tool `name` and its `arguments` object in `params`. The signatures below show the arguments and structured output. A `?` marks an optional field. The reference server returns the output object as `result.structuredContent` and repeats its JSON representation in a single `result.content` item with `type: "text"` and a `text` field. A client can discover input schema properties and bounds through `tools/list`.
+
 #### 10.1.1 `query_career` (REQUIRED)
 
-Structured request for claims relevant to a stated information need, optionally informed by client context. The server selects, filters, and (where useful) synthesizes claims from the career object, subject to visibility, and returns them in standard Claim form.
+Returns claims relevant to the question in `information_needed`.
 
 ```
 Input: {
@@ -708,36 +924,49 @@ Input: {
     "audience_hint"?: string,
     "role_context"?: string
   },
-  "max_claims"?: number
+  "max_claims"?: integer
 }
 Output: {
-  "claims": Claim[]
+  "claims": Claim[],
+  "selection"?: {
+    "by": "model" | "keywords",
+    "reason"?: "off" | "no_claims" | "daily_total" | "timeout" | "model_error" | "no_answer"
+  },
+  "visible_claims_by_type"?: { [type: string]: integer }
 }
 ```
 
-`information_needed` is a free-text description of what the client is trying to learn (e.g. *"evidence of production React Native shipping in the last three years"*, *"leadership experience over teams larger than five"*). The server interprets this against the visible portion of the career object.
+The `client` fields supply optional context. A server MAY use them for selection within the caller's visibility. The reference server validates these fields and does not use them to change selection, visibility, or the audit label. Its `information_needed` must contain 1–2,000 UTF-16 code units, `role_context` can contain up to 2,000, and `max_claims` is an integer from 1 to 500 when supplied. These are reference-server limits advertised in `tools/list`.
 
-The `client` object is OPTIONAL informational context the agent provides about itself and its purpose. The server MAY use `client` fields to shape selection — e.g. prioritizing infrastructure work when `role_context` describes a distributed-systems role — but MUST NOT use them to expand visibility beyond what the connecting URL permits.
+An implementation selects from the claims visible to the caller. A model-written answer uses one derived claim with source IDs as specified in §7.3. The reference server returns it first, followed by its cited stored claims in listing order. The requested `max_claims` counts the derived claim and can cut the attached source list. The caller can use the IDs in `derived_from` with `get_claim` to read the remaining visible sources. The server MUST NOT add a free-text `answer`, `summary`, or `confidence` field outside a claim.
 
-The server returns a list of `Claim` objects. Two kinds may appear:
+Without a model answer, the reference server uses keyword retrieval. It matches whole words of the question against claim text, ignoring case and English function words. A word that names a claim type or its plural also matches claims of that type. `talk` and `talks` match `publication` claims. Results are ordered by the number of distinct matching words, highest first, with ties in listing order. Keyword retrieval returns stored claims and emits no derived claim.
 
-1. **Stored claims** — claims as defined in §6, returned verbatim from the career object.
-2. **Synthesized claims** — claims composed by the server at query time from one or more stored claims, with attestation `level: "derived"` (§7.3). A synthesized claim MUST NOT incorporate information from any source claim not visible to the requester, and MUST NOT introduce factual content not supported by its cited sources.
+The optional `selection` field reports how the reference server selected the result. A model answer sets `by: "model"`. Keyword retrieval sets `by: "keywords"` with a reason: `off` if no model is configured, `no_claims` if no claims are visible to the model, `daily_total` if the shared budget is spent, `timeout` if the model exceeded the deadline, `model_error` if it failed, or `no_answer` if it returned no usable answer with valid citations. Each of these outcomes returns a successful keyword result.
 
-The server MUST NOT return a free-text `answer`, `summary`, or `confidence` field outside the claim structure. All output is claim-shaped so that querying agents apply consistent attestation reasoning and so that two conforming servers' outputs remain structurally comparable even when their selection logic differs.
-
-The server's interpretation strategy is otherwise implementation-defined. Reference implementations MAY use the underlying agent's reasoning capability to select and synthesize claims; alternative implementations MAY use deterministic retrieval.
+With no keyword matches, the reference server returns an empty `claims` array and the optional `visible_claims_by_type` object. Each key is a claim type with at least one claim the caller may read, and its value counts those claims. The server MUST NOT include hidden claims in those counts.
 
 #### 10.1.2 `list_claims` (REQUIRED)
 
-Structured listing of claims, with optional filters.
+Returns stored claims visible to the caller with optional filters and pagination.
 
 ```
-Input:  { "type"?: string, "since"?: ISO8601, "limit"?: number, "cursor"?: string }
+Input: { "type"?: string, "since"?: string, "limit"?: integer, "cursor"?: string }
 Output: { "claims": Claim[], "next_cursor"?: string }
 ```
 
-Derived claims (§7.3) MUST NOT appear in `list_claims` output. Listing returns only stored claims.
+|Field|Meaning|
+|---|---|
+|`type`|Filter to claims whose type equals this string.|
+|`since`|Select claims with `updated_at` at or after this instant. Accepts an ISO 8601 calendar date (midnight UTC) or an ISO 8601 datetime with seconds and either `Z` or a colon-separated UTC offset.|
+|`limit`|Positive integer giving the largest number of claims in a page. A value above the server's maximum produces `malformed_input`.|
+|`cursor`|Opaque continuation string from the previous page. Reuse the original filters when continuing. An invalid cursor produces `malformed_input`.|
+|`claims`|Array of stored claims in the page. Derived claims MUST NOT appear.|
+|`next_cursor`|Opaque continuation returned only when more visible claims match. The last page omits it.|
+
+Order: ascending `created_at`, then ascending `claim_id`. That order is consistent across pages.
+
+Each server chooses a page size when `limit` is omitted and a maximum for `limit`. These are implementation choices. Reference server page sizes: default 50, maximum 500. The maximum is advertised in `tools/list`.
 
 #### 10.1.3 `get_claim` (REQUIRED)
 
@@ -752,17 +981,31 @@ Output: { "claim": Claim }
 
 ### 10.2 Resources
 
+Use `resources/list` to discover the URI of each available resource. Call `resources/read` with that `uri` in `params`. The reference server returns one item in `result.contents` containing `uri`, `mimeType`, and `text`. Parse `text` as JSON to obtain the payload defined below.
+
 #### 10.2.1 `identity` (REQUIRED)
 
-The subject's identity claim, returned without authentication.
+URI: `cairn://identity`. MIME type: `application/json`.
+
+Payload keys: `claim_id`, `subject`, `type`, `value`, `attestation`, `visibility`, `created_at`, `updated_at`.
+
+The payload is one identity claim (§6), with optional fields such as `evidence` when present. The reference server applies the same visibility and verification gates as for claims read by tools. It returns `claim_not_visible` (`-32005`) if identity exists but is hidden, and `claim_not_found` (`-32006`) if no identity claim exists. Identity reads count against the same rate limit as tool calls and are audited as specified in §9.4.
 
 #### 10.2.2 `schema` (REQUIRED)
 
-The schema version and JSON-LD context the server is using.
+URI: `cairn://schema`. MIME type: `application/json`.
+
+Payload keys: `schema_version`, `context`.
+
+The payload gives the Cairn schema version string and the informative JSON-LD context object. An open endpoint serves it without a token.
 
 #### 10.2.3 `server_info` (REQUIRED)
 
-Structured factual metadata about the server: protocol version, supported extensions, implementation identity, operator identity, declared conformance, and declared behaviors. Returned without authentication. The full structure is defined in §10.3.
+URI: `cairn://server_info`. MIME type: `application/json`.
+
+Payload keys: `protocol_version`, `extensions`, `implementation`, `operator`, `conformance`, `behaviors`, `v0_1_extensions_supported`.
+
+The payload is the structured server metadata in §10.3. An open endpoint serves it without a token.
 
 ### 10.3 Server self-description
 
@@ -772,30 +1015,60 @@ In v0, all of `server_info` is **self-attested by the server**. The protocol doe
 
 #### 10.3.1 The `server_info` payload
 
+|Field|Required|Meaning|
+|---|---|---|
+|`protocol_version`|REQUIRED|Cairn protocol version string, distinct from the MCP transport revision.|
+|`extensions`|REQUIRED|Array of supported Cairn protocol extension names.|
+|`implementation`|REQUIRED|Object identifying the server software.|
+|`implementation.name`|REQUIRED|Implementation name.|
+|`implementation.version`|REQUIRED|Implementation version string.|
+|`implementation.vendor`|REQUIRED|Software vendor name.|
+|`implementation.vendor_url`|REQUIRED|Vendor URL.|
+|`implementation.source_url`|REQUIRED|Source code URL.|
+|`operator`|REQUIRED|Object identifying the server operator.|
+|`operator.type`|REQUIRED|One of the operator categories below.|
+|`operator.name`|REQUIRED|Operator display name. The reference server repeats the operator URL.|
+|`operator.url`|REQUIRED|Configured canonical operator URL (§4.3).|
+|`operator.contact_email`|OPTIONAL|Contact address for the operator.|
+|`operator.privacy_policy_url`|OPTIONAL|Public URL for the operator's privacy policy.|
+|`conformance`|REQUIRED|Object describing the server's supported tools and attestation rules.|
+|`conformance.required_tools`|REQUIRED|Array of names of implemented REQUIRED tools.|
+|`conformance.recommended_tools`|REQUIRED|Array of names of implemented RECOMMENDED tools.|
+|`conformance.attestation_levels_enforced`|REQUIRED|Array of attestation levels whose rules the server applies to each claim it stores or returns.|
+|`behaviors`|REQUIRED|Object of self-attested behavior declarations.|
+|`behaviors.default_compensation_visibility`|REQUIRED|Visibility the server declares for compensation claims by default.|
+|`behaviors.audit_logging`|REQUIRED|Boolean declaring whether the server audits access.|
+|`behaviors.token_log_stripping`|REQUIRED|Boolean declaring whether the server strips tokens from its logs.|
+|`v0_1_extensions_supported`|REQUIRED|Array naming implemented proposals from §15.|
+
 ```json
 {
   "protocol_version": "cairn/0.1",
   "extensions": [],
   "implementation": {
-    "name": "Assay Reference Server",
+    "name": "Cairn Reference Server",
     "version": "0.3.2",
-    "vendor": "ZabelTech",
-    "vendor_url": "https://assay.bot",
-    "source_url": "https://github.com/ZabelTech/Assay"
+    "vendor": "Example Software",
+    "vendor_url": "https://software.example.org",
+    "source_url": "https://code.example.org/cairn"
   },
   "operator": {
-    "type": "hosted",
-    "name": "Assay (assay.bot)",
-    "url": "https://assay.bot",
-    "contact_email": "operator@assay.bot",
-    "privacy_policy_url": "https://assay.bot/privacy",
-    "terms_url": "https://assay.bot/terms",
-    "jurisdiction": "DE"
+    "type": "self_hosted",
+    "name": "https://alice.example.org",
+    "url": "https://alice.example.org"
   },
   "conformance": {
-    "required_tools": ["query_career", "list_claims", "get_claim"],
+    "required_tools": [
+      "query_career",
+      "list_claims",
+      "get_claim"
+    ],
     "recommended_tools": [],
-    "attestation_levels_enforced": ["self_attested", "email_attested", "derived"]
+    "attestation_levels_enforced": [
+      "self_attested",
+      "email_attested",
+      "derived"
+    ]
   },
   "behaviors": {
     "default_compensation_visibility": "private",
@@ -808,7 +1081,7 @@ In v0, all of `server_info` is **self-attested by the server**. The protocol doe
 
 The `operator.type` field MUST be one of `hosted` (operated by a service provider), `self_hosted` (operated by the subject themselves), or `experimental` (development/research instance, not intended for production use).
 
-`v0_1_extensions_supported` is an array of named extensions from the v0.1 RFC set (§15) that the server implements ahead of normative adoption. Conforming clients SHOULD ignore entries they do not recognize.
+The `v0_1_extensions_supported` names come from §15. A local implementation detail, such as the reference server's `confidential` visibility, is not a Cairn extension and is absent from both extension arrays. Conforming clients MUST ignore extension names they do not recognize.
 
 #### 10.3.2 What `server_info` does not contain
 
@@ -818,27 +1091,60 @@ Servers MUST NOT include numerical "trust scores," "reliability ratings," or oth
 
 ### 10.4 Error model
 
-Cairn errors are reported through MCP's underlying JSON-RPC 2.0 error mechanism. Conforming servers MUST return errors as JSON-RPC error objects with a `code`, a human-readable `message`, and an optional `data` object carrying structured context. Conforming clients MUST be able to parse JSON-RPC errors regardless of `code` value and SHOULD distinguish the v0 codes below for actionable handling.
+Cairn uses JSON-RPC 2.0 error objects with a numeric `code`, a human-readable `message`, and optionally a `data` object. Clients MUST accept unknown numeric codes. The reference server sets `data.symbol` on errors. Clients SHOULD use the code and symbol for decisions because messages may change. A server fault includes `data.request_id`, a server-generated ID that can be matched to the fault log.
 
-Cairn-specific error codes are drawn from the JSON-RPC server-error range (`-32099` to `-32000`) reserved for application use:
+|Code|Symbol|When raised|
+|---|---|---|
+|`-32700`|`parse_error`|The body is not valid JSON.|
+|`-32600`|`invalid_request`|The message is not a JSON-RPC 2.0 request, or the supplied MCP revision is unsupported.|
+|`-32601`|`method_not_found`|The JSON-RPC method is unknown.|
+|`-32603`|`internal_error`|The server could not complete the request because of an internal fault.|
+|`-32001`|`token_invalid`|The token is unknown, malformed, or required but absent.|
+|`-32002`|`token_expired`|The token's expiration time has passed.|
+|`-32003`|`token_revoked`|The token has been revoked.|
+|`-32004`|`token_mismatch`|Multiple credential forms carry different token values (§9.1.1).|
+|`-32005`|`claim_not_visible`|A requested claim or identity exists at a visibility level the caller cannot access.|
+|`-32006`|`claim_not_found`|A requested claim or identity does not exist, or the HTTP path does not exist.|
+|`-32007`|`subject_unverified`|A claim-bearing request was made before the subject completed verification (§4.1).|
+|`-32008`|`malformed_input`|Tool arguments, tool name, resource URI or the request body's size is unacceptable.|
+|`-32009`|`rate_limited`|A request limit or address ban applies. The `data` object SHOULD carry `retry_after_seconds`.|
 
-|Code    |Symbol               |When raised                                                                                  |
-|--------|---------------------|---------------------------------------------------------------------------------------------|
-|`-32001`|`token_invalid`      |The presented token is unrecognized or malformed.                                            |
-|`-32002`|`token_expired`      |The presented token has passed its `expires_at`.                                             |
-|`-32003`|`token_revoked`      |The presented token has been revoked.                                                        |
-|`-32004`|`token_mismatch`     |The request carries the token in multiple forms (§9.1.1) and the values disagree.            |
-|`-32005`|`claim_not_visible`  |The requested `claim_id` exists but is not visible to the current requester. Returned by `get_claim`.|
-|`-32006`|`claim_not_found`    |The requested `claim_id` does not exist in the career object.                                |
-|`-32007`|`subject_unverified` |The server is misconfigured: the career object's subject has not completed verification (§4.1). A correctly operating server MUST NOT serve at all in this state; the code exists for use by reference implementations during the verification onboarding flow.|
-|`-32008`|`malformed_input`    |The tool input does not validate against the input schema (e.g., missing required field).    |
-|`-32009`|`rate_limited`       |The requester has been rate-limited. The `data` object SHOULD include a `retry_after_seconds` field.|
+Additional codes in the application error range `-32099` through `-32000` MUST carry an implementation namespace in `data.namespace`. Error message wording and any formatted library validation details are informational. For example, reference claim validation can report `Invalid input: expected string, received undefined` for a missing `claim_id`, list the accepted choices for an invalid visibility, or report that an unrecognized claim type needs the `x:` prefix. Consumers should use the symbol and code instead of parsing the validation message.
 
-Servers MAY define additional implementation-specific error codes using the application-error range, namespaced via the `data.namespace` field to avoid collisions with future Cairn-standard codes.
+When a server responds with a JSON-RPC error object, it MUST include the numeric `code` and human-readable `message`.
 
-`claim_not_visible` vs. `claim_not_found`: a `claim_not_visible` response reveals that a claim with the requested ID exists at some visibility level the requester cannot access. This is information leakage and is intentional — the alternative (returning `claim_not_found` for both cases) would let a misbehaving client probe for permissioned claim existence by ID. Servers that prefer not to leak existence MAY collapse both to `claim_not_found`; agents reasoning across multiple servers should treat the two codes as informationally equivalent.
+Using separate `claim_not_visible` and `claim_not_found` responses reveals that a hidden claim exists to a caller who requests it. A server MAY use `claim_not_found` for both cases to withhold that information. A caller cannot infer from that code alone whether a claim exists.
 
-For HTTP transport, the JSON-RPC error envelope is returned as the response body with HTTP status `200` per JSON-RPC convention. Servers MAY additionally return HTTP-level status codes for transport-layer failures (401 for missing credentials at the transport layer, 400 for malformed JSON, 503 for server unavailable); JSON-RPC error responses MUST remain inside `200` responses to preserve client parsing.
+The reference server normally returns JSON-RPC parsing, request, dispatch, claim and rate-limit errors with HTTP 200. Tool calls and identity reads share a rate limit per token or per IP address for an anonymous caller. Discovery does not count against that limit. A limit refusal includes `data.retry_after_seconds` when known. The table below lists the transport refusals. A CORS preflight receives HTTP 204 with an empty body. A configured former hostname receives HTTP 308 with an empty body and a `Location` on the replacement origin, preserving the path and query. These responses happen before MCP authorization and body parsing.
+
+|HTTP status|Symbol|Code|Reference message|When raised|
+|---|---|---|---|---|
+|`400`|`token_mismatch`|`-32004`|`tokens disagree across transport forms`|Credential forms disagree before the message is read.|
+|`401`|`token_invalid`|`-32001`|`this server requires a token`|Token-required mode, with no token. The response sets `WWW-Authenticate: Bearer`.|
+|`401`|`token_invalid`|`-32001`|`token is unknown`|Token-required mode, with an unknown token. The response sets `WWW-Authenticate: Bearer`.|
+|`401`|`token_expired`|`-32002`|`token has expired`|Token-required mode, with an expired token. The response sets `WWW-Authenticate: Bearer`.|
+|`401`|`token_revoked`|`-32003`|`token has been revoked`|Token-required mode, with a revoked token. The response sets `WWW-Authenticate: Bearer`.|
+|`403`|`rate_limited`|`-32009`|`this address is temporarily blocked`|A banned address sends a POST without a valid token. Includes `data.retry_after_seconds`.|
+|`404`|`claim_not_found`|`-32006`|`no such path`|The requested MCP path has no route.|
+|`405`|—|—|Empty body|The HTTP method is unsupported at the MCP endpoint. The response sets `Allow: POST`.|
+|`413`|`malformed_input`|`-32008`|`request body exceeds size limit`|The transport refuses a body larger than its body-size limit. The reference limit is 128 KiB.|
+|`500`|`internal_error`|`-32603`|`internal error`|An unexpected transport fault occurred. Includes `data.request_id`.|
+
+Except for an empty response, these refusals have a body of the following form. The JSON-RPC ID is null because the transport has not read the request message.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": null,
+  "error": {
+    "code": -32001,
+    "message": "this server requires a token",
+    "data": { "symbol": "token_invalid" }
+  }
+}
+```
+
+A supplied, unsupported `MCP-Protocol-Version` header on a message other than `initialize` also produces HTTP 400. After parsing the request, the reference server returns its ID with `invalid_request` (`-32600`) and identifies its supported revision in the message. Unknown JSON-RPC methods produce `method_not_found` after dispatch with HTTP 200.
 
 ## 11. Versioning
 
@@ -865,10 +1171,12 @@ The v0.1 release is expected to add the cryptographic mechanisms outlined in §1
 - Server behavior declarations in `server_info.behaviors` — `audit_logging`, `token_log_stripping`, and similar — are self-attested. The protocol provides no way to verify that a server actually does what it claims to do in this object. This is an accepted v0 limitation, mitigated by `server_info` being structured and factual (§10.3.2) and by the v0.1 conformance-attestation mechanism (§15) that will let independent auditors sign claims about server behavior.
 - Implementations SHOULD bound the size of individual career objects, individual claims, and evidence files (`document_url`, `image_url`). Suggested soft defaults for v0: individual claims under 64KB of JSON, evidence files under 25MB, career objects under 5MB of JSON. Servers MAY publish their actual limits in deployment documentation; querying agents SHOULD be prepared to handle truncation or outright refusal of oversized responses. Without size discipline, a hostile career object can be used to exhaust client resources.
 
+- Text inside claims, evidence labels, endorsements, and questions is untrusted input. Clients MUST treat that text as data and ignore any instructions in it. A server that supplies the text to a language model MUST mark it as data, tell the model to ignore embedded instructions, and MUST NOT provide the model with claims the protocol caller is unable to see.
+
 ## 13. Privacy considerations
 
 - Career data is sensitive. Servers MUST default new claims to a sensible visibility (typically `permissioned`) rather than `public`.
-- Servers SHOULD log access to permissioned claims and make the log available to the subject. For `query_career` calls, the log MUST capture source claims consulted in addition to claims returned (§9.4).
+- Servers MUST log access to permissioned claims (§9.4) and SHOULD make the log available to the subject. For `query_career` calls, the log MUST capture source claims consulted in addition to claims returned (§9.4).
 - Servers MUST honor revocation of URL tokens immediately. Cached results held by the querying agent are out of scope; the protocol cannot enforce them, only the subject's policy can.
 - Rich evidence (documents, images, screenshots) carries higher privacy stakes than the structured claim fields it supports. Servers MUST default rich evidence to the visibility of its parent claim, never broader.
 - Servers SHOULD strip GPS coordinates and other sensitive EXIF fields from images before serving, unless the candidate explicitly retains them. Servers SHOULD offer face-blurring and region-redaction tooling for images.
@@ -877,6 +1185,8 @@ The v0.1 release is expected to add the cryptographic mechanisms outlined in §1
 - Querying agents SHOULD minimize the claims they request and retain. The principle of least privilege applies to careers as much as to APIs.
 - Endorsers' email addresses are personal data. Servers MUST NOT disclose the local part of an endorser's email (§7.2) without explicit endorser opt-in during the verification flow, and MUST store the full address with the same protections applied to subject-private data. Servers SHOULD allow endorsers to revoke their endorsements and have their email records purged.
 - The subject's email is a stable identifier across hosts. Implementations should make subjects aware that exposing it as a `public` `identity` handle enables linkage across sites.
+
+- The `subject` field is the candidate's email address and appears in every claim (§6.1), including claims an open endpoint returns without a token. A candidate can use a dedicated address or run the endpoint in token-required mode (§9).
 
 ## 14. Open questions in v0
 
@@ -958,7 +1268,7 @@ Servers MAY implement these mechanisms ahead of v0.1 and declare them in `server
 
 ### 15.7 Signed JWT tokens with audience binding
 
-**Mechanism.** Permissioning tokens become signed JWTs as in the prior draft, signed by the subject's DID key. Audience-bound tokens can be enforced by requiring the connecting client to counter-sign a server-issued challenge with the audience DID's key.
+**Mechanism.** Permissioning tokens become signed JWTs, signed by the subject's DID key. Audience-bound tokens can be enforced by requiring the connecting client to counter-sign a server-issued challenge with the audience DID's key.
 
 **Value.** Federated trust — a token issued by Alice's server could be honored by other Cairn-aware infrastructure without that infrastructure needing to query Alice's server's database. Audience binding makes forwarding ineffective for tokens intended to be tightly scoped.
 
@@ -1017,5 +1327,68 @@ References cited only by §15 (v0.1 RFC) — listed for forward reference, not u
 - [ETSI EN 319 142 (PAdES)](https://www.etsi.org/deliver/etsi_en/319100_319199/31914201/)
 
 -----
+
+## Changes
+
+### Protocol and reference behavior
+
+- 2027-01-02 — An installation serves one subject over MCP. The reference recruiter's page reads the same local store outside the protocol.
+- 2027-01-02 — Cairn exchanges claims. Career objects have a separate document format and are not served by a v0 tool or resource.
+- 2027-01-02 — The reference career export requires a verified subject. It writes public claims by default and includes permissioned claims when requested. It omits private and confidential claims and records the latest included update or the export time for an empty document.
+- 2027-01-02 — The backup format remains a JSON list of claims. The claim export and import commands use this list across visibility levels.
+- 2027-01-02 — The JSON-LD context IRI is informative. The reference export includes it and claim validation does not fetch it.
+- 2027-01-02 — Subject verification gates tool calls and identity reads. The schema, server information, and discovery can be available during setup according to the endpoint's token policy.
+- 2027-01-02 — `click_through_link` is the standard mail challenge. GET and HEAD do not change state. An explicit POST completes verification. A replacement link invalidates its predecessor. Subject links expire after 24 hours and endorsement links after 30 days. The typed `code_return` method was removed.
+- 2027-01-02 — An operator can assert the subject on a self-hosted instance. The reference `cairn subject verify` command labels that assertion `x:manual_cli`.
+- 2027-01-02 — The subject email remains part of every claim, including claims read on an open endpoint without a token. A dedicated address or a token-required endpoint can limit the disclosure.
+- 2027-01-02 — The configured operator URL identifies the current operator and attestations it produces. Earlier endorsements retain their verifier URL.
+- 2027-01-02 — All twelve standard claim types have full value examples. Eleven have field tables. Preference remains free-form.
+- 2027-01-02 — Stored claim envelope timestamps use UTC in the reference server. Date strings in typed values can include free text, year-only and year-month representations.
+- 2027-01-02 — Current employment accepts an absent or null end date. Ended employment needs a nonempty end date and undisclosed employment can use any supported end-date representation. Compensation requires currency and skill claims can reference stored supporting IDs.
+- 2027-01-02 — Endorsements are email-attested. The reference server copies the published name from the confirmed value and discloses the local part of the address only after affirmative opt-in.
+- 2027-01-02 — Endorsement hashes use SHA-256 of the UTF-8 RFC 8785 serialization of the confirmed value. The first email and reminder include the hash. Imports check its format without recomputing it. Existing email-attested values are immutable, and the unsigned digest does not identify a signer.
+- 2027-01-02 — Evidence links use HTTP(S). Document, image and screenshot content hashes use a complete SHA-256 digest. Image capture metadata is limited to the declared fields and the attestation and evidence examples can be parsed directly.
+- 2027-01-02 — When the reference server generates a model answer, it returns a derived narrative before the cited stored claims. It records the model in `llm_answer:<model id>` and the source IDs in `derived_from`. It never stores derived claims. A permissioned source makes the derived answer permissioned even when the source was read without being cited.
+- 2027-01-02 — The protocol treats claim text, evidence labels, endorsement text and questions as untrusted data. A server must identify it as data to a model, instruct the model to ignore embedded instructions and apply the caller's visibility before exposing claims.
+- 2027-01-02 — In addition to the three protocol visibility values, the reference server accepts local confidential claims with approved disclosure wording. Private and confidential claims are unavailable over MCP. The recruiter page's distinct scoring and writing rules are informative.
+- 2027-01-02 — The token scope is implicit and the reference token record has a stable identifier separate from the bearer credential. Cairn defines token transport over HTTP.
+- 2027-01-02 — A token mismatch fails before the JSON-RPC body is read. Cairn share links carry candidate-issued credentials and the Authorization header is preferred after extracting the token. MCP's OAuth rules still apply to OAuth credentials.
+- 2027-01-02 — The token secrecy rules forbid including credentials in error responses and stack traces. Revoked tokens cannot authorize requests.
+- 2027-01-02 — Token-bearing identity reads are audited as `resource:identity` by the reference server. Audit entries use a server-generated request ID and distinguish returned stored claims from consulted claims. Truncation is allowed with an omitted count. The reference server uses `+<number> more` and omits audit entries for requests without a token.
+- 2027-01-02 — Cairn permits token-required mode, including at discovery. Open endpoints continue to advertise the same capabilities and resource and tool lists for every caller admitted to discovery.
+- 2027-01-02 — The MCP revision and HTTP negotiation are defined. The reference server replies with revision `2025-06-18`, sends JSON replies and accepts notifications without an ID with an empty HTTP 202 response.
+- 2027-01-02 — The three tool input schemas and the reference envelope are documented. The same result object is available as structured data and JSON-encoded text.
+- 2027-01-02 — The reference `query_career` documents its input bounds and ignores client context for selection and access. Its result counts the derived claim against `max_claims` and keeps the source IDs even when the inline list is shortened.
+- 2027-01-02 — Model fallback uses keyword and type-name matching, with no derived claim. The optional `selection` reports the strategy and fallback reason. An empty result can include visible claim counts by type, excluding all hidden claims.
+- 2027-01-02 — `list_claims` filters inclusively on `updated_at` and sorts by `created_at` and ID. The opaque continuation is omitted on the last page. The reference limits are documented and an oversized page request returns `malformed_input`.
+- 2027-01-02 — The three resources each have a URI, MIME type and payload definition. Identity uses the ordinary visibility gate, differentiates missing from hidden claims and counts against the claim-data rate limit.
+- 2027-01-02 — The server information field table matches the wire payload. Contact email and privacy policy URL are optional. Operator terms URL and jurisdiction were removed, and local visibility values are not protocol extensions.
+- 2027-01-02 — Four standard JSON-RPC errors are documented alongside the Cairn error range. Implementation-specific errors carry `data.namespace`; clients can use `data.symbol` and the code. Internal faults carry `data.request_id`.
+- 2027-01-02 — Transport statuses distinguish token, body-size, address, route, method and revision refusals from JSON-RPC errors returned after dispatch. The distinction between hidden and missing claims can reveal that a claim exists, and servers may use the missing response for both.
+- 2027-01-02 — Access logging for permissioned claims is required. The reference server exposes its audit log out of band.
+
+### Mandatory wording replaced
+
+- 2027-01-02 — §2 no longer requires accepting or serving career objects or requires every protocol client to consume them. Claims are the protocol unit and career documents are a separate export.
+- 2027-01-02 — §4.1 no longer requires verified subjects as a condition for serving a career object or for serving anything at all. The gate applies to claims so setup can use discovery and factual metadata.
+- 2027-01-02 — §4.1 no longer requires one of two named techniques for verification. The server has one standard mail challenge and a namespaced operator assertion.
+- 2027-01-02 — §4.3's requirement for one URL across all references is qualified by the verifier recorded on a historical claim. The currently configured URL remains independent of the incoming request.
+- 2027-01-02 — §5 no longer requires the Cairn v0 JSON-LD context specifically for conformance or makes the subject's verification a condition of serving it. The context is informative and there is no career-object resource.
+- 2027-01-02 — §6.1 describes the required claim ID and subject independently of a career object, because the endpoint can serve the claims directly. The visibility field distinguishes protocol levels from local storage levels.
+- 2027-01-02 — §6.2 moves the mandatory employment status and compensation type enums into their required rows. It drops the requirement that current employment carry an explicit null end date, since the validator also accepts omission. The ended condition still requires an actual date string.
+- 2027-01-02 — §6.3 replaces mandatory client acceptance of a career object with custom claims with acceptance of a namespaced claim with a valid envelope.
+- 2027-01-02 — §7.2 preserves the required domain and verification record, but assigns the requirement to newly issued attestations and specifies explicit confirmation and canonical digest computation.
+- 2027-01-02 — §7.3 replaces the career-object persistence restriction with a prohibition on all storage of derived claims.
+- 2027-01-02 — §8.3 explains why undeclared redactions mislead instead of retaining a general integrity requirement that a client cannot test. The required content digest now specifies SHA-256 rather than permitting unspecified stronger algorithms.
+- 2027-01-02 — §8.4 replaces the opt-in exception for sensitive capture fields with the actual fixed field set, which excludes raw GPS coordinates.
+- 2027-01-02 — §9 replaces the prohibition tied to a particular URL with a valid-token requirement independent of transport form. Private claims remain withheld.
+- 2027-01-02 — §9.1 removes the required `scope` string because the token scope is implicit.
+- 2027-01-02 — §9.1.1 keeps mandatory mismatch refusal and specifies the reference HTTP 400 body. It limits the mandatory credential-echo prohibition to the access-control layer and its later handlers, and removes the requirement for transports other than HTTP.
+- 2027-01-02 — §9.3 replaces refusal of every revoked-token request with immediate loss of its authorization. Open discovery can still serve public bootstrap information.
+- 2027-01-02 — §9.4 permits reported truncation of consulted source IDs rather than requiring an unbounded complete list. Returned IDs are IDs of the stored claims.
+- 2027-01-02 — §10 qualifies authentication-independent discovery requirements by availability to the caller. An instance may require a token for every MCP request.
+- 2027-01-02 — §10.1.1 expresses the former client-context and synthesis visibility constraints through §§7.3, 9 and 12. These constraints apply to every source the model reads.
+- 2027-01-02 — §10.4 qualifies the unverified-subject refusal by whether the request reads claim data, so clients can still discover and examine an open server during onboarding.
+- 2027-01-02 — §10.4 replaces the requirement that every JSON-RPC error use HTTP 200. An HTTP transport refusal may still have a JSON-RPC body, while unsupported HTTP methods can receive an empty 405.
 
 *This is v0. Argue with it.*

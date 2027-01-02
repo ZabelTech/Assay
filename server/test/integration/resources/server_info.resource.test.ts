@@ -48,7 +48,7 @@ describe("§10.3 server_info resource", () => {
 	});
 
 	it("does NOT contain free-text trust statements or about prose", async () => {
-		// WHY: §10.3.4 — Servers MUST NOT include free-text "about us" or "trust statements" in server_info.
+		// WHY: §10.3.2 — Servers MUST NOT include free-text "about us" or "trust statements" in server_info.
 		// Trust is signaled through structure, not prose an LLM agent might credulously interpret.
 		const info = await readInfo();
 		expect(info.about).toBeUndefined();
@@ -57,7 +57,7 @@ describe("§10.3 server_info resource", () => {
 	});
 
 	it("does NOT contain numerical trust scores or reliability ratings", async () => {
-		// WHY: §10.3.4 — no scalar trust signals. Trust levels are determined by who attests, not by a number.
+		// WHY: §10.3.2 — no scalar trust signals. Trust levels are determined by who attests, not by a number.
 		const info = await readInfo();
 		expect(info.trust_score).toBeUndefined();
 		expect(info.reliability).toBeUndefined();

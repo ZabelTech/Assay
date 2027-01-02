@@ -105,7 +105,25 @@ export function buildEndorsementClaim(
 // taken from here, so that it is what is stored.
 function dryRun(deps: ClaimDeps, request: EndorsementRequest, now: number): Claim {
 	try {
-		return deps.claims.check(buildEndorsementClaim(deps, { ...request, discloseLocal: true }, now));
+		// A solicitation persists its value as JSON before the button is pressed. Model that boundary
+		// here so the hash is computed over the same value the later completion will read.
+		const storedValue = JSON.parse(JSON.stringify(request.value)) as unknown;
+		const stripPrototypeKeys = (value: unknown): unknown => {
+			if (Array.isArray(value)) return value.map(stripPrototypeKeys);
+			if (value === null || typeof value !== "object") return value;
+			return Object.fromEntries(
+				Object.entries(value)
+					.filter(([key]) => key !== "__proto__")
+					.map(([key, inner]) => [key, stripPrototypeKeys(inner)]),
+			);
+		};
+		return deps.claims.check(
+			buildEndorsementClaim(
+				deps,
+				{ ...request, value: stripPrototypeKeys(storedValue), discloseLocal: true },
+				now,
+			),
+		);
 	} catch (err) {
 		// The stack ran out before a check could name the reason.
 		if (err instanceof RangeError) throw refusal("value is nested too deeply");
@@ -125,6 +143,9 @@ function endorsementMail(deps: SendDeps, claim: Claim, challenge: string): strin
 		`If you confirm, this is recorded with your mail domain (${domainOf(claim)}):`,
 		"",
 		...text,
+		"",
+		"This is the payload_hash recorded with the text above. You can keep this mail and compare it later.",
+		(claim.attestation as EmailAttestation).verification.payload_hash,
 		"",
 		endorsementAudience(claim.subject),
 		"",
