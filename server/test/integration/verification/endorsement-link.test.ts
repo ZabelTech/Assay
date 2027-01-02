@@ -636,8 +636,10 @@ describe("the endorsement link", () => {
 		});
 		expect(sent.status).toBe(202);
 		const body = server.outbox()[0]?.body ?? "";
-		const solicitationId = (await sent.json() as { solicitation_id: string }).solicitation_id;
-		expect((await post(server, `/admin/api/endorsement/${solicitationId}/resolicit`)).status).toBe(202);
+		const solicitationId = ((await sent.json()) as { solicitation_id: string }).solicitation_id;
+		expect((await post(server, `/admin/api/endorsement/${solicitationId}/resolicit`)).status).toBe(
+			202,
+		);
 		const reminderBody = server.outbox()[1]?.body ?? "";
 		const link = lastLink(server);
 		const form = await readForm(link, await open(server, link));
@@ -648,7 +650,7 @@ describe("the endorsement link", () => {
 		expect((await submit(server, form)).status).toBe(200);
 		const [claim] = endorsements(server);
 		const hash = attestationOf(claim).verification.payload_hash;
-		expect(body.split("\n")).toContain(hash);
+		expect(body.split("\n")).toContain(hash); // TEMP
 		expect(reminderBody.split("\n")).toContain(hash);
 		const text = '{"endorser_name":"Bob","summary":"Exact.","x:score":null}';
 		expect(serialise(claim?.value)).toBe(text);
