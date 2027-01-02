@@ -6,7 +6,7 @@
 
 The live state is `/data/cairn.db` and its SQLite side files, `cairn.db-wal` and `cairn.db-shm`. They hold claims of every visibility, token hashes, audit records, mail-link state and submissions. SQLite removes the side files after the last connection closes cleanly. An unclean stop may leave committed writes in the WAL.
 
-This release deletes submissions after `MATCH_RETENTION_DAYS` at startup, daily and on new submissions. Expired mail-link rows are cleared at startup and daily. The operator owns all backup copies and any files a restore or migration left behind. Deleting a record in the application leaves any saved copies intact.
+This release deletes submissions after `MATCH_RETENTION_DAYS` at startup, daily and on new submissions. The verification routes clean up ended mail links when verification is requested or used. The process also runs the cleanup daily. Restarting starts a new daily interval. Subject links expire after 24 hours and endorsement links after 30 days. The cleanup keeps ended rows for up to another 30 days, counted from completion for completed endorsement requests. The operator owns all backup copies and any files a restore or migration left behind. Deleting a record in the application leaves any saved copies intact.
 
 Older volumes may hold uploaded evidence in `/data/evidence`, candidate documents in `/data/candidate-corpus`, and a wiki repository in `/data/wiki-repo`. This release does not read them. Review their contents and remove them once the upgrade is accepted and you have decided which originals to keep. Keep them while a return to the previous version might still require them.
 
@@ -20,10 +20,10 @@ Older volumes may hold uploaded evidence in `/data/evidence`, candidate document
 Run inside the running container. Use a destination outside the volume with room for another copy of the database. With the default submission and audit bounds, budget about 920 MB plus the size of your own claims. Check `df -h /tmp` first.
 
 ```sh
-cairn backup /tmp/before-deploy.db
+cairn backup <target>
 ```
 
-Use a fresh destination. The command refuses an existing file and writes the backup with mode 600. It takes a consistent SQLite `VACUUM INTO` snapshot from a separate connection and includes committed WAL writes while the server runs. When a second connection held the write lock in a drill, a database request waited about five seconds. A direct copy of a live main file opened successfully but restored no claims on a small database and only 30 of 60 rows on a database of about 6 MB.
+Use a fresh destination such as `/tmp/before-deploy.db`. The command refuses an existing file and writes the backup with mode 600. It takes a consistent SQLite `VACUUM INTO` snapshot from a separate connection and includes committed WAL writes while the server runs. When a second connection held the write lock in a drill, a database request waited about five seconds. A direct copy of a live main file opened successfully but restored no claims on a small database and only 30 of 60 rows on a database of about 6 MB.
 
 Copy the backup off the machine immediately, before it stops. Use `fly ssh sftp get /tmp/before-deploy.db -a <app>` or `docker cp <container>:/tmp/before-deploy.db ./before-deploy.db`. Restrict the off-machine copy to the owner, keep it in private storage, and test it with the restore procedure on a scratch server. Remove the temporary file in the container once the off-machine copy is confirmed, and delete retained copies once their recovery window ends. They contain private claims, token hashes and submissions.
 
@@ -77,10 +77,10 @@ Check `/healthz` and compare claims using a pre-backup reader token. This releas
 1. Run this sequence on a scratch app first. Create a scratch app and volume, start the previous image, add invented data, upgrade, and roll back before touching the live server.
 2. Record the image actually running. On Fly use `fly image show -a <app>`. In Docker use `docker inspect --format '{{.Image}}' <container>`. Keep its configuration too.
 3. Compare `fly.toml` and the names from `fly secrets list -a <app>` with [configuration.md](configuration.md). Compare values with your own secret records. Fly lists secret names only. This release refuses malformed values the previous one could accept silently.
-4. Verify the subject if needed. The recruiter page answers 503 until the subject is verified. On the current image, run the following, using the previous-version command prefix where appropriate.
+4. Verify the subject if needed. The recruiter page answers 503 until the subject is verified. On the current image, run the following with the subject's email address, such as `you@example.com`. Use the previous-version command prefix where appropriate.
 
    ```sh
-   cairn subject verify you@example.com
+   cairn subject verify <email>
    ```
 
 5. Run the claim check below and repeat until a whole import passes.
@@ -129,7 +129,7 @@ Export again after each repair. Take a fresh database copy after fixing a table-
 
 The migration removes uploaded PDFs from the database and keeps the extracted job text. Failed submissions lose their text. Previous highscore entries stay public. Each receives a list of the claims that were non-private at migration time. Deleting or reducing the visibility of one of these claims hides the entry. An older entry can contain reworded material from a `permissioned` claim. Inspect it with `cairn match show` and remove it with `cairn match remove` if needed.
 
-Before the first start, set the retention period you intend to use. The server prunes submissions past that age at startup, including their highscore entries. Reader token expiries more than 365 days away are shortened. Existing mail links stop working after their stored state changes.
+Before the first start, set the retention period you intend to use. The server prunes submissions past that age at startup, including their highscore entries. Reader token expiries more than 365 days away are shortened. Existing verification mail links point to routes this release removed. Issue fresh links.
 
 The first open by a development server or a `cairn` command that opens the database for writes also runs migrations. Back up before opening the database with new code. The migration runner saves a copy alongside the live database as `<database>.before-<step>.db`. It contains private claims and token hashes, and only the operator deletes it. Remove or archive it privately after validating the upgrade and closing the rollback window. The old feature directories remain on the volume as described under [State](#state).
 
@@ -193,3 +193,138 @@ Restore before starting the older server. The previous version has no migration 
 
 - This release — Tried by: local process rollback away from this release. Not tried: Docker or Fly rollback, including GitHub rejection and the Fly machine override.
 - Previous version — Tried by: local process restart on the pre-upgrade backup with authenticated claim comparison. Not tried: Docker or Fly rollback.
+
+## Move to a new address
+
+1. Point the new name at the Fly app and request its certificate with `fly certs add <new-name> -a <app>`. Check readiness with `fly certs show <new-name> -a <app>`. Keep the old name connected.
+2. Change `OPERATOR_URL` to the new HTTPS origin. In the same `fly.toml` change, set `OLD_HOSTS` to the old bare hostname. For multiple old names, use a comma-separated list. Leave the new hostname out of that list so the server can start. Deploy the change.
+3. Check the redirect with `curl -sI https://<old-name>/`. Expect 308 and a `Location` on the new origin. Check `/healthz` for 200 on both names. The redirect preserves the path and query.
+4. Give token holders the new address. Browsers can follow a link, including a token embedded in its path or query. Clients can drop the `Authorization` header on a cross-host redirect. Change their configured MCP URL to the new origin so they continue to send the token. Otherwise the request may be refused or see only public claims.
+5. Keep the old name and certificate as long as an issued link may still be in use. Verification links issued by this release before the move continue through the redirect. Reissue links from before the upgrade.
+
+- This release — Tried by: `old-hosts.test.ts` for redirects, path and query preservation, and health checks. Not tried: the Fly DNS, certificate and deployment sequence.
+- Previous version — Not tried: it has no old-host redirect. Upgrade before moving so the previous address can forward requests.
+
+## Open MCP
+
+The shipped Fly configuration has `MCP_PUBLIC` set to `"false"`. The owner opens MCP after deploying the release with its limits in place.
+
+1. Check the daily totals and rate limit in [configuration.md](configuration.md), set a spend limit at the model provider, and review all claims with `public` visibility.
+2. Set `MCP_PUBLIC` to `"true"` in `fly.toml`, merge, and approve the deployment.
+3. Check the public MCP endpoint with requests that carry no token. `tools/list` should return HTTP 200 with a JSON-RPC result. `list_claims` should return only public claims.
+
+   ```sh
+   curl -fsS https://<new-name>/mcp -H 'Content-Type: application/json' \
+     --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+   curl -fsS https://<new-name>/mcp -H 'Content-Type: application/json' \
+     --data '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_claims","arguments":{}}}'
+   ```
+
+4. To close it again, set the value to `"false"` and deploy. Issued tokens remain valid.
+
+- This release — Tried by: `mcp-private.test.ts` and `list_claims.test.ts` for the gate and anonymous visibility. Not tried: the live change and HTTP checks on Fly.
+- Previous version — Not tried: leave its public MCP gate closed and open MCP after the upgrade.
+
+## Stop and start
+
+In Docker, use `docker stop -t <seconds> <container>` and `docker start <container>`. In Fly, use `fly machine stop <machine-id> -a <app>` and `fly machine start <machine-id> -a <app>`. The Fly proxy may restart a stopped machine as soon as a request arrives. Use the waiting command in [Roll back](#roll-back) when the server must stay off during maintenance.
+
+This release handles SIGTERM and SIGINT. It stops accepting connections and waits up to `SHUTDOWN_GRACE_SECONDS`: 8 seconds by default and 120 seconds in `fly.toml`, with a 130-second kill timeout. Set the platform stop timeout above the shutdown grace. A running assessment may finish within the grace period, otherwise it is marked interrupted. The server closes its database after checkpointing the WAL. In the previous version there is no graceful stop handler, so keep the WAL with the main file and use a live backup before maintenance.
+
+On Docker startup, the entry point gives the `node` user ownership of the volume when starting as root, then drops privileges before starting the server. An in-container `cairn` command also runs as `node` and leaves ownership alone. A refused start prints `Configuration error:` followed by one line per problem. A database refusal identifies the path and reason. Correct the settings or the named database issue before trying again.
+
+- This release — Tried by: `shutdown.test.ts` process and unit tests, `docker-entrypoint.test.ts`, and `start.test.ts`. Not tried: Docker and Fly stop and start commands.
+- Previous version — Tried by: local process stop and restart in the rollback rehearsal. Not tried: Docker and Fly stop and start commands.
+
+## Storage
+
+The database ceiling used for admitting submissions and questions is `MATCH_MAX_DB_MB` (500 MB by default). It counts SQLite pages in use. Audit rows, writes in progress and operator claim writes can take the database beyond the submission ceiling. The actual volume also holds the WAL and backup copies. Check `df -h /data` if space is tight. On a physically full volume, remove an obsolete backup only after checking that it is expendable, or extend the volume to make writes possible again.
+
+```sh
+cairn match list
+cairn match show <match_id>
+cairn match remove <match_id>
+```
+
+List shows all retained submissions and their state, including failed, hidden and running entries. Show reads the job text and conversation. Show and remove accept either the match ID or public ID. A completed assessment appears on the highscore immediately. Remove takes it off the highscore and frees SQLite pages for reuse, even if the main file stays the same size. An update to a claim can hide entries or report that public entries used older wording. Use the list and show commands to locate and review those entries.
+
+- This release — Tried by: `matches.test.ts`, `publication.test.ts`, and `stats.test.ts`. Not tried: recovering a physically full Fly volume or extending it.
+- Previous version — Not tried: the submission management commands and configured retention ceiling are part of this release. Back up and upgrade to use them.
+
+## Memory
+
+This release admits at most three assessments in flight and parses PDFs one at a time in a separate process. The parser stops above 150 MB RSS. With `MALLOC_MMAP_THRESHOLD_` set to 131072 by the image, the server and PDF parser together stayed below 450 MB on a 512 MB machine with three assessments and mixed 5 MB uploads. The image also sets `NODE_OPTIONS` to enable source maps. Parser memory refusals and a machine-level kill show up differently in the logs below.
+
+- This release — Tried by: the memory measurement recorded in `Dockerfile`, plus `admission.test.ts` and `pdf_parser.test.ts`.
+- Previous version — Not tried: the memory figures apply to this release's image and parser limits.
+
+## What to watch
+
+Fetch `GET /admin/api/stats` with a current admin bearer token. Keep the token out of command history and logs. Compare successive samples. Counters under `since_start` reset when the process restarts. `last_24_hours` is a rolling database-backed window and survives restarts.
+
+| Field | When to act |
+| --- | --- |
+| `version` | If it differs from the intended build, check the running image and deployment. |
+| `uptime_seconds` | If it falls without a planned stop, deploy or idle restart, inspect platform and server logs. |
+| `since_start.requests.2xx` | No action follows from the count alone. Inspect faults separately, as an MCP error can be sent with HTTP 200. |
+| `since_start.requests.3xx` | After a move, sustained increases tell you clients still use the old address. Give those clients the new URL before retiring the old hostname. |
+| `since_start.requests.4xx` | If the count rises repeatedly in normal use, check route and status for expired tokens, bad requests or exceeded quotas. |
+| `since_start.requests.5xx` | On a new 5xx, inspect the request and fault lines and check the database, mailer or model as appropriate. |
+| `since_start.faults` | On any increase, find the fault or daily job error in the log and check whether the database can be written. |
+| `since_start.model.calls` | If calls per assessment or question increase, compare the model request steps and look for retries. |
+| `since_start.model.failed` | If it increases, inspect provider errors and check key, limits and provider status. |
+| `since_start.model.input_tokens` | When the per-call increase raises projected spend past your budget, review prompt sizes and lower the daily totals. |
+| `since_start.model.output_tokens` | When the per-call increase raises projected spend past your budget, review response sizes and lower the daily totals. |
+| `since_start.model.cache_read_tokens` | If it stays at zero across repeated calls with an unchanged prompt, check cache behavior at the provider before relying on cached pricing. |
+| `since_start.model.cache_write_tokens` | If continued cache writes raise projected spend past your budget, review prompt reuse and the daily totals. |
+| `last_24_hours.assessments.used` | At the limit, new assessments wait for older usage to age out. Check expected traffic and cost before changing the total. |
+| `last_24_hours.assessments.limit` | At 0, assessments are disabled. If unintended, check `MATCHES_PER_DAY_TOTAL`. |
+| `last_24_hours.questions.used` | At the limit, new questions wait for older usage to age out. Check expected traffic and cost before changing the total. |
+| `last_24_hours.questions.limit` | At 0, questions are disabled. If unintended, check `QUESTIONS_PER_DAY_TOTAL`. |
+| `submissions.running` | At 3, new assessments wait for capacity. If the count stays at 3 after the assessment deadline, check for interruption or bookkeeping errors. |
+| `submissions.failed` | If it rises in normal use, inspect the assessment, parser and model errors. |
+| `submissions.published` | If there is a public entry that should come down, remove it with the match CLI. No action follows from the count alone. |
+| `submissions.hidden` | No action follows from the count alone. Check claim edits and CLI notices if entries disappear unexpectedly. |
+| `database.used_bytes` | When it reaches `database.limit_bytes`, remove unneeded submissions to admit new work. |
+| `database.file_bytes` | If the file plus its WAL and backups leaves too little free space for the next migration copy, archive copies or extend the volume before upgrading. |
+| `database.limit_bytes` | If the budgeted ceiling does not fit the volume alongside its WAL and copies, lower `MATCH_MAX_DB_MB` or extend the volume. |
+
+- This release — Tried by: `stats.test.ts` for all fields, counter resets, limits and released pages. Not tried: acting on these readings on Fly.
+- Previous version — Not tried: it has no stats endpoint. Use the process log, volume usage and provider usage until you upgrade.
+
+## Tokens
+
+A reader token lasts at most 365 days in this release. Issue it with the intended lifetime, share the URL privately, and keep the token ID for revocation. The list shows metadata without the token. To rotate a reader token, issue and deliver a replacement, verify the replacement, then revoke the old ID.
+
+```sh
+cairn token issue [--days N] [--audience HINT] [--purpose TEXT]
+cairn token list
+cairn token revoke <token_id>
+```
+
+An admin token lasts 90 days. It is printed once, at issuance. Store it privately and use it in the `Authorization: Bearer <admin-token>` header for admin routes. Bootstrap issues a token when no active one exists. Rotate invalidates all old admin tokens and issues one replacement, including when the previous one has expired. Revoke invalidates all admin tokens without issuing a replacement, and list shows metadata without secrets. Run these commands from a trusted shell on the database.
+
+```sh
+cairn admin bootstrap [--subject <email>]
+cairn admin list
+cairn admin rotate
+cairn admin revoke
+```
+
+If you used an admin page before 0.1.0 that stored the token as `assay_admin_token`, clear that site's browser data and rotate the admin token after upgrading.
+
+- This release — Tried by: the reader and admin token CLI and HTTP tests. Not tried: rotation in a live Docker or Fly instance.
+- Previous version — Tried by: local process rollback, for issuing a reader token and using it before and after restore. Not tried: previous reader revocation and admin bootstrap. The previous CLI has no reader list or admin list, rotate or revoke commands. Upgrade to rotate an admin token that the previous version issued.
+
+## Bans and limits
+
+The operator sets or lifts bans by hand. The default manual ban lasts 24 hours. Bans affect stranger POST requests to the recruiter API and MCP without a valid token. Pages, verification links, the admin API and valid MCP token holders continue to work. IPv6 bans use the address's /64 network. On a request refused by a limit, including HTTP 429 or an MCP `rate_limited` error in HTTP 200, check the relevant quota and retry when it resets. A banned writer gets HTTP 403.
+
+```sh
+cairn ban list
+cairn ban add <ip> [--hours N]
+cairn ban remove <ip>
+```
+
+- This release — Tried by: `claims-and-bans.test.ts`, `bans.test.ts`, and the rate limit tests.
+- Previous version — Not tried: use the previous-version shell prefix for the same ban subcommands. Its limits follow the older code.

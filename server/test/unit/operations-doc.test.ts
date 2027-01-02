@@ -7,9 +7,13 @@ const readDoc = (name: string) => readFileSync(new URL(name, docs), "utf8");
 
 it("documents only command names the cairn CLI accepts", () => {
 	const commands = new Set(COMMANDS.map(({ name }) => name));
-	const blocks = [...readDoc("operations.md").matchAll(/^```[^\n]*\n([\s\S]*?)^```$/gm)];
-	const names = blocks.flatMap(([, block = ""]) =>
-		[...block.matchAll(/^\s*cairn +([^\n<\[>|;&-]+)/gm)].map(([, name = ""]) => name.trim()),
+	const blocks = [
+		...readDoc("operations.md").matchAll(/^([ \t]*)```[^\n]*\n([\s\S]*?)^\1```[ \t]*$/gm),
+	];
+	const names = blocks.flatMap(([, , block = ""]) =>
+		[...block.matchAll(/^[ \t]*cairn[ \t]+([^\n]+)/gm)].map(
+			([, line = ""]) => line.trim().split(/\s+(?=[<\[>\-|;&])/, 1)[0] ?? "",
+		),
 	);
 	expect(names.length).toBeGreaterThan(0);
 	expect(names.filter((name) => !commands.has(name))).toEqual([]);
@@ -20,7 +24,8 @@ it("documents operator settings by the names in the configuration table", () => 
 	const settings = new Set(
 		[...configuration.matchAll(/^\| `([A-Z0-9_]+)` \|/gm)].map(([, setting]) => setting),
 	);
-	const imageSettings = new Map([
+	const otherSettings = new Map([
+		["FLY_API_TOKEN", "the GitHub production environment deploy secret, read by the Fly step"],
 		["NODE_OPTIONS", "set by the image to enable source maps"],
 		["MALLOC_MMAP_THRESHOLD_", "set by the image so the allocator returns freed buffers"],
 	]);
@@ -30,5 +35,5 @@ it("documents operator settings by the names in the configuration table", () => 
 		),
 	);
 	expect(names.size).toBeGreaterThan(0);
-	expect([...names].filter((name) => !settings.has(name) && !imageSettings.has(name))).toEqual([]);
+	expect([...names].filter((name) => !settings.has(name) && !otherSettings.has(name))).toEqual([]);
 });
