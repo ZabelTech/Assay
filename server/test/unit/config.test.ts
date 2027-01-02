@@ -30,8 +30,10 @@ const KINDS: Record<string, string[]> = {
 	flag: ["SMTP_SECURE", "MCP_PUBLIC"],
 	choice: ["OPERATOR_TYPE", "MAILER", "LLM_EFFORT"],
 	url: ["OPERATOR_URL"],
+	hostNames: ["OLD_HOSTS"],
 	origins: ["CORS_ORIGINS"],
 	address: ["SUBJECT", "SMTP_FROM"],
+	commit: ["GIT_SHA"],
 	// Pinned: free text cannot be checked. Adding a name here needs a reason in the review.
 	text: [
 		"DB_PATH",
@@ -48,6 +50,7 @@ const KINDS: Record<string, string[]> = {
 const JUNK: Record<string, string[]> = {
 	number: ["", "ten", "20/day", "-1", "1.5", "1e3", "0x10", "99999999999999999999"],
 	flag: ["", "TRUE", "True", "yes", "1", "0", "on", "off"],
+	commit: ["v0.1.0", "ABCDEF1", "abc12", "a".repeat(41)],
 	choice: ["nonsense"],
 	url: [
 		"",
@@ -66,6 +69,20 @@ const JUNK: Record<string, string[]> = {
 		"https://a.example/path",
 		"https://a.example,nonsense",
 		"ftp://a.example",
+	],
+	hostNames: [
+		"https://old.example",
+		"old.example/",
+		"old.example:8080",
+		"Old.example",
+		"*",
+		"*.old.example",
+		"a@old.example",
+		"old.example?x",
+		"old example",
+		"old.example;b",
+		"old..example",
+		"-old.example",
 	],
 	address: [
 		"alice",
@@ -160,16 +177,28 @@ describe("settings: the class", () => {
 			problemsOf({ MAILER: "smtp", SMTP_HOST: "mail.example", SMTP_USER: "u", SMTP_PASS: "p" }),
 		).toEqual([]);
 	});
+
+	it("refuses the operator's host among old hosts, even when its URL has a port", () => {
+		// A redirect to the current host would repeat indefinitely.
+		expect(
+			problemsOf({ OPERATOR_URL: "https://CV.example:8443", OLD_HOSTS: "old.example,cv.example" }),
+		).toEqual(["OLD_HOSTS must exclude the host of OPERATOR_URL"]);
+		expect(problemsOf({ OLD_HOSTS: "localhost", PORT: "bad" })).toContain(
+			"OLD_HOSTS must exclude the host of OPERATOR_URL",
+		);
+	});
 });
 
 describe("settings: values", () => {
 	// WHY: a setting that is parsed but never reaches Config has no effect, silently.
 	const OTHER: Record<string, string> = {
 		PORT: "8080",
+		GIT_SHA: "abcdef1",
 		SHUTDOWN_GRACE_SECONDS: "30",
 		DB_PATH: "/var/lib/other.db",
 		SUBJECT: "bob@example.com",
 		OPERATOR_URL: "https://cv.example",
+		OLD_HOSTS: "old.example, older.example,,",
 		OPERATOR_TYPE: "hosted",
 		MAILER: "smtp",
 		SMTP_HOST: "mail.example",
@@ -198,10 +227,12 @@ describe("settings: values", () => {
 		expect(Object.keys(OTHER)).toEqual(Object.keys((config as any).SETTINGS.shape));
 		expect(loadConfig(OTHER)).toEqual({
 			port: 8080,
+			buildCommit: "abcdef1",
 			shutdownGraceMs: 30_000,
 			dbPath: "/var/lib/other.db",
 			subject: "bob@example.com",
 			operatorUrl: "https://cv.example",
+			oldHosts: ["old.example", "older.example"],
 			operatorType: "hosted",
 			smtp: {
 				host: "mail.example",
@@ -242,10 +273,12 @@ describe("settings: values", () => {
 	it("an empty environment gives the documented defaults", () => {
 		expect(loadConfig({})).toEqual({
 			port: 3000,
+			buildCommit: undefined,
 			shutdownGraceMs: 8000,
 			dbPath: "/data/cairn.db",
 			subject: "",
 			operatorUrl: "http://localhost:3000",
+			oldHosts: [],
 			operatorType: "self_hosted",
 			smtp: undefined,
 			corsOrigins: [],
@@ -264,10 +297,12 @@ describe("settings: values", () => {
 		});
 	});
 
-	it("an empty value means unset for free text, addresses and LLM_EFFORT", () => {
+	it("an empty value means unset for free text, addresses, LLM_EFFORT, CORS_ORIGINS, GIT_SHA and OLD_HOSTS", () => {
 		// WHY: `docker run -e ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY` passes an empty string when the host has none.
 		const empty = Object.fromEntries(
-			[...KINDS.text!, ...KINDS.address!, "LLM_EFFORT", "CORS_ORIGINS"].map((name) => [name, ""]),
+			[...KINDS.text!, ...KINDS.address!, "LLM_EFFORT", "CORS_ORIGINS", "GIT_SHA", "OLD_HOSTS"].map(
+				(name) => [name, ""],
+			),
 		);
 		expect(loadConfig(empty)).toEqual(loadConfig({}));
 	});
@@ -331,8 +366,14 @@ describe("settings: values", () => {
 		expect(Object.keys(flyEnv).length).toBeGreaterThan(0);
 		expect(problemsOf(flyEnv)).toEqual([]);
 		const docker = readFileSync(join(ROOT, "Dockerfile"), "utf8");
+		const buildArgs = new Set(
+			[...docker.matchAll(/^ARG[ \t]+([A-Z][A-Z0-9_]*)(?=[=\s]|$)/gm)].map((m) => m[1]),
+		);
 		const dockerEnv = Object.fromEntries(
-			[...docker.matchAll(/^ENV\s+([A-Z][A-Z0-9_]*)=(\S+)/gm)].map((m) => [m[1]!, m[2]!]),
+			[...docker.matchAll(/^ENV\s+([A-Z][A-Z0-9_]*)=(\S+)/gm)]
+				// A matching ARG supplies the value at build time, so there is no literal to validate.
+				.filter((m) => m[2] !== `$${m[1]}` || !buildArgs.has(m[1]))
+				.map((m) => [m[1]!, m[2]!]),
 		);
 		expect(Object.keys(dockerEnv)).toContain("DB_PATH");
 		expect(problemsOf(dockerEnv)).toEqual([]);

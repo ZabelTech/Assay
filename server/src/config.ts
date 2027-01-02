@@ -87,6 +87,26 @@ function baseUrl(fallback: string) {
 	);
 }
 
+const HOST_NAME =
+	/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.?$/;
+
+function hostNames() {
+	return setting(
+		"must be a comma-separated list of lowercase host names such as old.example.com",
+		(raw) => {
+			const list = (raw ?? "")
+				.split(",")
+				.map((entry) => entry.trim())
+				.filter((entry) => entry.length > 0);
+			return list.every(
+				(entry) => HOST_NAME.test(entry) && httpUrl(`https://${entry}`)?.hostname === entry,
+			)
+				? list
+				: REFUSED;
+		},
+	);
+}
+
 // Browsers send an origin in exactly one spelling, and the list is compared literally. That is also
 // why * is refused: it would match nobody. Unset allows no other origin, because opening the server
 // to other sites is a choice that the operator has to make.
@@ -110,10 +130,15 @@ const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 // One key per environment variable, named like it.
 export const SETTINGS = z.object({
 	PORT: whole(3000, 0, 65535),
+	GIT_SHA: setting("must be 7 to 40 lowercase hex characters, or unset", (raw) => {
+		if (!raw) return undefined;
+		return /^[0-9a-f]{7,40}$/.test(raw) ? raw : REFUSED;
+	}),
 	SHUTDOWN_GRACE_SECONDS: whole(8, 1, 300),
 	DB_PATH: text("/data/cairn.db"),
 	SUBJECT: address(),
 	OPERATOR_URL: baseUrl("http://localhost:3000"),
+	OLD_HOSTS: hostNames(),
 	OPERATOR_TYPE: oneOf(OPERATOR_TYPES, "self_hosted"),
 	MAILER: oneOf(MAILERS, "off"),
 	SMTP_HOST: text(undefined),
@@ -163,17 +188,26 @@ export function parseSettings(env: Env): z.output<typeof SETTINGS> {
 	if (!env.SMTP_USER !== !env.SMTP_PASS) {
 		problems.push("SMTP_USER and SMTP_PASS must be set together or not at all");
 	}
+	if (env.OLD_HOSTS) {
+		const oldHosts = SETTINGS.shape.OLD_HOSTS.safeParse(env.OLD_HOSTS).data;
+		const operatorUrl = SETTINGS.shape.OPERATOR_URL.safeParse(env.OPERATOR_URL).data;
+		if (operatorUrl && oldHosts?.includes(new URL(operatorUrl).hostname)) {
+			problems.push("OLD_HOSTS must exclude the host of OPERATOR_URL");
+		}
+	}
 	if (!result.success || problems.length > 0) throw new ConfigError(problems);
 	return result.data;
 }
 
 export interface Config {
 	port: number;
+	buildCommit?: string;
 	// How long a stop waits for requests and assessments in flight.
 	shutdownGraceMs: number;
 	dbPath: string;
 	subject: string;
 	operatorUrl: string;
+	oldHosts: string[];
 	operatorType: (typeof OPERATOR_TYPES)[number];
 	// Present only when MAILER is smtp.
 	smtp?: {
@@ -208,10 +242,12 @@ export function loadConfig(env: Env = process.env): Config {
 	const s = parseSettings(env);
 	return {
 		port: s.PORT,
+		buildCommit: s.GIT_SHA,
 		shutdownGraceMs: s.SHUTDOWN_GRACE_SECONDS * 1000,
 		dbPath: s.DB_PATH,
 		subject: s.SUBJECT ?? "",
 		operatorUrl: s.OPERATOR_URL,
+		oldHosts: s.OLD_HOSTS,
 		operatorType: s.OPERATOR_TYPE,
 		smtp:
 			s.MAILER === "smtp" && s.SMTP_HOST

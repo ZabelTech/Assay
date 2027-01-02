@@ -3,6 +3,7 @@ import { type Llm, selectLlm } from "./adapters/llm.js";
 import { type Mailer, SmtpMailer } from "./adapters/mailer.js";
 import { type PdfParser, UnpdfParser } from "./adapters/pdf_parser.js";
 import { type PublicFetch, createPublicFetch } from "./adapters/public_fetch.js";
+import { createCounters } from "./admin/stats.js";
 import { type LogLine, buildApp } from "./app.js";
 import { type Config, databaseError } from "./config.js";
 import { AdminAuditRepo } from "./storage/admin_audit.repo.js";
@@ -14,6 +15,7 @@ import { IpGuardRepo } from "./storage/ip_guard.repo.js";
 import { MatchesRepo } from "./storage/matches.repo.js";
 import { SubjectRepo } from "./storage/subject.repo.js";
 import { TokensRepo } from "./storage/tokens.repo.js";
+import { serverVersion } from "./version.js";
 
 // The ports a caller may replace. Anything left out is what production runs.
 export interface Overrides {
@@ -36,8 +38,14 @@ function openConfigured(path: string, log: (line: LogLine) => void) {
 }
 
 export function composeApp(config: Config, overrides: Overrides = {}) {
-	const log = overrides.log ?? ((line) => process.stdout.write(`${JSON.stringify(line)}\n`));
 	const now = overrides.now ?? Date.now;
+	const counters = createCounters(now());
+	const writeLog = overrides.log ?? ((line) => process.stdout.write(`${JSON.stringify(line)}\n`));
+	const log = (line: LogLine) => {
+		counters.count(line);
+		writeLog(line);
+	};
+	const version = overrides.version ?? serverVersion(config.buildCommit);
 	const db = openConfigured(config.dbPath, log);
 
 	const mailer = overrides.mailer ?? (config.smtp ? new SmtpMailer(config.smtp) : undefined);
@@ -82,6 +90,7 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 
 	const app = buildApp({
 		operatorUrl: config.operatorUrl,
+		oldHosts: config.oldHosts,
 		operatorType: config.operatorType,
 		db,
 		claims,
@@ -102,10 +111,14 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 		publicFetch: overrides.publicFetch ?? createPublicFetch(),
 		now,
 		log,
-		version: overrides.version ?? "0.0.0",
+		counters,
+		version,
 	});
 
-	const dailyJobs = [{ name: "prune matches", run: () => matches.prune() }];
+	const dailyJobs = [
+		{ name: "prune matches", run: () => matches.prune() },
+		{ name: "delete old mail links", run: () => subjects.deleteOldLinkRows(now()) },
+	];
 	const dailyTimer = setInterval(() => {
 		for (const { name, run } of dailyJobs) {
 			try {
@@ -122,6 +135,7 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 
 	return {
 		app,
+		version,
 		db,
 		claims,
 		tokens,
@@ -132,6 +146,7 @@ export function composeApp(config: Config, overrides: Overrides = {}) {
 		ipGuard,
 		matches,
 		mailer,
+		counters,
 		startReport,
 		close: () => {
 			clearInterval(dailyTimer);
